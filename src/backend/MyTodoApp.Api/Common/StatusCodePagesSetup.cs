@@ -6,13 +6,10 @@ namespace MyTodoApp.Api.Common;
 public static class StatusCodePagesSetup
 {
     /// <summary>
-    /// Gives empty error responses a ProblemDetails body, e.g. the framework's <c>415</c> for a non-JSON
-    /// <c>Content-Type</c> (Minimal APIs set it without throwing) or <c>405</c>.
-    /// <para>
-    /// <b>Except <c>404</c>, until the auth issue (#8):</b> the deploy smoke test accepts <c>GET /api/v1/auth/me</c>
-    /// only as <c>401</c> or as a <c>404</c> with an <b>empty</b> body. #8 removes this exception together with
-    /// tightening the smoke test to <c>401</c> (and updates <c>UnknownRoute_BeforeAuthIssue_Returns404WithEmptyBody</c>).
-    /// </para>
+    /// Gives every empty error response a ProblemDetails body (SPEC 4.1): unknown routes and unsupported auth
+    /// endpoints (<c>404</c>), the authentication challenge (<c>401</c>) and forbid (<c>403</c>), the framework's
+    /// <c>415</c> for a non-JSON <c>Content-Type</c> (set without throwing) and <c>405</c>.
+    /// Responses that already have a body are left alone.
     /// </summary>
     public static IApplicationBuilder UseProblemDetailsStatusCodePages(this IApplicationBuilder app)
     {
@@ -22,11 +19,6 @@ public static class StatusCodePagesSetup
     private static Task WriteAsync(StatusCodeContext context)
     {
         var httpContext = context.HttpContext;
-        if (httpContext.Response.StatusCode == StatusCodes.Status404NotFound)
-        {
-            return Task.CompletedTask;
-        }
-
         var problemDetailsService = httpContext.RequestServices.GetRequiredService<IProblemDetailsService>();
         return ProblemDetailsWriter.WriteAsync(
             httpContext,

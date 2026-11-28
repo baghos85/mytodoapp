@@ -799,6 +799,7 @@ src/frontend/
   - Defaults: `staleTime` 30 s, `refetchOnWindowFocus: true`, queries `networkMode: 'offlineFirst'` (so offline requests still reach the service worker cache), retry once only on `NetworkError`/timeout/`503`, never on 4xx. Mutations: `networkMode: 'always'`, `retry: false` (never paused or replayed offline; they fail fast with `NetworkError`).
   - Global `QueryCache`/`MutationCache` `onError`: `401` (except from `me`/`login`) → `clearClientData()` + navigate to `/login?returnUrl=...`.
 - **`clearClientData()`:** `queryClient.clear()` + `caches.delete('api-v1')`. Called on sign-out, account deletion and `401`.
+  - `GET /auth/me` → `401` is excluded from the redirect (it means "signed out"), but it still deletes `api-v1`, so a session that expired while the app was closed leaves nothing to serve offline (7.2 applies to every `401`).
 - **PWA (vite-plugin-pwa):** `registerType: 'prompt'`, `injectRegister: false` (register via `virtual:pwa-register/react`, no inline script), manifest per 7.5. Workbox: precache all build output (app shell incl. the Privacy chunk); `navigateFallback: 'index.html'`, deny-list `^/api/`, `^/health`, `^/healthz`; runtime caching for same-origin `GET /api/v1/*`: `NetworkFirst`, `cacheName: 'api-v1'`, `networkTimeoutSeconds: 10`, `maxEntries: 100`, `maxAgeSeconds: 604800`, `cacheableResponse.statuses: [200]`. Non-GET requests are not cached.
 
 ### 10.9 Containers

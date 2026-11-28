@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
 import { useMe } from '../../features/auth/hooks';
 import { SignOutButton } from '../../features/auth/SignOutButton';
@@ -33,10 +33,18 @@ export function AccountMenu() {
     }
   };
 
+  // Focus moved to an element outside the open menu (Tab): close it, so it doesn't cover that element.
+  // No `relatedTarget` (a click on nothing focusable, or Safari not focusing clicked buttons) is left
+  // to the outside-click handler, so a click on "Sign out" is never lost to an early close.
+  const handleBlur = (event: FocusEvent) => {
+    const next = event.relatedTarget;
+    if (open && next instanceof Node && !rootRef.current?.contains(next)) setOpen(false);
+  };
+
   return (
-    // Escape anywhere inside the menu closes it; the handler only listens, it adds no interaction.
+    // Escape / focus leaving the menu close it; the handlers only listen, they add no interaction.
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions
-    <div ref={rootRef} className={styles.root} onKeyDown={handleKeyDown}>
+    <div ref={rootRef} className={styles.root} onKeyDown={handleKeyDown} onBlur={handleBlur}>
       <button
         ref={buttonRef}
         type="button"

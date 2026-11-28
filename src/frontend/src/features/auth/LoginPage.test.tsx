@@ -131,6 +131,9 @@ describe('LoginPage', () => {
     const caches = stubCaches();
     signInApi(() => problem(401, { detail: 'Failed' }));
     const { user, router } = await renderLogin('/login?returnUrl=%2Fupcoming');
+    // The app-start `me` 401 already deleted it once; only what happens after the failed login counts.
+    await waitFor(() => expect(caches.delete).toHaveBeenCalled());
+    caches.delete.mockClear();
 
     await submit(user);
 
@@ -220,5 +223,19 @@ describe('LoginPage', () => {
     ).toBe(true);
     expect(heading).toHaveAccessibleDescription('Your account has been deleted.');
     await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  it('LoginPage_AfterAccountDeleted_ClearsHistoryStateSoReloadDoesNotRepeatIt', async () => {
+    stubFetch({ 'GET /auth/me': meHandler(null) });
+    const { router } = renderRoute('/privacy');
+    await screen.findByRole('heading', { level: 1, name: 'Privacy' });
+
+    await router.navigate('/login?returnUrl=%2Ftoday', { state: { accountDeleted: true } });
+
+    await screen.findByRole('heading', { level: 1, name: 'Sign in' });
+    await waitFor(() => expect(router.state.location.state).toBeNull());
+    expect(router.state.location.search).toBe('?returnUrl=%2Ftoday');
+    // Still shown on this visit.
+    expect(screen.getByText('Your account has been deleted.')).toBeInTheDocument();
   });
 });

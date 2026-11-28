@@ -36,6 +36,14 @@ describe('RequireAuth', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Today' })).toBeInTheDocument();
   });
+  it('RequireAuth_WhileMeLoads_RendersMainWithHeadingAsFocusTarget', async () => {
+    stubFetch({ 'GET /auth/me': () => new Promise<Response>(() => undefined) });
+    renderRoute('/today');
+
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Loading' });
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
+    expect(screen.getByRole('main')).toContainElement(heading);
+  });
 });
 
 describe('RedirectIfSignedIn', () => {
@@ -61,6 +69,14 @@ describe('RedirectIfSignedIn', () => {
   it('RedirectIfSignedIn_SignedInWithExternalReturnUrl_RedirectsToToday', async () => {
     stubFetch({ 'GET /auth/me': meHandler(testUser) });
     const { router } = renderRoute('/login?returnUrl=%2F%2Fevil.example%2Ftoday');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Today' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/today');
+  });
+
+  it('RedirectIfSignedIn_SignedInOnRegisterWithReturnUrl_StillGoesToToday', async () => {
+    stubFetch({ 'GET /auth/me': meHandler(testUser) });
+    const { router } = renderRoute('/register?returnUrl=%2Fcompleted');
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Today' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/today');

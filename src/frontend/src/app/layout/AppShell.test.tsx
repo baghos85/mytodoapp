@@ -192,6 +192,21 @@ describe('AppShell', () => {
     expect(screen.queryByRole('link', { name: 'Account' })).not.toBeInTheDocument();
   });
 
+  it('AppShell_MobileAccountMenuTabOut_Closes', async () => {
+    setViewportWidth(viewports.mobile);
+    const { user } = await renderToday();
+    const menuButton = screen.getByRole('button', { name: 'Account menu' });
+    await user.click(menuButton);
+    await user.tab(); // Account
+    await user.tab(); // Sign out
+    expect(screen.getByRole('button', { name: 'Sign out' })).toHaveFocus();
+
+    await user.tab();
+
+    expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
+  });
+
   it('AppShell_MobileAccountMenuClickOutside_Closes', async () => {
     setViewportWidth(viewports.mobile);
     const { user } = await renderToday();

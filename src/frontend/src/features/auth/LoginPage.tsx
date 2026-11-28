@@ -1,5 +1,5 @@
-import { useId, useRef, useState, type FormEvent } from 'react';
-import { Link, useLocation } from 'react-router';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus';
 import { Button } from '../../shared/ui/Button';
 import formStyles from '../../shared/ui/Form.module.css';
@@ -22,6 +22,7 @@ function isLoginPageState(value: unknown): value is LoginPageState {
  */
 export function LoginPage() {
   const location = useLocation();
+  const navigate = useNavigate();
   const online = useOnlineStatus();
   const loginMutation = useLogin();
   const offlineNoteId = useId();
@@ -32,7 +33,15 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
 
-  const accountDeleted = isLoginPageState(location.state) && location.state.accountDeleted === true;
+  // Read once, then removed from the history entry, so a reload doesn't show it again.
+  const [accountDeleted] = useState(
+    () => isLoginPageState(location.state) && location.state.accountDeleted === true,
+  );
+  const hasState = location.state !== null && location.state !== undefined;
+  const currentUrl = `${location.pathname}${location.search}${location.hash}`;
+  useEffect(() => {
+    if (hasState) void navigate(currentUrl, { replace: true, state: null });
+  }, [hasState, currentUrl, navigate]);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

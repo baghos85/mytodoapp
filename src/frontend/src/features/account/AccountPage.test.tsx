@@ -91,6 +91,58 @@ describe('AccountPage', () => {
     expectNoUserDataCached(queryClient);
   });
 
+  it('AccountPage_SignOutWithRequestInFlight_CancelsItAndDeletesApiCacheAgainAfter', async () => {
+    const caches = stubCaches();
+    accountApi({ 'POST /auth/logout': noContent });
+    const { user, queryClient } = await renderAccount();
+    let inFlight: AbortSignal | undefined;
+    const pending = queryClient
+      .fetchQuery({
+        queryKey: queryKeys.tasks.completed,
+        queryFn: ({ signal }) => {
+          inFlight = signal;
+          return new Promise<never>(() => undefined);
+        },
+      })
+      .catch((e: unknown) => e);
+
+    await user.click(main().getByRole('button', { name: 'Sign out' }));
+
+    await screen.findByRole('heading', { level: 1, name: 'Sign in' });
+    expect(inFlight?.aborted).toBe(true);
+    await expect(pending).resolves.toBeInstanceOf(Error);
+    // Once by clearClientData, once more after the session ended (late service worker writes). The test
+    // client's staleTime 0 can add a third, from the sign-in page asking me again (401).
+    await waitFor(() => expect(caches.delete.mock.calls.length).toBeGreaterThanOrEqual(2));
+    expect(caches.delete.mock.calls.every(([name]) => name === 'api-v1')).toBe(true);
+    expectNoUserDataCached(queryClient);
+  });
+
+  it('DeleteAccount_204WithRequestInFlight_CancelsItAndDeletesApiCacheAgainAfter', async () => {
+    const caches = stubCaches();
+    accountApi({ 'DELETE /auth/me': noContent });
+    const { user, queryClient } = await renderAccount();
+    let inFlight: AbortSignal | undefined;
+    void queryClient
+      .fetchQuery({
+        queryKey: queryKeys.tasks.completed,
+        queryFn: ({ signal }) => {
+          inFlight = signal;
+          return new Promise<never>(() => undefined);
+        },
+      })
+      .catch(() => undefined);
+    const dialog = await openDeleteDialog(user);
+
+    await user.type(within(dialog).getByLabelText('Password'), 'Secret123');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+
+    await screen.findByRole('heading', { level: 1, name: 'Sign in' });
+    expect(inFlight?.aborted).toBe(true);
+    await waitFor(() => expect(caches.delete.mock.calls.length).toBeGreaterThanOrEqual(2));
+    expectNoUserDataCached(queryClient);
+  });
+
   it('AccountPage_SignOutFails_ShowsErrorToastAndKeepsData', async () => {
     const caches = stubCaches();
     accountApi({ 'POST /auth/logout': () => problem(500) });

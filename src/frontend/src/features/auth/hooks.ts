@@ -68,18 +68,22 @@ export interface LoginPageState {
 
 /**
  * Ends the session on this device after the server signed the user out (sign-out, account deletion):
- * clears all cached data (`clearClientData`) and goes to `/login`. `me` is set to `null` first-hand, so
- * the sign-in page doesn't redirect back or ask the server again.
+ * cancels requests still in flight, clears all cached data (`clearClientData`) and goes to `/login`.
+ * `me` is set to `null` first-hand, so the sign-in page doesn't redirect back or ask the server again.
+ * `api-v1` is deleted once more at the end, in case the service worker stored a response that was
+ * already on its way (defence in depth, SPEC 7.2).
  */
 export function useEndSession() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   return useCallback(
-    (state?: LoginPageState): Promise<void> => {
+    async (state?: LoginPageState): Promise<void> => {
+      await queryClient.cancelQueries();
       const cleared = clearClientData(queryClient);
       queryClient.setQueryData(queryKeys.me, null);
       void navigate('/login', { replace: true, state });
-      return cleared;
+      await cleared;
+      await deleteApiCache();
     },
     [queryClient, navigate],
   );

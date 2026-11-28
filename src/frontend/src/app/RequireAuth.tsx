@@ -2,7 +2,7 @@ import { Navigate, Outlet, useLocation } from 'react-router';
 import { useMe } from '../features/auth/hooks';
 import { loginUrlFor } from '../features/auth/returnUrl';
 import { Button } from '../shared/ui/Button';
-import { PageFallback } from './layout/PageFallback';
+import { Skeleton } from '../shared/ui/Skeleton';
 import styles from './layout/PublicLayout.module.css';
 
 /**
@@ -15,7 +15,15 @@ export function RequireAuth() {
 
   if (me.data) return <Outlet />;
   if (me.data === null) return <Navigate to={loginUrlFor(`${pathname}${search}${hash}`)} replace />;
-  if (me.isPending) return <PageFallback />;
+  if (me.isPending) {
+    // Cold start: a focus target and skip-link target exist while the session is checked.
+    return (
+      <main id="main-content" tabIndex={-1} className={styles.main}>
+        <h1 className="visually-hidden">Loading</h1>
+        <Skeleton rows={4} />
+      </main>
+    );
+  }
 
   // No answer about the session (network or server error) and nothing cached.
   return (

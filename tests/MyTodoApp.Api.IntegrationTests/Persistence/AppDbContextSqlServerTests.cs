@@ -1,0 +1,185 @@
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using MyTodoApp.Api.IntegrationTests.Common;
+using MyTodoApp.Domain.Common;
+using MyTodoApp.Domain.TaskLists;
+using MyTodoApp.Domain.Tasks;
+using MyTodoApp.Infrastructure.Identity;
+using MyTodoApp.Infrastructure.Persistence;
+
+namespace MyTodoApp.Api.IntegrationTests.Persistence;
+
+/// <summary>
+/// SQL Server-specific schema behaviour (ADR-022): migrations, case-insensitive unique names, the filtered Inbox
+/// index, cascades and the Data Protection key table. Runs against this class's migrated database.
+/// </summary>
+public sealed class AppDbContextSqlServerTests(ApiFactory factory) : IClassFixture<ApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Migrate_EmptyDatabase_AppliesAllMigrationsAndMatchesModel()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var applied = await context.Database.GetAppliedMigrationsAsync(Ct);
+        var pending = await context.Database.GetPendingMigrationsAsync(Ct);
+
+        Assert.Contains(applied, m => m.EndsWith("_InitialCreate", StringComparison.Ordinal));
+        Assert.Empty(pending);
+        Assert.False(context.Database.HasPendingModelChanges());
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_NewUser_InsertsUserAndInbox()
+    {
+        var user = await AddUserAsync();
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var inbox = await context.TaskLists.AsNoTracking().SingleAsync(l => l.UserId == user.Id, Ct);
+        Assert.True(inbox.IsDefault);
+        Assert.Equal(TaskList.InboxName, inbox.Name);
+        Assert.Equal(DateTimeKind.Utc, inbox.CreatedAt.Kind);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_ListNameDiffersOnlyInCaseForSameUser_ThrowsConflictException()
+    {
+        var user = await AddUserAsync();
+        await AddListAsync(user.Id, "Groceries");
+
+        var exception = await Assert.ThrowsAsync<ConflictException>(() => AddListAsync(user.Id, "GROCERIES"));
+
+        Assert.Equal("A list with this name already exists.", exception.Message);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_SameListNameForAnotherUser_IsAllowed()
+    {
+        var first = await AddUserAsync();
+        var second = await AddUserAsync();
+        await AddListAsync(first.Id, "Groceries");
+
+        await AddListAsync(second.Id, "Groceries");
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.True(await context.TaskLists.AnyAsync(l => l.UserId == second.Id && l.Name == "Groceries", Ct));
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_SecondDefaultListForUser_ThrowsConflictException()
+    {
+        var user = await AddUserAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        // Rename the existing Inbox around the domain guard, so only the filtered IsDefault index can fail.
+        var inbox = await context.TaskLists.SingleAsync(l => l.UserId == user.Id, Ct);
+        context.Entry(inbox).Property(l => l.Name).CurrentValue = "Old Inbox";
+        await context.SaveChangesAsync(Ct);
+
+        context.TaskLists.Add(TaskList.CreateInbox(user.Id, factory.Time.GetUtcNow()));
+        var exception = await Assert.ThrowsAsync<ConflictException>(() => context.SaveChangesAsync(Ct));
+
+        Assert.Equal(AppDbContext.DuplicateInboxMessage, exception.Message);
+    }
+
+    [Fact]
+    public async Task DeleteList_WithTasks_CascadesToItsTasksOnly()
+    {
+        var user = await AddUserAsync();
+        var list = await AddListAsync(user.Id, "Groceries");
+        Guid inboxTaskId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var inbox = await context.TaskLists.SingleAsync(l => l.UserId == user.Id && l.IsDefault, Ct);
+            var now = factory.Time.GetUtcNow();
+            context.Tasks.AddRange(
+                TodoTask.Create(user.Id, list.Id, "Milk", null, null, TaskPriority.Medium, now),
+                TodoTask.Create(user.Id, list.Id, "Bread", null, null, TaskPriority.Medium, now));
+            var inboxTask = TodoTask.Create(user.Id, inbox.Id, "Call Bob", null, null, TaskPriority.Medium, now);
+            context.Tasks.Add(inboxTask);
+            await context.SaveChangesAsync(Ct);
+            inboxTaskId = inboxTask.Id;
+
+            await context.TaskLists.Where(l => l.Id == list.Id).ExecuteDeleteAsync(Ct);
+        }
+
+        await using var freshScope = factory.Services.CreateAsyncScope();
+        var fresh = freshScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var remaining = await fresh.Tasks.Where(t => t.UserId == user.Id).Select(t => t.Id).ToListAsync(Ct);
+        Assert.Equal([inboxTaskId], remaining);
+        Assert.False(await fresh.TaskLists.AnyAsync(l => l.Id == list.Id, Ct));
+    }
+
+    [Fact]
+    public async Task ReadBack_CompletedTask_KeepsUtcKindDateAndPriority()
+    {
+        var user = await AddUserAsync();
+        Guid taskId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var inbox = await context.TaskLists.SingleAsync(l => l.UserId == user.Id, Ct);
+            var task = TodoTask.Create(
+                user.Id, inbox.Id, "Pay rent", null, new DateOnly(2099, 12, 31), TaskPriority.High, factory.Time.GetUtcNow());
+            task.Complete(factory.Time.GetUtcNow());
+            context.Tasks.Add(task);
+            await context.SaveChangesAsync(Ct);
+            taskId = task.Id;
+        }
+
+        await using var freshScope = factory.Services.CreateAsyncScope();
+        var fresh = freshScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var stored = await fresh.Tasks.AsNoTracking().SingleAsync(t => t.Id == taskId, Ct);
+        Assert.Equal(DateTimeKind.Utc, stored.CompletedAt!.Value.Kind);
+        Assert.Equal(factory.Time.GetUtcNow().UtcDateTime, stored.CompletedAt.Value);
+        Assert.Equal(new DateOnly(2099, 12, 31), stored.DueDate);
+        Assert.Equal(TaskPriority.High, stored.Priority);
+    }
+
+    [Fact]
+    public async Task DataProtection_ProtectValue_PersistsKeyInDataProtectionKeysTable()
+    {
+        var protector = factory.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("tests");
+
+        var protectedValue = protector.Protect("hello");
+
+        Assert.Equal("hello", protector.Unprotect(protectedValue));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.True(await context.DataProtectionKeys.AnyAsync(Ct));
+    }
+
+    private async Task<User> AddUserAsync()
+    {
+        var email = $"user-{Guid.NewGuid():N}@example.com";
+        var user = new User
+        {
+            Email = email,
+            UserName = email,
+            NormalizedEmail = email.ToUpperInvariant(),
+            NormalizedUserName = email.ToUpperInvariant(),
+            SecurityStamp = Guid.NewGuid().ToString(),
+        };
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        context.Users.Add(user);
+        await context.SaveChangesAsync(Ct);
+        return user;
+    }
+
+    private async Task<TaskList> AddListAsync(Guid userId, string name)
+    {
+        var list = TaskList.Create(userId, name, factory.Time.GetUtcNow());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        context.TaskLists.Add(list);
+        await context.SaveChangesAsync(Ct);
+        return list;
+    }
+}

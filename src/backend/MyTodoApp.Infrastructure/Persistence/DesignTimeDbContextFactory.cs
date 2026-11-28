@@ -19,10 +19,10 @@ public sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<App
         var connectionString = Environment.GetEnvironmentVariable(
             $"ConnectionStrings__{SqlServerOptions.ConnectionStringName}");
 
-        var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseAppSqlServer(string.IsNullOrWhiteSpace(connectionString) ? LocalConnectionString : connectionString)
-            .Options;
+        // UseAppSqlServer returns the non-generic builder, so keep the typed one for its Options.
+        var builder = new DbContextOptionsBuilder<AppDbContext>();
+        builder.UseAppSqlServer(string.IsNullOrWhiteSpace(connectionString) ? LocalConnectionString : connectionString);
 
-        return new AppDbContext(options, TimeProvider.System);
+        return new AppDbContext(builder.Options, TimeProvider.System);
     }
 }

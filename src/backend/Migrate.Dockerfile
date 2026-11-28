@@ -16,13 +16,22 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 RUN mkdir /out && tar -xjf /tmp/sqlcmd.tar.bz2 -C /out sqlcmd && /out/sqlcmd --version
 
-# The data model issue adds a stage here that runs
-#   dotnet ef migrations bundle --self-contained -r linux-x64 -o /out/efbundle
-# and copies /out/efbundle to /app/efbundle below. Until then the entrypoint skips the bundle step.
+# EF Core migration bundle: a self-contained executable that applies the migrations in
+# MyTodoApp.Infrastructure/Persistence/Migrations (it needs no .NET runtime in the final image).
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS efbundle
+WORKDIR /src
+# dotnet-ef comes from the local tool manifest, so its version is pinned in the repo.
+COPY .config/dotnet-tools.json .config/
+RUN dotnet tool restore
+COPY src/backend/ src/backend/
+# `dotnet ef` builds the projects but doesn't restore them.
+RUN dotnet restore src/backend/MyTodoApp.Api/MyTodoApp.Api.csproj
+RUN dotnet ef migrations bundle     --project src/backend/MyTodoApp.Infrastructure     --startup-project src/backend/MyTodoApp.Api     --configuration Release     --self-contained -r linux-x64     -o /out/efbundle
 
 FROM mcr.microsoft.com/dotnet/runtime-deps:10.0 AS final
 WORKDIR /app
 COPY --from=sqlcmd /out/sqlcmd /usr/local/bin/sqlcmd
+COPY --from=efbundle /out/efbundle /app/efbundle
 COPY infra/sql/grant-api-user.sql /app/sql/grant-api-user.sql
 COPY --chmod=755 src/backend/migrate-entrypoint.sh /app/entrypoint.sh
 # Non-root user built into the .NET images.

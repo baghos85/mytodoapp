@@ -1,5 +1,6 @@
 # Build context for Migrate.Dockerfile is the repository root: send only what the image needs.
 *
+!.config/dotnet-tools.json
 !infra/sql/
 !src/backend/
 **/bin/

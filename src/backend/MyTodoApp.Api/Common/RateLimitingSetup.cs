@@ -31,9 +31,10 @@ public static partial class RateLimitingSetup
             options.AddPolicy(AuthPolicy, httpContext =>
             {
                 var limits = httpContext.RequestServices.GetRequiredService<IOptions<AuthRateLimitOptions>>().Value;
+                // Client IP, set by the forwarded headers middleware from X-Forwarded-For.
+                var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
                 return RateLimitPartition.GetFixedWindowLimiter(
-                    // Set by the forwarded headers middleware from X-Forwarded-For.
-                    httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    clientIp,
                     _ => new FixedWindowRateLimiterOptions
                     {
                         PermitLimit = limits.PermitLimit,

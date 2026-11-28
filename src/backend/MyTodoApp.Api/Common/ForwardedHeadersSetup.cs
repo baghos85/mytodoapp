@@ -16,6 +16,7 @@ public static class ForwardedHeadersSetup
 
     public static IServiceCollection AddApiForwardedHeaders(this IServiceCollection services)
     {
+        // Never unlimited (null) or 0: a client could spoof its IP with its own X-Forwarded-For entries.
         services.AddOptions<ForwardedHeadersOptions>()
             .Configure<IConfiguration>((options, configuration) =>
             {
@@ -24,7 +25,6 @@ public static class ForwardedHeadersSetup
                 options.KnownProxies.Clear();
                 options.ForwardLimit = configuration.GetValue(ForwardLimitKey, DefaultForwardLimit);
             })
-            // Never unlimited (null) or 0: a client could spoof its IP with its own X-Forwarded-For entries.
             .Validate(options => options.ForwardLimit >= 1, $"'{ForwardLimitKey}' must be at least 1.");
 
         return services;

@@ -1,9 +1,39 @@
-import { QueryClient } from '@tanstack/react-query';
-import { isRetryableError } from '../shared/api/errors';
+import { MutationCache, QueryCache, QueryClient, type QueryKey } from '@tanstack/react-query';
+import { ApiError, isRetryableError } from '../shared/api/errors';
+import { mutationKeys, queryKeys } from '../shared/api/queryKeys';
+
+export interface QueryClientOptions {
+  /**
+   * Called when any query or mutation fails with `401`, except `GET /auth/me` (`401` there just means
+   * "signed out") and signing in / registering (`401` there means wrong credentials). The app clears
+   * cached data and goes to `/login?returnUrl=...` (see `app/session.ts`, SPEC 6.1, 10.8).
+   */
+  onUnauthorized?: () => void;
+}
+
+function sameKey(a: QueryKey | undefined, b: QueryKey): boolean {
+  return a !== undefined && a.length === b.length && a.every((part, i) => part === b[i]);
+}
+
+function isUnauthorized(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 401;
+}
 
 /** QueryClient with the defaults from SPEC 10.8. */
-export function createQueryClient(): QueryClient {
+export function createQueryClient({ onUnauthorized }: QueryClientOptions = {}): QueryClient {
   return new QueryClient({
+    queryCache: new QueryCache({
+      onError: (error, query) => {
+        if (isUnauthorized(error) && !sameKey(query.queryKey, queryKeys.me)) onUnauthorized?.();
+      },
+    }),
+    mutationCache: new MutationCache({
+      onError: (error, _variables, _onMutateResult, mutation) => {
+        const key = mutation.options.mutationKey;
+        const signingIn = sameKey(key, mutationKeys.login) || sameKey(key, mutationKeys.register);
+        if (isUnauthorized(error) && !signingIn) onUnauthorized?.();
+      },
+    }),
     defaultOptions: {
       queries: {
         staleTime: 30_000,

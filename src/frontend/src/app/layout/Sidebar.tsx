@@ -1,4 +1,5 @@
 import { Link, NavLink } from 'react-router';
+import { SidebarAccount } from './AccountMenu';
 import { Icon } from './Icon';
 import { navItems } from './navItems';
 import styles from './Sidebar.module.css';
@@ -29,6 +30,7 @@ export function Sidebar({ onNavigate }: SidebarProps) {
           ))}
         </ul>
       </nav>
+      <SidebarAccount onNavigate={onNavigate} />
       <p className={styles.footer}>
         <Link to="/privacy" onClick={onNavigate} className={styles.footerLink}>
           Privacy

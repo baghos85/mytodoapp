@@ -1,0 +1,23 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.brand {
+  color: var(--color-text-muted);
+  font-weight: 700;
+}
+
+.footer {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--text-sm);
+}
+
+/* Inline links in text: 44 px touch target without changing the line layout much (SPEC 7.3). */
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+}

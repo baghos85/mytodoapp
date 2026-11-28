@@ -1,3 +1,4 @@
+import { AccountMenu } from './AccountMenu';
 import { Icon } from './Icon';
 import styles from './TopBar.module.css';
 
@@ -6,13 +7,20 @@ interface TopBarProps {
   /** Tablet only: opens the navigation drawer. */
   onMenuClick?: () => void;
   menuOpen?: boolean;
+  /** Mobile only: the account menu (on tablet it is in the drawer). */
+  showAccountMenu?: boolean;
 }
 
 /**
  * Top app bar for mobile and tablet (SPEC 6.2). The page itself has the `<h1>`; the title here is plain
- * text. The account menu is added by the auth issue.
+ * text.
  */
-export function TopBar({ title, onMenuClick, menuOpen = false }: TopBarProps) {
+export function TopBar({
+  title,
+  onMenuClick,
+  menuOpen = false,
+  showAccountMenu = false,
+}: TopBarProps) {
   return (
     <header className={styles.topBar}>
       {onMenuClick && (
@@ -28,6 +36,7 @@ export function TopBar({ title, onMenuClick, menuOpen = false }: TopBarProps) {
         </button>
       )}
       <p className={styles.title}>{title ?? 'MyTodoApp'}</p>
+      {showAccountMenu && <AccountMenu />}
     </header>
   );
 }

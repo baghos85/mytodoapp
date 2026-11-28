@@ -1,6 +1,7 @@
 import { onlineManager } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, NetworkError } from '../shared/api/errors';
+import { mutationKeys, queryKeys } from '../shared/api/queryKeys';
 import { createQueryClient } from './queryClient';
 
 afterEach(() => {
@@ -46,5 +47,65 @@ describe('createQueryClient', () => {
 
     expect(retry(0, error)).toBe(expected);
     expect(retry(1, error)).toBe(false);
+  });
+});
+
+describe('createQueryClient 401 handling', () => {
+  function failingQuery(key: readonly unknown[], error: Error) {
+    const onUnauthorized = vi.fn();
+    const client = createQueryClient({ onUnauthorized });
+    const outcome = client
+      .fetchQuery({ queryKey: key, queryFn: () => Promise.reject(error), retry: false })
+      .catch(() => undefined);
+    return { onUnauthorized, outcome };
+  }
+
+  function failingMutation(key: readonly unknown[] | undefined, error: Error) {
+    const onUnauthorized = vi.fn();
+    const client = createQueryClient({ onUnauthorized });
+    const outcome = client
+      .getMutationCache()
+      .build(client, { mutationKey: key, mutationFn: () => Promise.reject(error) })
+      .execute(undefined)
+      .catch(() => undefined);
+    return { onUnauthorized, outcome };
+  }
+
+  it('createQueryClient_Query401_CallsOnUnauthorized', async () => {
+    const { onUnauthorized, outcome } = failingQuery(queryKeys.lists.all, new ApiError(401));
+    await outcome;
+
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it('createQueryClient_Me401_DoesNotCallOnUnauthorized', async () => {
+    const { onUnauthorized, outcome } = failingQuery(queryKeys.me, new ApiError(401));
+    await outcome;
+
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('createQueryClient_QueryOtherError_DoesNotCallOnUnauthorized', async () => {
+    const { onUnauthorized, outcome } = failingQuery(queryKeys.lists.all, new ApiError(404));
+    await outcome;
+
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('createQueryClient_Mutation401_CallsOnUnauthorized', async () => {
+    const { onUnauthorized, outcome } = failingMutation(undefined, new ApiError(401));
+    await outcome;
+
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['login', mutationKeys.login],
+    ['register', mutationKeys.register],
+  ])('createQueryClient_%sMutation401_DoesNotCallOnUnauthorized', async (_name, key) => {
+    const { onUnauthorized, outcome } = failingMutation(key, new ApiError(401));
+    await outcome;
+
+    expect(onUnauthorized).not.toHaveBeenCalled();
   });
 });

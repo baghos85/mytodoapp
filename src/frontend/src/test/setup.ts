@@ -1,8 +1,14 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach } from 'vitest';
 import { reportNetworkSuccess } from '../shared/lib/connectivity';
 import { setViewportWidth, viewports } from './viewport';
+
+// Pages are lazy route modules: on a cold cache (first run after `npm ci`) loading one can exceed the
+// default 1 s of `findBy*` / `waitFor`. Waits end as soon as the condition holds, so passing tests
+// are not slower; only a real failure takes longer to report.
+configure({ asyncUtilTimeout: 5_000 });
 
 // jsdom has no modal <dialog> API. Minimal stand-in: toggles `open`, closes on Esc and fires `close`
 // like a browser.
@@ -34,6 +40,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  // Connectivity is module state: reset it so tests stay independent.
+  // Connectivity is module state: reset it so tests stay independent. TanStack's onlineManager also
+  // follows the window `offline` event and would keep queries paused in the next test.
   reportNetworkSuccess();
+  onlineManager.setOnline(true);
 });

@@ -4,6 +4,8 @@ import { AppShell } from './layout/AppShell';
 import { PageFallback } from './layout/PageFallback';
 import { PublicLayout } from './layout/PublicLayout';
 import { RootLayout } from './layout/RootLayout';
+import { RedirectIfSignedIn } from './RedirectIfSignedIn';
+import { RequireAuth } from './RequireAuth';
 import { RouteError } from './RouteError';
 import type { RouteHandle } from './routeHandle';
 
@@ -16,7 +18,10 @@ function handle(title: string): RouteHandle {
   return { title };
 }
 
-/** All routes from SPEC 6.1. Auth guards (`RequireAuth`) are added by the auth issue. */
+/**
+ * All routes from SPEC 6.1. `RequireAuth` guards the signed-in area; `RedirectIfSignedIn` sends signed-in
+ * users away from sign-in and register. Privacy and not found work signed in or out.
+ */
 export const appRoutes: RouteObject[] = [
   {
     Component: RootLayout,
@@ -25,56 +30,61 @@ export const appRoutes: RouteObject[] = [
     children: [
       {
         // Signed-in area with navigation.
-        Component: AppShell,
+        Component: RequireAuth,
         children: [
-          { index: true, loader: () => redirect('/today') },
           {
-            path: 'today',
-            handle: handle('Today'),
-            lazy: page(
-              () => import('../features/views/TodayPage'),
-              (m) => m.TodayPage,
-            ),
-          },
-          {
-            path: 'upcoming',
-            handle: handle('Upcoming'),
-            lazy: page(
-              () => import('../features/views/UpcomingPage'),
-              (m) => m.UpcomingPage,
-            ),
-          },
-          {
-            path: 'completed',
-            handle: handle('Completed'),
-            lazy: page(
-              () => import('../features/views/CompletedPage'),
-              (m) => m.CompletedPage,
-            ),
-          },
-          {
-            path: 'lists',
-            handle: handle('Lists'),
-            lazy: page(
-              () => import('../features/lists/ListsPage'),
-              (m) => m.ListsPage,
-            ),
-          },
-          {
-            path: 'lists/:listId',
-            handle: handle('List'),
-            lazy: page(
-              () => import('../features/lists/ListPage'),
-              (m) => m.ListPage,
-            ),
-          },
-          {
-            path: 'account',
-            handle: handle('Account'),
-            lazy: page(
-              () => import('../features/account/AccountPage'),
-              (m) => m.AccountPage,
-            ),
+            Component: AppShell,
+            children: [
+              { index: true, loader: () => redirect('/today') },
+              {
+                path: 'today',
+                handle: handle('Today'),
+                lazy: page(
+                  () => import('../features/views/TodayPage'),
+                  (m) => m.TodayPage,
+                ),
+              },
+              {
+                path: 'upcoming',
+                handle: handle('Upcoming'),
+                lazy: page(
+                  () => import('../features/views/UpcomingPage'),
+                  (m) => m.UpcomingPage,
+                ),
+              },
+              {
+                path: 'completed',
+                handle: handle('Completed'),
+                lazy: page(
+                  () => import('../features/views/CompletedPage'),
+                  (m) => m.CompletedPage,
+                ),
+              },
+              {
+                path: 'lists',
+                handle: handle('Lists'),
+                lazy: page(
+                  () => import('../features/lists/ListsPage'),
+                  (m) => m.ListsPage,
+                ),
+              },
+              {
+                path: 'lists/:listId',
+                handle: handle('List'),
+                lazy: page(
+                  () => import('../features/lists/ListPage'),
+                  (m) => m.ListPage,
+                ),
+              },
+              {
+                path: 'account',
+                handle: handle('Account'),
+                lazy: page(
+                  () => import('../features/account/AccountPage'),
+                  (m) => m.AccountPage,
+                ),
+              },
+            ],
           },
         ],
       },
@@ -83,20 +93,26 @@ export const appRoutes: RouteObject[] = [
         Component: PublicLayout,
         children: [
           {
-            path: 'login',
-            handle: handle('Sign in'),
-            lazy: page(
-              () => import('../features/auth/LoginPage'),
-              (m) => m.LoginPage,
-            ),
-          },
-          {
-            path: 'register',
-            handle: handle('Create account'),
-            lazy: page(
-              () => import('../features/auth/RegisterPage'),
-              (m) => m.RegisterPage,
-            ),
+            // Signed-in users are sent on to `returnUrl` or Today.
+            Component: RedirectIfSignedIn,
+            children: [
+              {
+                path: 'login',
+                handle: handle('Sign in'),
+                lazy: page(
+                  () => import('../features/auth/LoginPage'),
+                  (m) => m.LoginPage,
+                ),
+              },
+              {
+                path: 'register',
+                handle: handle('Create account'),
+                lazy: page(
+                  () => import('../features/auth/RegisterPage'),
+                  (m) => m.RegisterPage,
+                ),
+              },
+            ],
           },
           {
             path: 'privacy',

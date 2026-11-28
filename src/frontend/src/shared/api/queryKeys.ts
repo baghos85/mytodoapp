@@ -22,3 +22,12 @@ export const queryKeys = {
     detail: (taskId: string) => ['tasks', 'detail', taskId] as const,
   },
 };
+
+/**
+ * Mutation keys the global `401` handler needs to recognise (SPEC 10.8): a `401` from signing in means
+ * wrong credentials, not an expired session.
+ */
+export const mutationKeys = {
+  login: ['auth', 'login'] as const,
+  register: ['auth', 'register'] as const,
+};

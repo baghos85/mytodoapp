@@ -35,6 +35,7 @@ export function AppShell() {
           title={title}
           menuOpen={drawerOpen}
           onMenuClick={breakpoint === 'tablet' ? () => setDrawerOpen(true) : undefined}
+          showAccountMenu={breakpoint === 'mobile'}
         />
       )}
       {breakpoint === 'tablet' && (

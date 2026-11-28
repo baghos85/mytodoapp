@@ -17,10 +17,9 @@ export function taskErrorMessage(error: unknown): string {
       ? 'The server took too long to respond. Please try again.'
       : "Couldn't reach the server. Check your connection and try again.";
   }
+  // 404 detail text is not part of the contract the UI relies on: the task or its target list is gone.
   if (error instanceof ApiError && error.status === 404) {
-    return error.detail === 'List not found.'
-      ? 'That list no longer exists. Choose another list.'
-      : 'This task no longer exists.';
+    return 'This task or its list no longer exists. Close the dialog to see the current tasks.';
   }
   return 'Something went wrong. Please try again.';
 }

@@ -258,6 +258,21 @@ describe('TaskDialog', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Upcoming' })).toHaveFocus();
   });
 
+  it('TaskDialog_Save404_ShowsFormErrorWithoutRelyingOnDetail', async () => {
+    const task = makeTask({ title: 'Dentist', dueDate: '2026-11-30' });
+    stubTaskApi([task], { extra: { ['PUT /tasks/' + task.id]: () => problem(404) } });
+    const { user } = await renderUpcoming();
+    await user.click(await screen.findByRole('button', { name: 'Dentist' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    await waitFor(() => expect(within(dialog).getByLabelText('List')).toBeEnabled());
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'This task or its list no longer exists.',
+    );
+  });
+
   it('TaskDialog_Cancel_ReturnsFocusToTheRow', async () => {
     stubTaskApi([makeTask({ title: 'Dentist', dueDate: '2026-11-30' })]);
     const { user } = await renderUpcoming();

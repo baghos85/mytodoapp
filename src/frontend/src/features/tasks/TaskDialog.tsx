@@ -42,9 +42,6 @@ function serverErrors(error: unknown): FormErrors {
     }
     if (Object.keys(result).length > 0) return result;
   }
-  if (error instanceof ApiError && error.status === 404 && error.detail === 'List not found.') {
-    return { listId: taskErrorMessage(error) };
-  }
   return { form: taskErrorMessage(error) };
 }
 

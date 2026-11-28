@@ -1,0 +1,26 @@
+.dateRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.dateField {
+  flex: 1 1 12rem;
+}
+
+/* Lines the button up with the input below the field label. */
+.clearDate {
+  margin-top: calc(1.5em + var(--space-1));
+}
+
+/* Pushed to the far end, away from Save. */
+.delete {
+  margin-left: auto;
+  color: var(--color-danger);
+}
+
+.deleteTitle {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}

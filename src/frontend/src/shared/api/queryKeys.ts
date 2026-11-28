@@ -24,10 +24,12 @@ export const queryKeys = {
 };
 
 /**
- * Mutation keys the global `401` handler needs to recognise (SPEC 10.8): a `401` from signing in means
- * wrong credentials, not an expired session.
+ * Mutation keys. `login` / `register`: the global `401` handler needs to recognise them (SPEC 10.8), a
+ * `401` from signing in means wrong credentials, not an expired session. `taskCompletion`: complete /
+ * uncomplete, so the last one to settle can refetch the views (see `features/tasks/hooks.ts`).
  */
 export const mutationKeys = {
   login: ['auth', 'login'] as const,
   register: ['auth', 'register'] as const,
+  taskCompletion: ['tasks', 'completion'] as const,
 };

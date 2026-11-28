@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { useMe } from '../../features/auth/hooks';
 import { SignOutButton } from '../../features/auth/SignOutButton';
 import styles from './AccountMenu.module.css';
-import { Icon } from './Icon';
+import { Icon } from '../../shared/ui/Icon';
 
 /**
  * Account menu in the mobile top bar (SPEC 6.2): the signed-in email, "Account" and "Sign out".

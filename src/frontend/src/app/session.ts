@@ -15,6 +15,10 @@ export function handleUnauthorized(
   queryClient: QueryClient,
   router: Pick<DataRouter, 'state' | 'navigate'>,
 ): Promise<void> {
+  // Tell the route guard first, through the `me` query it observes (clear() below removes that query
+  // without notifying it): it unmounts the signed-in pages at once, so their queries can't refetch, get
+  // `401` again and loop while the sign-in page loads.
+  queryClient.setQueryData(queryKeys.me, null);
   const cleared = clearClientData(queryClient);
   // Known now: signed out. Without this the sign-in page would ask the server again.
   queryClient.setQueryData(queryKeys.me, null);

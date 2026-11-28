@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode, type SyntheticEvent } from 'react';
 import styles from './Dialog.module.css';
 
 export interface DialogProps {
@@ -32,7 +32,10 @@ export function Dialog({ open, onClose, title, children, variant = 'modal' }: Di
     }
   }, [open]);
 
-  const handleClose = () => {
+  const handleClose = (event: SyntheticEvent<HTMLDialogElement>) => {
+    // React propagates `close` through the component tree although the DOM event doesn't bubble: a
+    // nested dialog (e.g. a delete confirmation) closing must not close this one.
+    if (event.target !== event.currentTarget) return;
     opener.current?.focus();
     opener.current = null;
     onClose();

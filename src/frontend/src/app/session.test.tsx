@@ -1,27 +1,12 @@
-import { render, screen, waitFor } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { act, screen, waitFor } from '@testing-library/react';
+import { Route, Routes } from 'react-router';
+import { describe, expect, it, vi } from 'vitest';
 import { apiFetch } from '../shared/api/client';
 import { queryKeys } from '../shared/api/queryKeys';
 import { meHandler, problem, stubCaches, stubFetch, testUser } from '../test/fetchStub';
-import { AppProviders } from './providers';
-import { createQueryClient } from './queryClient';
-import { appRoutes } from './router';
+import { createTestQueryClient, renderApp, renderWithProviders } from '../test/renderWithProviders';
+import { RequireAuth } from './RequireAuth';
 import { handleUnauthorized } from './session';
-
-/** The app as `App.tsx` wires it (real query client with the global 401 handler), in memory. */
-function renderApp(path: string) {
-  const router = createMemoryRouter(appRoutes, { initialEntries: [path] });
-  const queryClient = createQueryClient({
-    onUnauthorized: () => void handleUnauthorized(queryClient, router),
-  });
-  render(
-    <AppProviders queryClient={queryClient}>
-      <RouterProvider router={router} />
-    </AppProviders>,
-  );
-  return { router, queryClient };
-}
 
 describe('global 401 handling', () => {
   it('handleUnauthorized_QueryGets401_ClearsDataAndRedirectsToLoginWithReturnUrl', async () => {
@@ -89,5 +74,34 @@ describe('global 401 handling', () => {
 
     await waitFor(() => expect(queryClient.getQueryData(queryKeys.lists.all)).toBeUndefined());
     expect(router.state.location.pathname).toBe('/privacy');
+  });
+
+  it('handleUnauthorized_NavigationStillPending_GuardUnmountsSignedInPageAtOnce', async () => {
+    stubCaches();
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(queryKeys.me, testUser);
+    renderWithProviders(
+      <Routes>
+        <Route element={<RequireAuth />}>
+          <Route path="/today" element={<h1>Today</h1>} />
+        </Route>
+        <Route path="/login" element={<h1>Sign in</h1>} />
+      </Routes>,
+      { route: '/today', queryClient },
+    );
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeInTheDocument();
+    // Like a router still loading the sign-in chunk: its navigation never finishes here.
+    const router = {
+      state: { location: { pathname: '/today', search: '', hash: '' } },
+      navigate: vi.fn(() => new Promise<void>(() => undefined)),
+    } as unknown as Parameters<typeof handleUnauthorized>[1];
+
+    await act(async () => {
+      await handleUnauthorized(queryClient, router);
+    });
+
+    // The guard saw "signed out": the page (and its queries) are gone, so nothing can refetch and 401 again.
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Today' })).not.toBeInTheDocument();
   });
 });

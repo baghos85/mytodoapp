@@ -54,7 +54,7 @@ if [ -x /app/efbundle ]; then
   log "applying EF Core migrations"
   /app/efbundle --connection "$ConnectionStrings__AppDb"
 else
-  # No DbContext yet; the data model issue adds the bundle stage to Migrate.Dockerfile.
+  # Migrate.Dockerfile always adds the bundle; this only guards images built without it.
   log "no EF Core migration bundle in this image: skipping schema migrations"
 fi
 

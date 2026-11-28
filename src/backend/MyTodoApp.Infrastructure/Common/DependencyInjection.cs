@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MyTodoApp.Application.Common;
+using MyTodoApp.Infrastructure.Identity;
 using MyTodoApp.Infrastructure.Persistence;
 
 namespace MyTodoApp.Infrastructure.Common;
@@ -13,8 +14,9 @@ public static class DependencyInjection
     /// <summary>
     /// Registers the Infrastructure layer: <see cref="AppDbContext"/> on SQL Server (connection string
     /// <c>ConnectionStrings:AppDb</c>, read when the first context is created), <see cref="IAppDbContext"/>, and
-    /// Data Protection with its key ring in the database (ADR-020). Requires a <see cref="TimeProvider"/>.
-    /// The auth issue adds Identity.
+    /// Data Protection with its key ring in the database (ADR-020) and <see cref="IIdentityService"/>.
+    /// Requires a <see cref="TimeProvider"/>, and Identity's <c>UserManager&lt;User&gt;</c> (registered by the Api's
+    /// <c>AuthSetup</c> with <c>AddIdentityCore&lt;User&gt;().AddEntityFrameworkStores&lt;AppDbContext&gt;()</c>).
     /// </summary>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
@@ -37,6 +39,8 @@ public static class DependencyInjection
         services.AddDataProtection()
             .SetApplicationName(DataProtectionApplicationName)
             .PersistKeysToDbContext<AppDbContext>();
+
+        services.AddScoped<IIdentityService, IdentityService>();
 
         return services;
     }

@@ -1,5 +1,6 @@
 # Production deployment (SPEC 10.10, ADR-018, ADR-023). The only way anything is deployed to Azure.
-# Order: core Bicep -> build/push images (SHA tags) -> apps Bicep -> migration job (wait) -> API -> web -> smoke test.
+# Order: core Bicep -> build/push images (SHA tags) -> apps Bicep -> migration job (wait) -> API -> web -> smoke test
+# (new revisions first, then HTTP: /healthz 200, /api/v1/auth/me 401).
 #
 # OIDC (ADR-005): the federated credentials trust only the main branch of this repo (classic subject and the
 # immutable-id subject). Do NOT add `environment:` to the job: it changes the OIDC subject and login would fail.
@@ -173,45 +174,26 @@ jobs:
           az containerapp update --resource-group "$RESOURCE_GROUP" --name "$WEB_APP" \
             --image "$REGISTRY/mytodoapp-web:$IMAGE_TAG" --output none
 
-      # 7. Smoke test with retries for cold start (scale from zero, SQL resume): up to 3 minutes.
+      # 7. Smoke test (SPEC 10.10). First the revisions, then HTTP: in single revision mode the old revision keeps
+      #    serving if the new one fails its probes, so HTTP checks alone could pass against the OLD image. Only
+      #    once the latest revision of each app is ready, active, healthy and runs this run's image tag do the HTTP
+      #    checks run, so they are known to hit the new image.
       - name: Smoke test
         env:
           WEB_FQDN: ${{ steps.apps.outputs.web_fqdn }}
         run: |
           set -euo pipefail
           base="https://$WEB_FQDN"
-          body="$RUNNER_TEMP/me-body"
-          deadline=$((SECONDS + 180))
-          healthz_ok=false
-          api_ok=false
-          while [ "$SECONDS" -lt "$deadline" ]; do
-            if [ "$healthz_ok" != true ]; then
-              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$base/healthz" || echo 000)
-              echo "GET /healthz -> $code"
-              [ "$code" = 200 ] && healthz_ok=true
-            fi
-            if [ "$healthz_ok" = true ]; then
-              code=$(curl -s -o "$body" -w '%{http_code}' --max-time 90 "$base/api/v1/auth/me" || echo 000)
-              size=$(wc -c < "$body" 2>/dev/null || echo 0)
-              echo "GET /api/v1/auth/me -> $code ($size bytes)"
-              # Must be answered by the API through nginx (not 502/503/504 from nginx or the ingress).
-              # 401 once the auth issue lands. Until then the placeholder API answers 404 with an empty
-              # body (a 404 page from the ingress would have a body). The auth issue tightens this to 401 only.
-              if [ "$code" = 401 ] || { [ "$code" = 404 ] && [ "$size" -eq 0 ]; }; then
-                api_ok=true
-                break
-              fi
-            fi
-            sleep 10
-          done
-          if [ "$healthz_ok" != true ] || [ "$api_ok" != true ]; then
-            echo "::error::Smoke test failed (healthz_ok=$healthz_ok, api_ok=$api_ok)."
-            exit 1
-          fi
 
-          # In single revision mode the old revision keeps serving if the new one fails its probes, and the
-          # old and new placeholder answer the same way. So also check that the latest revision of each app
-          # is the ready, active, healthy one and runs this run's image tag. az errors are retried until the deadline.
+          # Both apps scale to zero, and a revision at 0 replicas may not report healthState "Healthy". So every
+          # attempt first wakes them with HTTP requests (web: /healthz; API: through nginx), results ignored.
+          wake() {
+            curl -s -o /dev/null --max-time 60 "$base/healthz" || true
+            curl -s -o /dev/null --max-time 90 "$base/api/v1/auth/me" || true
+          }
+
+          # The latest revision is the latest ready one, active, healthy and runs this run's image tag.
+          # az errors return 1 and are retried until the deadline.
           revision_ok() {
             local app=$1 json rev ready
             json=$(az containerapp show --resource-group "$RESOURCE_GROUP" --name "$app" --output json \
@@ -229,13 +211,40 @@ jobs:
             jq -e --arg tag "$IMAGE_TAG" \
               '(.image | endswith(":" + $tag)) and .active == true and .health == "Healthy"' <<< "$json" > /dev/null
           }
-          deadline=$((SECONDS + 180))
-          until revision_ok "$API_APP" && revision_ok "$WEB_APP"; do
+          # Up to 5 minutes: cold start (scale from zero) plus the new revision's startup probes.
+          deadline=$((SECONDS + 300))
+          until wake && revision_ok "$API_APP" && revision_ok "$WEB_APP"; do
             if [ "$SECONDS" -ge "$deadline" ]; then
               echo "::error::The latest revision of $API_APP or $WEB_APP is not the active, healthy one running $IMAGE_TAG. The previous revision may still be serving; check the revision logs."
               exit 1
             fi
             sleep 10
           done
+
+          # HTTP checks against the new revisions, with retries in case they scaled to zero again: up to 3 minutes.
+          deadline=$((SECONDS + 180))
+          healthz_ok=false
+          api_ok=false
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            if [ "$healthz_ok" != true ]; then
+              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$base/healthz" || echo 000)
+              echo "GET /healthz -> $code"
+              [ "$code" = 200 ] && healthz_ok=true
+            fi
+            if [ "$healthz_ok" = true ]; then
+              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 90 "$base/api/v1/auth/me" || echo 000)
+              echo "GET /api/v1/auth/me -> $code"
+              # Only the API's 401 (no cookie) proves nginx -> API works; 404, 502/503/504 etc. don't.
+              if [ "$code" = 401 ]; then
+                api_ok=true
+                break
+              fi
+            fi
+            sleep 10
+          done
+          if [ "$healthz_ok" != true ] || [ "$api_ok" != true ]; then
+            echo "::error::Smoke test failed (healthz_ok=$healthz_ok, api_ok=$api_ok)."
+            exit 1
+          fi
           echo "Smoke test passed: $base"
           echo "Deployed \`$IMAGE_TAG\` to $base" >> "$GITHUB_STEP_SUMMARY"

@@ -39,7 +39,12 @@ public static class TestEndpoints
         group.MapGet("/unexpected", () => Throw(new InvalidOperationException(SecretMessage)));
         group.MapGet("/json", () => TypedResults.Ok(new SampleDto(SamplePriority.VeryHigh, "Sample")));
         group.MapPost("/body", (SampleBody body) => TypedResults.Ok(body));
+        // What the forwarded headers middleware made of X-Forwarded-For / X-Forwarded-Proto.
+        group.MapGet("/connection", (HttpContext context) => TypedResults.Ok(
+            new ConnectionDto(context.Connection.RemoteIpAddress?.ToString(), context.Request.Scheme)));
     }
+
+    public sealed record ConnectionDto(string? RemoteIp, string Scheme);
 
     private static IResult Throw(Exception exception) => throw exception;
 

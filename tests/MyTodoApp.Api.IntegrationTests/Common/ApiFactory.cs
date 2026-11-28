@@ -12,7 +12,8 @@ namespace MyTodoApp.Api.IntegrationTests.Common;
 /// Base <see cref="WebApplicationFactory{TEntryPoint}"/> for API integration tests: runs the real <c>Program</c>
 /// (Development environment, so DI is validated on build) against a fresh, migrated SQL Server database on the
 /// assembly's <see cref="SqlServerFixture"/> container, swaps in <see cref="Time"/> as the
-/// <see cref="TimeProvider"/> and maps the test-only endpoints from <see cref="TestEndpoints"/>.
+/// <see cref="TimeProvider"/>, raises the auth rate limit and maps the test-only endpoints from <see cref="TestEndpoints"/>.
+/// Use <see cref="AuthApi.CreateCookieClient(ApiFactory)"/> for signed-in requests.
 /// Use one instance per test class (<c>IClassFixture</c>); the database is shared by the tests of that class, so
 /// each test registers its own users.
 /// </summary>
@@ -34,6 +35,8 @@ public class ApiFactory(SqlServerFixture sqlServer) : WebApplicationFactory<Prog
     {
         builder.UseEnvironment("Development");
         builder.UseSetting("ConnectionStrings:AppDb", ConnectionString);
+        // Every test client shares one (empty) client IP, so the auth rate limit is raised; the 429 tests lower it.
+        builder.UseSetting("RateLimiting:Auth:PermitLimit", "100000");
 
         builder.ConfigureTestServices(services =>
         {

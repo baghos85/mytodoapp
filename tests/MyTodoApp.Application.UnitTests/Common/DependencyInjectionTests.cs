@@ -2,6 +2,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MyTodoApp.Application.Common;
 using MyTodoApp.Infrastructure.Common;
+using MyTodoApp.Infrastructure.Identity;
+using MyTodoApp.Infrastructure.Persistence;
 
 namespace MyTodoApp.Application.UnitTests.Common;
 
@@ -66,14 +68,25 @@ public sealed class DependencyInjectionTests
     /// <summary>
     /// Every handler in the Application assembly must resolve with the real Application + Infrastructure
     /// registrations. Keeps passing (and keeps checking) as handlers are added; register test doubles here only
-    /// for services the Api provides (e.g. <c>ICurrentUser</c>).
+    /// for services the Api provides (<c>ICurrentUser</c>, and Identity's <c>UserManager</c> as the Api's
+    /// <c>AuthSetup</c> registers it, plus logging from the host).
     /// </summary>
     [Fact]
     public void AddApplication_EveryHandlerInApplicationAssembly_Resolves()
     {
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(new FixedTimeProvider());
-        services.AddApplication().AddInfrastructure(new ConfigurationBuilder().Build());
+        services.AddLogging();
+        services.AddScoped<ICurrentUser, FakeCurrentUser>(_ => new FakeCurrentUser());
+        services.AddIdentityCore<User>().AddEntityFrameworkStores<AppDbContext>();
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                // Never opened: resolving handlers only constructs the context.
+                ["ConnectionStrings:AppDb"] = "Server=localhost;Database=Unused;Integrated Security=True",
+            })
+            .Build();
+        services.AddApplication().AddInfrastructure(configuration);
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions
         {
             ValidateOnBuild = true,

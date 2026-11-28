@@ -121,19 +121,38 @@ public sealed class ExceptionHandlerTests(ApiFactory factory) : IClassFixture<Ap
     }
 
     /// <summary>
-    /// Until the auth issue lands, the deploy smoke test (deploy.yml) accepts <c>GET /api/v1/auth/me</c> only as
-    /// <c>401</c> or as a <c>404</c> with an <b>empty</b> body. Adding status code pages (ProblemDetails bodies for
-    /// empty error responses) must happen together with tightening that check to <c>401</c>; update this test then.
+    /// Every 404 is ProblemDetails (SPEC 4.1), including unmatched routes (status code pages). The deploy smoke test
+    /// requires <c>401</c> from <c>GET /api/v1/auth/me</c>, so a 404 body can't be mistaken for a healthy API.
     /// </summary>
-    [Fact]
-    public async Task UnknownRoute_BeforeAuthIssue_Returns404WithEmptyBody()
+    [Theory]
+    [InlineData("/api/v1/unknown")]
+    [InlineData("/api/v1/auth/unknown")]
+    [InlineData("/")]
+    public async Task UnknownRoute_Returns404ProblemDetails(string path)
     {
         using var client = factory.CreateClient();
 
-        using var response = await client.GetAsync("/api/v1/auth/me", TestContext.Current.CancellationToken);
+        using var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Empty(await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(ProblemJson, response.Content.Headers.ContentType?.MediaType);
+        using var problem = await ReadJsonAsync(response);
+        var root = problem.RootElement;
+        Assert.Equal(404, root.GetProperty("status").GetInt32());
+        Assert.Equal("Not Found", root.GetProperty("title").GetString());
+        Assert.Equal("https://tools.ietf.org/html/rfc9110#section-15.5.5", root.GetProperty("type").GetString());
+        Assert.False(string.IsNullOrEmpty(root.GetProperty("traceId").GetString()));
+    }
+
+    [Fact]
+    public async Task WrongMethodOnKnownRoute_Returns405ProblemDetails()
+    {
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/api/v1/auth/logout", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
+        Assert.Equal(ProblemJson, response.Content.Headers.ContentType?.MediaType);
     }
 
     private static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response)

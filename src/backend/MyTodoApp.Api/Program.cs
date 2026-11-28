@@ -1,3 +1,4 @@
+using MyTodoApp.Api.Accounts;
 using MyTodoApp.Api.Common;
 using MyTodoApp.Application.Common;
 using MyTodoApp.Infrastructure.Common;
@@ -20,7 +21,7 @@ builder.Services
 builder.Services.AddSingleton(TimeProvider.System);
 
 // Errors are ProblemDetails (RFC 9457); the global ExceptionHandler maps domain and unexpected exceptions.
-builder.Services.AddProblemDetails();
+builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = ValidationErrorKeys.ToCamelCase);
 builder.Services.AddExceptionHandler<ExceptionHandler>();
 
 // Request binding errors (malformed JSON, wrong types, missing body, non-JSON content type) throw
@@ -35,12 +36,24 @@ builder.Services.AddApiJson();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
 
+// Identity cookie auth (SPEC 7.1, 10.2), client IP behind the proxies, auth rate limiting (SPEC 5.6).
+builder.Services.AddApiAuth();
+builder.Services.AddApiForwardedHeaders();
+builder.Services.AddApiRateLimiting();
+
 var app = builder.Build();
 
-// The auth issue (#8) adds app.UseForwardedHeaders() here, FIRST in the pipeline and before
-// UseExceptionHandler() (SPEC 10.2), so every later middleware sees the client IP and scheme.
+// FIRST, before UseExceptionHandler() (SPEC 10.2): every later middleware sees the client IP and scheme.
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
+// Empty 4xx responses (unknown route 404, auth challenge 401, 403, 405, 415) get ProblemDetails bodies.
 app.UseProblemDetailsStatusCodePages();
+
+app.UseRouting();
+// Before authentication: over-limit requests are rejected without decrypting cookies.
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
 
 if (app.Environment.IsDevelopment())
 {
@@ -49,5 +62,7 @@ if (app.Environment.IsDevelopment())
 
 // Anonymous liveness/readiness probe; does not touch the database (SPEC 4.8, ADR-016).
 app.MapHealthChecks("/health").AllowAnonymous();
+
+app.MapAccountsEndpoints();
 
 app.Run();

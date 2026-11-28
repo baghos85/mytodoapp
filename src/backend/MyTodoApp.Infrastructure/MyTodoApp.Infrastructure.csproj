@@ -17,4 +17,9 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- IdentityService is internal (registered by AddInfrastructure); its tests run on SQLite. -->
+    <InternalsVisibleTo Include="MyTodoApp.Application.UnitTests" />
+  </ItemGroup>
+
 </Project>

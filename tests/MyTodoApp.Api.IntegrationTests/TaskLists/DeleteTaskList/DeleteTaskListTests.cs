@@ -71,7 +71,7 @@ public sealed class DeleteTaskListTests(ApiFactory factory) : IClassFixture<ApiF
         using var forInbox = await other.Http.DeleteListAsync(ownerInbox.Id);
 
         var problem = await AuthApi.ReadProblemAsync(forList, HttpStatusCode.NotFound);
-        Assert.Equal("The list was not found.", problem.GetProperty("detail").GetString());
+        Assert.Equal("List not found.", problem.GetProperty("detail").GetString());
         await AuthApi.ReadProblemAsync(forInbox, HttpStatusCode.NotFound);
         Assert.NotNull(await TaskListsApi.FindListAsync(factory, secret.Id));
         Assert.Equal(1, await TaskListsApi.CountTasksAsync(factory, secret.Id));

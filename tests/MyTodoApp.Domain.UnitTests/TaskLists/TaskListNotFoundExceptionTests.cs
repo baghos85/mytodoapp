@@ -11,6 +11,6 @@ public sealed class TaskListNotFoundExceptionTests
         var exception = new TaskListNotFoundException();
 
         Assert.IsAssignableFrom<NotFoundException>(exception);
-        Assert.Equal("The list was not found.", exception.Message);
+        Assert.Equal("List not found.", exception.Message);
     }
 }

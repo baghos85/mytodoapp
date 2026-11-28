@@ -34,7 +34,7 @@ public sealed class GetTaskListTests(ApiFactory factory) : IClassFixture<ApiFact
         using var response = await client.Http.GetListAsync(Guid.CreateVersion7());
 
         var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.NotFound);
-        Assert.Equal("The list was not found.", problem.GetProperty("detail").GetString());
+        Assert.Equal("List not found.", problem.GetProperty("detail").GetString());
     }
 
     [Fact]

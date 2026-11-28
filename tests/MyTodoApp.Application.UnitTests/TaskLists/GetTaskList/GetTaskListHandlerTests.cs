@@ -48,7 +48,7 @@ public sealed class GetTaskListHandlerTests : IDisposable
         var exception = await Assert.ThrowsAsync<TaskListNotFoundException>(
             () => HandleAsync(userId, Guid.CreateVersion7()));
 
-        Assert.Equal("The list was not found.", exception.Message);
+        Assert.Equal("List not found.", exception.Message);
     }
 
     [Fact]

@@ -7,5 +7,5 @@ namespace MyTodoApp.Domain.TaskLists;
 /// </summary>
 public sealed class TaskListNotFoundException() : NotFoundException(DefaultMessage)
 {
-    public const string DefaultMessage = "The list was not found.";
+    public const string DefaultMessage = "List not found.";
 }

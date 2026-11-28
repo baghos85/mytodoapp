@@ -124,7 +124,7 @@ public sealed class RenameTaskListTests(ApiFactory factory) : IClassFixture<ApiF
         using var forInbox = await other.Http.RenameListAsync(ownerInbox.Id, "Mine now");
 
         var problem = await AuthApi.ReadProblemAsync(forList, HttpStatusCode.NotFound);
-        Assert.Equal("The list was not found.", problem.GetProperty("detail").GetString());
+        Assert.Equal("List not found.", problem.GetProperty("detail").GetString());
         await AuthApi.ReadProblemAsync(forInbox, HttpStatusCode.NotFound);
         Assert.Equal("Secret", (await TaskListsApi.FindListAsync(factory, secret.Id))?.Name);
     }

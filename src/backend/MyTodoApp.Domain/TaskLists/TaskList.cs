@@ -14,6 +14,11 @@ public sealed class TaskList
     public const string InboxCannotBeRenamedMessage = "The Inbox list cannot be renamed.";
     public const string InboxCannotBeDeletedMessage = "The Inbox list cannot be deleted.";
 
+    /// <summary>Most lists a user can have, Inbox included (SPEC 3.4, ADR-015). Checked by the create handler.</summary>
+    public const int MaxListsPerUser = 100;
+    public const string LimitReachedMessage = "You can have at most 100 lists.";
+    public const string DuplicateNameMessage = "A list with this name already exists.";
+
     // Used by EF Core when materialising; it sets the properties through their private setters.
     private TaskList() => Name = string.Empty;
 

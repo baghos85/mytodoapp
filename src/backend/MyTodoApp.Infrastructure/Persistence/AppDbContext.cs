@@ -23,7 +23,7 @@ namespace MyTodoApp.Infrastructure.Persistence;
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimeProvider timeProvider)
     : IdentityUserContext<User, Guid>(options), IAppDbContext, IDataProtectionKeyContext
 {
-    public const string DuplicateListNameMessage = "A list with this name already exists.";
+    public const string DuplicateListNameMessage = TaskList.DuplicateNameMessage;
     public const string DuplicateInboxMessage = "This user already has an Inbox list.";
     public const string UniqueViolationMessage = "The change conflicts with existing data.";
 

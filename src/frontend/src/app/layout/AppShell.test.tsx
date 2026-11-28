@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { meHandler, stubFetch, testUser } from '../../test/fetchStub';
 import { renderRoute } from '../../test/renderWithProviders';
 import { setViewportWidth, viewports } from '../../test/viewport';
 
@@ -22,6 +23,10 @@ async function renderToday() {
 }
 
 describe('AppShell', () => {
+  beforeEach(() => {
+    stubFetch({ 'GET /auth/me': meHandler() });
+  });
+
   it('AppShell_Desktop_ShowsSidebarNavigationAndPrivacyLink', async () => {
     setViewportWidth(viewports.desktop);
     await renderToday();
@@ -119,5 +124,82 @@ describe('AppShell', () => {
       '#main-content',
     );
     expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
+  });
+
+  it('AppShell_Desktop_SidebarShowsAccountEmailAccountLinkAndSignOut', async () => {
+    setViewportWidth(viewports.desktop);
+    await renderToday();
+
+    const account = screen.getByRole('region', { name: 'Account' });
+    expect(within(account).getByText(testUser.email)).toBeInTheDocument();
+    expect(within(account).getByRole('link', { name: 'Account' })).toHaveAttribute(
+      'href',
+      '/account',
+    );
+    expect(within(account).getByRole('button', { name: 'Sign out' })).toBeEnabled();
+  });
+
+  it('AppShell_Tablet_DrawerContainsAccountSection', async () => {
+    setViewportWidth(viewports.tablet);
+    const { user } = await renderToday();
+
+    await user.click(screen.getByRole('button', { name: 'Open navigation' }));
+
+    const drawer = screen.getByRole('dialog', { name: 'Menu' });
+    const account = within(drawer).getByRole('region', { name: 'Account' });
+    expect(within(account).getByText(testUser.email)).toBeInTheDocument();
+    expect(within(account).getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+  });
+
+  it('AppShell_MobileAccountMenu_ShowsEmailAndReachesAccountAndPrivacy', async () => {
+    setViewportWidth(viewports.mobile);
+    const { user, router } = await renderToday();
+    const menuButton = within(screen.getByRole('banner')).getByRole('button', {
+      name: 'Account menu',
+    });
+    expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText(testUser.email)).not.toBeVisible();
+
+    await user.click(menuButton);
+
+    expect(menuButton).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(testUser.email)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('link', { name: 'Account' }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Account' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/account');
+    expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('link', { name: 'Privacy notice' })).toHaveAttribute(
+      'href',
+      '/privacy',
+    );
+  });
+
+  it('AppShell_MobileAccountMenuEscape_ClosesAndReturnsFocusToButton', async () => {
+    setViewportWidth(viewports.mobile);
+    const { user } = await renderToday();
+    const menuButton = screen.getByRole('button', { name: 'Account menu' });
+    await user.click(menuButton);
+    await user.tab();
+    expect(screen.getByRole('link', { name: 'Account' })).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+
+    expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+    expect(menuButton).toHaveFocus();
+    expect(screen.queryByRole('link', { name: 'Account' })).not.toBeInTheDocument();
+  });
+
+  it('AppShell_MobileAccountMenuClickOutside_Closes', async () => {
+    setViewportWidth(viewports.mobile);
+    const { user } = await renderToday();
+    const menuButton = screen.getByRole('button', { name: 'Account menu' });
+    await user.click(menuButton);
+
+    await user.click(screen.getByRole('heading', { level: 1, name: 'Today' }));
+
+    expect(menuButton).toHaveAttribute('aria-expanded', 'false');
   });
 });

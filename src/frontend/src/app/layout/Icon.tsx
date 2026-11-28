@@ -1,4 +1,4 @@
-export type IconName = 'today' | 'upcoming' | 'completed' | 'lists' | 'menu';
+export type IconName = 'today' | 'upcoming' | 'completed' | 'lists' | 'menu' | 'account';
 
 const paths: Record<IconName, string> = {
   today:
@@ -8,6 +8,7 @@ const paths: Record<IconName, string> = {
   completed: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l2.5 2.5L16 9.5',
   lists: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
   menu: 'M4 6h16M4 12h16M4 18h16',
+  account: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c0-3.3 3.6-6 8-6s8 2.7 8 6',
 };
 
 /** Decorative line icon; the accessible name always comes from visible text or `aria-label`. */

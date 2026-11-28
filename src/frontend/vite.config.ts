@@ -79,6 +79,7 @@ export default defineConfig(({ mode }) => {
               method: 'GET',
               handler: 'NetworkFirst',
               options: {
+                // Deleted by clearClientData() (API_CACHE_NAME in shared/pwa/clearClientData.ts).
                 cacheName: 'api-v1',
                 networkTimeoutSeconds: 10,
                 expiration: { maxEntries: 100, maxAgeSeconds: 604800 },

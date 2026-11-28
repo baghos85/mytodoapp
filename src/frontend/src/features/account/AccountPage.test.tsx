@@ -1,0 +1,250 @@
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { queryKeys } from '../../shared/api/queryKeys';
+import {
+  meHandler,
+  noContent,
+  problem,
+  stubCaches,
+  stubFetch,
+  testUser,
+  type StubRoutes,
+} from '../../test/fetchStub';
+import { renderRoute } from '../../test/renderWithProviders';
+
+const WARNING =
+  "This permanently deletes your account, all your lists and all your tasks. This can't be undone.";
+
+/** Signed in until a `204` from logout or account deletion ends the session (like the real cookie). */
+function accountApi(extra: StubRoutes = {}) {
+  let signedIn = true;
+  const routes: StubRoutes = {
+    'GET /auth/me': (request) => meHandler(signedIn ? testUser : null)(request),
+    ...extra,
+  };
+  for (const key of ['POST /auth/logout', 'DELETE /auth/me']) {
+    const handler = routes[key];
+    if (!handler) continue;
+    routes[key] = async (request) => {
+      const response = await handler(request);
+      if (response.status === 204) signedIn = false;
+      return response;
+    };
+  }
+  return stubFetch(routes);
+}
+
+async function renderAccount() {
+  const result = renderRoute('/account');
+  await screen.findByRole('heading', { level: 1, name: 'Account' });
+  // Data another feature cached for this user (must be gone after the session ends).
+  result.queryClient.setQueryData(queryKeys.lists.all, { items: [{ id: '1', name: 'Inbox' }] });
+  return result;
+}
+
+function main() {
+  return within(screen.getByRole('main'));
+}
+
+async function openDeleteDialog(user: Awaited<ReturnType<typeof renderAccount>>['user']) {
+  await user.click(main().getByRole('button', { name: 'Delete my account' }));
+  return screen.getByRole('dialog', { name: 'Delete your account?' });
+}
+
+/** Only "signed out" may be left in the query cache. */
+function expectNoUserDataCached(
+  queryClient: Awaited<ReturnType<typeof renderAccount>>['queryClient'],
+) {
+  const queries = queryClient.getQueryCache().getAll();
+  expect(queries.map((q) => q.queryKey)).toEqual([queryKeys.me]);
+  expect(queryClient.getQueryData(queryKeys.me)).toBeNull();
+  expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
+}
+
+describe('AccountPage', () => {
+  it('AccountPage_SignedIn_ShowsEmailSignOutPrivacyAndDangerZone', async () => {
+    accountApi();
+    await renderAccount();
+
+    expect(main().getByText(testUser.email)).toBeInTheDocument();
+    expect(main().getByRole('button', { name: 'Sign out' })).toBeEnabled();
+    expect(main().getByRole('link', { name: 'Privacy notice' })).toHaveAttribute(
+      'href',
+      '/privacy',
+    );
+    expect(main().getByRole('heading', { level: 2, name: 'Danger zone' })).toBeInTheDocument();
+    expect(main().getByRole('button', { name: 'Delete my account' })).toBeEnabled();
+  });
+
+  it('AccountPage_SignOut_LogsOutClearsAllCachedDataAndGoesToLogin', async () => {
+    const caches = stubCaches();
+    const api = accountApi({ 'POST /auth/logout': noContent });
+    const { user, router, queryClient } = await renderAccount();
+
+    await user.click(main().getByRole('button', { name: 'Sign out' }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/login');
+    expect(router.state.location.search).toBe('');
+    expect(api.callsTo('POST /auth/logout')).toHaveLength(1);
+    await waitFor(() => expect(caches.delete).toHaveBeenCalledWith('api-v1'));
+    expectNoUserDataCached(queryClient);
+  });
+
+  it('AccountPage_SignOutFails_ShowsErrorToastAndKeepsData', async () => {
+    const caches = stubCaches();
+    accountApi({ 'POST /auth/logout': () => problem(500) });
+    const { user, router, queryClient } = await renderAccount();
+
+    await user.click(main().getByRole('button', { name: 'Sign out' }));
+
+    expect(await screen.findByText("Couldn't sign out. Please try again.")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/account');
+    expect(caches.delete).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(queryKeys.me)).toEqual(testUser);
+  });
+
+  it('AccountPage_Offline_DisablesSignOutAndDeleteWithReason', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    accountApi();
+    await renderAccount();
+
+    expect(main().getByRole('button', { name: 'Sign out' })).toBeDisabled();
+    const deleteButton = main().getByRole('button', { name: 'Delete my account' });
+    expect(deleteButton).toBeDisabled();
+    expect(deleteButton).toHaveAccessibleDescription(
+      'You need a connection to delete your account.',
+    );
+  });
+});
+
+describe('DeleteAccountDialog', () => {
+  it('DeleteAccountDialog_Opened_ShowsWarningAndDisablesDeleteUntilPasswordEntered', async () => {
+    accountApi();
+    const { user } = await renderAccount();
+
+    const dialog = await openDeleteDialog(user);
+
+    expect(within(dialog).getByText(WARNING)).toBeInTheDocument();
+    const confirm = within(dialog).getByRole('button', { name: 'Delete my account' });
+    expect(confirm).toBeDisabled();
+
+    await user.type(within(dialog).getByLabelText('Password'), 'Secret123');
+
+    expect(confirm).toBeEnabled();
+  });
+
+  it('DeleteAccountDialog_IncorrectPassword_ShowsErrorAtPasswordField', async () => {
+    const caches = stubCaches();
+    const api = accountApi({
+      'DELETE /auth/me': () => problem(400, { errors: { password: ['Incorrect password.'] } }),
+    });
+    const { user, router } = await renderAccount();
+    const dialog = await openDeleteDialog(user);
+
+    await user.type(within(dialog).getByLabelText('Password'), 'Wrong123');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+
+    const password = within(dialog).getByLabelText('Password');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Incorrect password.');
+    expect(password).toHaveAttribute('aria-invalid', 'true');
+    expect(password).toHaveAccessibleDescription('Incorrect password.');
+    expect(api.callsTo('DELETE /auth/me')[0]?.body).toEqual({ password: 'Wrong123' });
+    expect(router.state.location.pathname).toBe('/account');
+    expect(caches.delete).not.toHaveBeenCalled();
+  });
+
+  it('DeleteAccountDialog_WhileSubmitting_DisablesDelete', async () => {
+    let finish: (response: Response) => void = () => undefined;
+    accountApi({
+      'DELETE /auth/me': () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    });
+    const { user } = await renderAccount();
+    const dialog = await openDeleteDialog(user);
+    await user.type(within(dialog).getByLabelText('Password'), 'Secret123');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+
+    expect(within(dialog).getByRole('button', { name: 'Delete my account' })).toBeDisabled();
+    await act(async () => finish(problem(400, { errors: { password: ['Incorrect password.'] } })));
+  });
+
+  it('DeleteAccountDialog_204_ClearsAllCachedDataAndGoesToLoginWithMessage', async () => {
+    const caches = stubCaches();
+    const api = accountApi({ 'DELETE /auth/me': noContent });
+    const { user, router, queryClient } = await renderAccount();
+    const dialog = await openDeleteDialog(user);
+
+    await user.type(within(dialog).getByLabelText('Password'), 'Secret123');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/login');
+    expect(screen.getByText('Your account has been deleted.')).toBeInTheDocument();
+    expect(api.callsTo('DELETE /auth/me')).toHaveLength(1);
+    await waitFor(() => expect(caches.delete).toHaveBeenCalledWith('api-v1'));
+    expectNoUserDataCached(queryClient);
+    expect(screen.queryByText(testUser.email)).not.toBeInTheDocument();
+  });
+
+  it('DeleteAccountDialog_429_ShowsTooManyAttempts', async () => {
+    accountApi({ 'DELETE /auth/me': () => problem(429) });
+    const { user } = await renderAccount();
+    const dialog = await openDeleteDialog(user);
+
+    await user.type(within(dialog).getByLabelText('Password'), 'Secret123');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Too many attempts. Please wait a minute.',
+    );
+  });
+
+  it('DeleteAccountDialog_GoesOffline_DisablesDelete', async () => {
+    accountApi();
+    const { user } = await renderAccount();
+    const dialog = await openDeleteDialog(user);
+    await user.type(within(dialog).getByLabelText('Password'), 'Secret123');
+
+    act(() => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      window.dispatchEvent(new Event('offline'));
+    });
+
+    expect(within(dialog).getByRole('button', { name: 'Delete my account' })).toBeDisabled();
+    expect(
+      within(dialog).getByText('You need a connection to delete your account.'),
+    ).toBeInTheDocument();
+  });
+
+  it('DeleteAccountDialog_Escape_ClosesClearsPasswordAndReturnsFocus', async () => {
+    accountApi();
+    const { user } = await renderAccount();
+    const opener = main().getByRole('button', { name: 'Delete my account' });
+    const dialog = await openDeleteDialog(user);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await user.type(within(dialog).getByLabelText('Password'), 'Secret123');
+
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+    const reopened = await openDeleteDialog(user);
+    expect(within(reopened).getByLabelText('Password')).toHaveValue('');
+  });
+
+  it('DeleteAccountDialog_Cancel_ClosesAndReturnsFocus', async () => {
+    accountApi();
+    const { user } = await renderAccount();
+    const opener = main().getByRole('button', { name: 'Delete my account' });
+    const dialog = await openDeleteDialog(user);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+});

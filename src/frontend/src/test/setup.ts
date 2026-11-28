@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom/vitest';
+import { onlineManager } from '@tanstack/react-query';
 import { cleanup } from '@testing-library/react';
 import { afterEach, beforeEach } from 'vitest';
 import { reportNetworkSuccess } from '../shared/lib/connectivity';
@@ -34,6 +35,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  // Connectivity is module state: reset it so tests stay independent.
+  // Connectivity is module state: reset it so tests stay independent. TanStack's onlineManager also
+  // follows the window `offline` event and would keep queries paused in the next test.
   reportNetworkSuccess();
+  onlineManager.setOnline(true);
 });

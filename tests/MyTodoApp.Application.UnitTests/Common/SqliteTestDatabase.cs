@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using MyTodoApp.Infrastructure.Identity;
 using MyTodoApp.Infrastructure.Persistence;
 
 namespace MyTodoApp.Application.UnitTests.Common;
@@ -39,6 +40,25 @@ public sealed class SqliteTestDatabase : IDisposable
 
     /// <summary>A new context over the same database (the caller disposes it).</summary>
     public AppDbContext CreateContext() => new(_options, Time);
+
+    /// <summary>Adds a user (and so their Inbox, ADR-012) and returns the user's id.</summary>
+    public async Task<Guid> AddUserAsync(CancellationToken ct)
+    {
+        var email = $"user-{Guid.NewGuid():N}@example.com";
+        var user = new User
+        {
+            Email = email,
+            UserName = email,
+            NormalizedEmail = email.ToUpperInvariant(),
+            NormalizedUserName = email.ToUpperInvariant(),
+            SecurityStamp = Guid.NewGuid().ToString(),
+        };
+
+        await using var context = CreateContext();
+        context.Users.Add(user);
+        await context.SaveChangesAsync(ct);
+        return user.Id;
+    }
 
     public void Dispose() => _connection.Dispose();
 }

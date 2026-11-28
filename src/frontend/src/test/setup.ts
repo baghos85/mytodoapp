@@ -1,9 +1,14 @@
 import '@testing-library/jest-dom/vitest';
 import { onlineManager } from '@tanstack/react-query';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach } from 'vitest';
 import { reportNetworkSuccess } from '../shared/lib/connectivity';
 import { setViewportWidth, viewports } from './viewport';
+
+// Pages are lazy route modules: on a cold cache (first run after `npm ci`) loading one can exceed the
+// default 1 s of `findBy*` / `waitFor`. Waits end as soon as the condition holds, so passing tests
+// are not slower; only a real failure takes longer to report.
+configure({ asyncUtilTimeout: 5_000 });
 
 // jsdom has no modal <dialog> API. Minimal stand-in: toggles `open`, closes on Esc and fires `close`
 // like a browser.

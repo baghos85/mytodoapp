@@ -116,7 +116,7 @@ Suggested indexes: `TodoTask (UserId, IsCompleted, DueDate)`, `TodoTask (ListId,
 
 ### 4.1 Conventions
 - Base path `/api/v1`. JSON request/response bodies, camelCase properties, enums as camelCase strings. Unknown JSON properties are ignored.
-- **Enum-like string inputs are case-sensitive** and must be sent exactly as listed in this contract: `priority` (`"low"`, `"medium"`, `"high"`) in request bodies and `status` (`open`, `completed`, `all`) in query strings. Any other casing (e.g. `"High"`, `OPEN`) or a number is a `400` keyed by the field (ADR-026).
+- **Enum-like string inputs are case-sensitive** and must be sent exactly as listed in this contract: `priority` (`"low"`, `"medium"`, `"high"`) in request bodies and `status` (`open`, `completed`, `all`) in query strings. Any other casing (`"High"`, `OPEN`) or a numeric string (`"2"`) is a `400` keyed by the field (`errors.priority`, `errors.status`); a JSON number for `priority` (`"priority": 2`) is a request-binding `400` without a field key (10.3 Errors). `timeZone` is an IANA id, not enum-like, and is not covered by this rule (ADR-026).
 - **Auth:** all endpoints require an authenticated user (Identity application cookie) **unless marked "anonymous"**. Unauthenticated requests get **`401`**, never a redirect.
 - **Errors** are ProblemDetails (RFC 9457), `Content-Type: application/problem+json`:
   - `400` validation: `ValidationProblemDetails` with `errors` keyed by camelCase field name, e.g.
@@ -392,6 +392,7 @@ Where validation lives: format/length rules are DataAnnotations (plus `IValidata
 
 ### 6.2 Layout
 - **Desktop (≥ 1024 px):** persistent left sidebar with: Today, Upcoming, Completed (with open-task count for Today), a "Lists" section (Inbox first, then other lists, each with open-task count), "+ New list", and at the bottom an account menu (email, "Account", "Sign out") and a small footer link "Privacy". Main content on the right.
+- **Counts** (the Today count and each list's open-task count, in the sidebar and on `/lists`) are always shown as a number, **including `0`**. The Today count is the number of tasks in the Today view (overdue + due today) and shows "500+" when that response is `truncated`. Each count has an accessible name (e.g. "Inbox, 3 open tasks").
 - **Tablet (640–1023 px):** same sidebar, collapsible as a drawer behind a menu button.
 - **Mobile (< 640 px):** top app bar (page title, actions menu); **bottom navigation** with Today, Upcoming, Completed, Lists. The account menu (email, "Account", "Sign out") is in the top bar. The Privacy link is on the Account page.
 - The task dialog (create/edit) is a centred modal on desktop and a full-screen sheet on mobile.
@@ -418,15 +419,15 @@ Where validation lives: format/length rules are DataAnnotations (plus `IValidata
 
 **Completed (`/completed`)**: completed tasks (checked, struck-through title, list name, "Completed <relative time>"). Unchecking un-completes the task. If `truncated`, show "Showing the 500 most recently completed tasks." Empty state: "No completed tasks yet."
 
-**Lists (`/lists`)**: all lists with open-task counts, "+ New list". Tapping a list opens `/lists/:listId`. Mainly used on mobile; works on desktop too.
+**Lists (`/lists`)**: all lists with open-task counts (shown as in 6.2, including `0`), "+ New list". Tapping a list opens `/lists/:listId`. Mainly used on mobile; works on desktop too.
 
-**List (`/lists/:listId`)**: list name as the heading; menu with "Rename" and "Delete" (both hidden for the Inbox). Inline quick add (title + Enter, no due date, Medium priority). Open tasks sorted per 5.4, then a collapsed "Completed (n)" section that loads `status=completed` when expanded. Empty state: "No tasks in this list. Add one above." `404` → "This list doesn't exist." with a link to `/today`.
+**List (`/lists/:listId`)**: list name as the heading; menu with "Rename" and "Delete" (both hidden for the Inbox). Inline quick add (title + Enter, no due date, Medium priority). Open tasks sorted per 5.4, then a collapsed "Completed (n)" section (see §9 Q1) that loads `status=completed` when expanded; if that response is `truncated`, `n` is shown as "500+". Empty state: "No tasks in this list. Add one above." `404` → "This list doesn't exist." with a link to `/today`.
 
 **Task dialog (create/edit)**: fields: title (required), notes (multi-line), due date (native date input, can be cleared), priority (Low/Medium/High, default Medium), list (select, default current list or Inbox). Edit mode also has "Delete" (with confirmation). Save is disabled while submitting. Server `400` errors are shown at the field. Opened by clicking a task row or "Add task"; closes with Esc or Cancel, and returns focus to the element that opened it.
 
 **New / rename list dialog**: name field (required, max 100). `409` shown at the field ("A list with this name already exists."). After creation, navigate to the new list.
 
-**Delete confirmations**: task: "Delete this task?"; list: "Delete list '<name>' and its <n> tasks? This can't be undone."
+**Delete confirmations**: task: "Delete this task?"; list: "Delete list '<name>' and its <n> tasks? This can't be undone." (see §9 Q1)
 
 ### 6.4 Interactions
 - **Complete / uncomplete** is optimistic: the row updates immediately; in Today/Upcoming/list (open) views the task leaves the view and a toast "Task completed. Undo" is shown for 5 seconds (Undo calls `uncomplete`). On failure the change is rolled back and an error toast is shown.
@@ -665,7 +666,10 @@ Feature and action folder names (use exactly these):
 
 `TasksEndpoints.cs` maps two groups: `/api/v1/tasks` and `/api/v1/task-lists/{listId:guid}/tasks`.
 
-Types shared by several actions of one feature (DTOs, `ToDto()` mappings, sort orders, collection helpers) live in **`<Feature>/Common/`** of that project, not in the folder of whichever action came first, e.g. `Application/Tasks/Common/` holds `TaskDto`, `TaskCollectionDto`, `TaskMappings`, `TaskOrdering` and `Application/TaskLists/Common/` holds `TaskListDto`, `TaskListCollectionDto`, `TaskListMappings` (namespace `MyTodoApp.Application.<Feature>.Common`). Code used by only one action stays in that action's folder (ADR-002 update, 2026-11-29).
+**Feature-level `Common/` (every project that uses `<Feature>/<Action>/` folders: Application, Api and their test projects):** code shared by several actions of one feature (DTOs, `ToDto()` mappings, sort orders, collection helpers, shared request validation, shared test data builders) lives in **`<Feature>/Common/`** of that project (namespace `MyTodoApp.<Project>.<Feature>.Common`), not in the folder of whichever action came first and not loose in the feature root. Examples: `Application/Tasks/Common/` (`TaskDto`, `TaskCollectionDto`, `TaskMappings`, `TaskOrdering`), `Application/TaskLists/Common/` (`TaskListDto`, `TaskListCollectionDto`, `TaskListMappings`), `Api/Tasks/Common/TaskFieldValidation.cs`, `Api/TaskLists/Common/TaskListNameValidation.cs`, `Application.UnitTests/Tasks/Common/TaskTestData.cs`, `Application.UnitTests/TaskLists/Common/TaskListTestData.cs`.
+- The feature root keeps only the feature's group wiring: `<Feature>Endpoints.cs` (as in `CLAUDE.md`) and what that group mapping itself applies (e.g. `Api/Accounts/AuthEndpointFilter.cs`), plus their tests.
+- Code used by only one action stays in that action's folder. Domain and Infrastructure keep `<Feature>/` only (no change).
+- The `CLAUDE.md` folder example still shows `TaskDto.cs` in an action folder; it is being updated (owner approval needed, `CLAUDE.md` is protected) in issue #47. Until then, this paragraph wins for shared feature types (ADR-002 update, 2026-11-29).
 
 **DI composition** (`Program.cs`): `builder.Services.AddApplication().AddInfrastructure(builder.Configuration)` plus Api setup methods; endpoints via `app.MapAccountsEndpoints()`, `MapTaskListsEndpoints()`, `MapTasksEndpoints()`, `app.MapHealthChecks("/health")`.
 - `AddApplication()` registers handlers by **reflection scanning** of the Application assembly (plain .NET reflection, no Scrutor): every non-abstract class implementing a closed `ICommandHandler<,>` or `IQueryHandler<,>` is registered **scoped** under that interface. New handlers need no registration edit (fewer merge conflicts between parallel PRs). A unit test asserts every handler resolves; Development uses `ValidateOnBuild`.

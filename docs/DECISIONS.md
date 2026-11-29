@@ -35,7 +35,7 @@ Format: `## ADR-NNN: Title` → **Status** (Proposed / Accepted / Superseded by 
 
 **Consequences:** One issue usually maps to one Action folder. More files per feature than a single-project app, so `CLAUDE.md` documents exactly where each file goes.
 
-- *Update (2026-11-29, architect, from the reviews of #9–#11):* types shared by several actions of one feature (DTOs, mappings, sort orders) go in **`<Feature>/Common/`** of that project (e.g. `Application/Tasks/Common/`), not in the folder of the first action that needed them. Single-action code stays in its action folder. See SPEC 10.3.
+- *Update (2026-11-29, architect, from the reviews of #9–#11):* code shared by several actions of one feature (DTOs, mappings, sort orders, shared request validation, shared test data) goes in **`<Feature>/Common/`** of every project that uses `<Feature>/<Action>/` folders (Application, Api and their tests), e.g. `Application/Tasks/Common/`, `Api/Tasks/Common/`. The feature root keeps only the group wiring (`<Feature>Endpoints.cs` and what it applies). Single-action code stays in its action folder. The `CLAUDE.md` example is updated separately because `CLAUDE.md` needs the owner's approval (issue #47). See SPEC 10.3.
 
 ---
 
@@ -363,11 +363,13 @@ Format: `## ADR-NNN: Title` → **Status** (Proposed / Accepted / Superseded by 
 ---
 
 ## ADR-026: Enum-like string inputs are case-sensitive
-**Status:** Accepted (2026-11-29, architect; the owner may overrule in the docs PR)
+**Status:** Proposed (2026-11-29, architect; becomes Accepted when the owner confirms it in docs PR #37)
 
 **Context:** The API accepted `priority` in any casing (`"High"` worked, `TaskFieldValidation` lower-cases the input) but `status` only in lower case (`?status=OPEN` is `400`). The contract (SPEC 4.2, 4.6) lists the values in lower case only, and responses always use lower case. Two rules for the same kind of input confuse clients and reviewers.
 
-**Decision:** `priority` (request bodies) and `status` (query string) accept **exactly** the lower-case values in the contract; any other casing or a number is a `400` keyed by the field (`errors.priority`, `errors.status`). Future enum-like inputs follow the same rule. Recorded in SPEC 4.1.
+**Decision:** `priority` (request bodies) and `status` (query string) accept **exactly** the lower-case values in the contract. Any other casing (`"High"`, `OPEN`) or a numeric string (`"2"`) is a `400` keyed by the field (`errors.priority`, `errors.status`); a JSON number for `priority` (`"priority": 2`) fails request binding and is a `400` without a field key (SPEC 10.3 Errors). Future enum-like inputs follow the same rule. Recorded in SPEC 4.1.
+
+**Scope:** enum-like values only. `timeZone` is an IANA id resolved by the runtime (SPEC 4.7, 10.3), not enum-like, and is **not** covered by this rule.
 
 **Alternatives:** Case-insensitive for both (more forgiving, but a second accepted spelling becomes part of the contract forever and every new client and test has to cover it).
 

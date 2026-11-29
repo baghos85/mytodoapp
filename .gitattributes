@@ -2,3 +2,9 @@
 *.sh text eol=lf
 *.template text eol=lf
 *.conf text eol=lf
+
+# C# sources: always LF, so `dotnet format --verify-no-changes` on the Linux CI runner sees the same bytes as on Windows.
+*.cs text eol=lf
+
+# Every PR may append a line to the learnings log; the built-in union driver keeps both sides' lines instead of conflicting.
+docs/LEARNINGS.md merge=union

@@ -1,0 +1,38 @@
+using Microsoft.AspNetCore.Http.HttpResults;
+using MyTodoApp.Application.Common;
+using MyTodoApp.Application.Tasks.UpdateTask;
+using MyTodoApp.Domain.Tasks;
+
+namespace MyTodoApp.Api.Tasks.UpdateTask;
+
+/// <summary>
+/// Endpoint 13, <c>PUT /api/v1/tasks/{taskId}</c>: <c>204</c>, the task is updated (and moved if <c>listId</c>
+/// differs); <c>400</c> validation; <c>404</c> if the task or the target list doesn't exist or belongs to another user.
+/// </summary>
+public static class UpdateTaskEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+        group.MapPut("/{taskId:guid}", HandleAsync)
+            .WithName("UpdateTask")
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+    internal static async Task<NoContent> HandleAsync(
+        Guid taskId,
+        UpdateTaskRequest request,
+        ICommandHandler<UpdateTaskCommand> handler,
+        CancellationToken ct)
+    {
+        var command = new UpdateTaskCommand(
+            taskId,
+            request.Title!,
+            request.Notes,
+            TaskFieldValidation.ParseDueDate(request.DueDate),
+            // [Required] guarantees a value; the default is never used.
+            TaskFieldValidation.ParsePriority(request.Priority, TaskPriority.Medium),
+            request.ListId!.Value);
+
+        await handler.HandleAsync(command, ct);
+        return TypedResults.NoContent();
+    }
+}

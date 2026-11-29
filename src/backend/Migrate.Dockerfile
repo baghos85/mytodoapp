@@ -3,18 +3,16 @@
 # (it needs infra/sql/grant-api-user.sql as well as src/backend):
 #   docker build -f src/backend/Migrate.Dockerfile .
 
-# go-sqlcmd, pinned and checksum-verified.
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS sqlcmd
+# go-sqlcmd, pinned and checksum-verified. Extracted in a throwaway Alpine stage because busybox tar reads .tar.bz2
+# out of the box: no package install (apt-get update timed out on GitHub runners, LEARNINGS 2026-11-29), and the
+# image is already used for the web build. The binary is smoke-tested in the final image below.
+FROM node:24-alpine AS sqlcmd
 ARG SQLCMD_VERSION=1.11.0
 ARG SQLCMD_SHA256=2e41111d2e00782d50b9f8887bf603890af1e85e308708703e4ce27dc3c410e7
 ADD --checksum=sha256:${SQLCMD_SHA256} \
     https://github.com/microsoft/go-sqlcmd/releases/download/v${SQLCMD_VERSION}/sqlcmd-linux-amd64.tar.bz2 \
     /tmp/sqlcmd.tar.bz2
-# The SDK image has no bzip2; it is needed only in this throwaway stage.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends bzip2 \
-    && rm -rf /var/lib/apt/lists/*
-RUN mkdir /out && tar -xjf /tmp/sqlcmd.tar.bz2 -C /out sqlcmd && /out/sqlcmd --version
+RUN mkdir /out && tar -xjf /tmp/sqlcmd.tar.bz2 -C /out sqlcmd
 
 # EF Core migration bundle: a self-contained executable that applies the migrations in
 # MyTodoApp.Infrastructure/Persistence/Migrations (it needs no .NET runtime in the final image).
@@ -31,6 +29,7 @@ RUN dotnet ef migrations bundle     --project src/backend/MyTodoApp.Infrastructu
 FROM mcr.microsoft.com/dotnet/runtime-deps:10.0 AS final
 WORKDIR /app
 COPY --from=sqlcmd /out/sqlcmd /usr/local/bin/sqlcmd
+RUN sqlcmd --version
 COPY --from=efbundle /out/efbundle /app/efbundle
 COPY infra/sql/grant-api-user.sql /app/sql/grant-api-user.sql
 COPY --chmod=755 src/backend/migrate-entrypoint.sh /app/entrypoint.sh

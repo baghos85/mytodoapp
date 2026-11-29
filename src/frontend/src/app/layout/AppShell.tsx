@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Outlet } from 'react-router';
+import { Outlet, useLocation } from 'react-router';
 import { Dialog } from '../../shared/ui/Dialog';
 import { useRouteTitle } from '../routeHandle';
 import styles from './AppShell.module.css';
@@ -17,12 +17,19 @@ import { useBreakpoint } from './useBreakpoint';
 export function AppShell() {
   const breakpoint = useBreakpoint();
   const title = useRouteTitle();
+  const { pathname } = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerPathname, setDrawerPathname] = useState(pathname);
   const closeDrawer = () => setDrawerOpen(false);
 
   // The drawer exists only at tablet width. Reset it when the viewport leaves that range, so it doesn't
   // reopen by itself on the way back (state adjusted during render, no effect needed).
   if (drawerOpen && breakpoint !== 'tablet') setDrawerOpen(false);
+  // Any navigation closes it too, also one that isn't a link click (e.g. "+ New list" going to the new list).
+  if (drawerPathname !== pathname) {
+    setDrawerPathname(pathname);
+    if (drawerOpen) setDrawerOpen(false);
+  }
 
   return (
     <div className={`${styles.shell} ${styles[breakpoint] ?? ''}`}>

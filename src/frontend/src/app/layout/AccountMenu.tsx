@@ -80,8 +80,12 @@ export function SidebarAccount({ onNavigate }: { onNavigate?: () => void }) {
   const { data: user } = useMe();
   return (
     <section aria-label="Account" className={styles.sidebarSection}>
+      {/* One line here, so a long address can't push Privacy out of a short drawer; `title` shows it all. */}
       <p className={styles.email}>
-        <span className={styles.caption}>Signed in as</span> {user?.email}
+        <span className={styles.caption}>Signed in as</span>{' '}
+        <span className={styles.singleLine} title={user?.email}>
+          {user?.email}
+        </span>
       </p>
       <ul className={styles.items}>
         <li>

@@ -1,15 +1,17 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
-export type ViewName = 'Today' | 'Upcoming' | 'Completed' | 'Lists';
+/** The smart views, in the main navigation on every breakpoint (`/lists` is only in the mobile one). */
+export type ViewName = 'Today' | 'Upcoming' | 'Completed';
 
 /**
  * Goes to a smart view through the main navigation (sidebar on desktop, bottom navigation on mobile,
- * SPEC 6.2) and waits for its page heading.
+ * SPEC 6.2) and waits for its page heading. In the sidebar the Today link's name includes its count
+ * ("Today, 3 open tasks"), so the name is matched up to that comma.
  */
 export async function openView(page: Page, view: ViewName): Promise<void> {
   await page
     .getByRole('navigation', { name: 'Main' })
-    .getByRole('link', { name: view, exact: true })
+    .getByRole('link', { name: new RegExp(`^${view}(,|$)`) })
     .click();
   await expect(page).toHaveURL(new RegExp(`/${view.toLowerCase()}$`));
   await expect(pageHeading(page, view)).toBeVisible();

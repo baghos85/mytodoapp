@@ -1,0 +1,15 @@
+/* Long names wrap instead of pushing the count off screen. */
+.label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Muted by default; inherits the link colour where the background changes (e.g. the active link). */
+.count {
+  flex-shrink: 0;
+  min-width: 2ch;
+  color: var(--count-color, var(--color-text-muted));
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

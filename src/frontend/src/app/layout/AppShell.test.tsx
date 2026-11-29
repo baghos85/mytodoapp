@@ -4,16 +4,20 @@ import { meHandler, stubFetch, testUser } from '../../test/fetchStub';
 import { renderRoute } from '../../test/renderWithProviders';
 import { setViewportWidth, viewports } from '../../test/viewport';
 
-const NAV_LINKS = [
+/** Sidebar (desktop, tablet drawer): the views; the lists follow in their own section (Sidebar.test.tsx). */
+const SIDEBAR_LINKS = [
   ['Today', '/today'],
   ['Upcoming', '/upcoming'],
   ['Completed', '/completed'],
-  ['Lists', '/lists'],
 ] as const;
 
-function expectMainNavLinks(nav: HTMLElement) {
+/** Mobile bottom navigation: the views and `/lists`. */
+const BOTTOM_NAV_LINKS = [...SIDEBAR_LINKS, ['Lists', '/lists']] as const;
+
+// Only `me` is stubbed here, so the Today count (Sidebar.test.tsx) never loads: the name is just "Today".
+function expectMainNavLinks(nav: HTMLElement, expected: readonly (readonly [string, string])[]) {
   const links = within(nav).getAllByRole('link');
-  expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual(NAV_LINKS);
+  expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual(expected);
 }
 
 async function renderToday() {
@@ -31,8 +35,9 @@ describe('AppShell', () => {
     setViewportWidth(viewports.desktop);
     await renderToday();
 
-    expectMainNavLinks(screen.getByRole('navigation', { name: 'Main' }));
+    expectMainNavLinks(screen.getByRole('navigation', { name: 'Main' }), SIDEBAR_LINKS);
     expect(screen.getByRole('link', { name: 'Today' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('navigation', { name: 'Lists' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy');
     expect(screen.queryByRole('button', { name: 'Open navigation' })).not.toBeInTheDocument();
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();
@@ -51,7 +56,8 @@ describe('AppShell', () => {
 
     const drawer = screen.getByRole('dialog', { name: 'Menu' });
     expect(menuButton).toHaveAttribute('aria-expanded', 'true');
-    expectMainNavLinks(within(drawer).getByRole('navigation', { name: 'Main' }));
+    expectMainNavLinks(within(drawer).getByRole('navigation', { name: 'Main' }), SIDEBAR_LINKS);
+    expect(within(drawer).getByRole('navigation', { name: 'Lists' })).toBeInTheDocument();
     expect(within(drawer).getByRole('link', { name: 'Privacy' })).toBeInTheDocument();
 
     await user.click(within(drawer).getByRole('link', { name: 'Upcoming' }));
@@ -98,10 +104,10 @@ describe('AppShell', () => {
     await user.click(screen.getByRole('button', { name: 'Open navigation' }));
 
     await user.click(
-      within(screen.getByRole('dialog', { name: 'Menu' })).getByRole('link', { name: 'Lists' }),
+      within(screen.getByRole('dialog', { name: 'Menu' })).getByRole('link', { name: 'Completed' }),
     );
 
-    const heading = await screen.findByRole('heading', { level: 1, name: 'Lists' });
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Completed' });
     await waitFor(() => expect(heading).toHaveFocus());
   });
 
@@ -112,7 +118,7 @@ describe('AppShell', () => {
     const banner = screen.getByRole('banner');
     expect(within(banner).getByText('Today')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open navigation' })).not.toBeInTheDocument();
-    expectMainNavLinks(screen.getByRole('navigation', { name: 'Main' }));
+    expectMainNavLinks(screen.getByRole('navigation', { name: 'Main' }), BOTTOM_NAV_LINKS);
     expect(screen.queryByRole('link', { name: 'Privacy' })).not.toBeInTheDocument();
   });
 

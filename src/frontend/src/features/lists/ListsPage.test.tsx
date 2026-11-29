@@ -11,6 +11,9 @@ async function renderLists() {
   return result;
 }
 
+/** The page itself: at the default (desktop) width the sidebar shows the lists and "New list" too. */
+const main = () => within(screen.getByRole('main'));
+
 function goOffline() {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
   window.dispatchEvent(new Event('offline'));
@@ -32,7 +35,7 @@ describe('ListsPage', () => {
 
     await renderLists();
 
-    expect(await screen.findByText('Loading lists…')).toBeInTheDocument();
+    expect(await main().findByText('Loading lists…')).toBeInTheDocument();
   });
 
   it('ListsPage_Lists_ShowsEveryListInApiOrderWithCountsIncludingZeroAndLinks', async () => {
@@ -44,13 +47,13 @@ describe('ListsPage', () => {
     stubListApi([{ ...inbox, openTaskCount: 3 }, errands, { ...workList, openTaskCount: 0 }]);
     await renderLists();
 
-    const inboxLink = await screen.findByRole('link', { name: 'Inbox, 3 open tasks' });
+    const inboxLink = await main().findByRole('link', { name: 'Inbox, 3 open tasks' });
     const links = within(screen.getByRole('main')).getAllByRole('link');
     const names = ['Inbox, 3 open tasks', 'Errands, 1 open task', 'Work, 0 open tasks'];
     expect(links).toHaveLength(names.length);
     links.forEach((link, index) => expect(link).toHaveAccessibleName(names[index]));
     expect(inboxLink).toHaveAttribute('href', `/lists/${inbox.id}`);
-    const workLink = screen.getByRole('link', { name: 'Work, 0 open tasks' });
+    const workLink = main().getByRole('link', { name: 'Work, 0 open tasks' });
     expect(workLink).toHaveAttribute('href', `/lists/${workList.id}`);
     // The visible count is the number, also when it is 0 (SPEC 6.2 Counts).
     expect(within(workLink).getByText('0')).toBeInTheDocument();
@@ -60,7 +63,7 @@ describe('ListsPage', () => {
     stubListApi();
     const { user, router } = await renderLists();
 
-    await user.click(await screen.findByRole('link', { name: 'Work, 0 open tasks' }));
+    await user.click(await main().findByRole('link', { name: 'Work, 0 open tasks' }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`/lists/${workList.id}`));
   });
@@ -73,9 +76,9 @@ describe('ListsPage', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load lists.");
     if (listsRoute) api.routes['GET /task-lists'] = listsRoute;
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await user.click(main().getByRole('button', { name: 'Retry' }));
 
-    expect(await screen.findByRole('link', { name: 'Inbox, 0 open tasks' })).toBeInTheDocument();
+    expect(await main().findByRole('link', { name: 'Inbox, 0 open tasks' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -87,22 +90,22 @@ describe('ListsPage', () => {
     await renderLists();
 
     expect(await screen.findByText("This page isn't available offline.")).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(main().queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
 
   it('ListsPage_Offline_KeepsListsAndDisablesNewListWithReason', async () => {
     const api = stubListApi();
     const { user } = await renderLists();
-    await screen.findByRole('link', { name: 'Inbox, 0 open tasks' });
+    await main().findByRole('link', { name: 'Inbox, 0 open tasks' });
 
     act(goOffline);
 
-    const newList = screen.getByRole('button', { name: 'New list' });
+    const newList = main().getByRole('button', { name: 'New list' });
     expect(newList).toBeDisabled();
     expect(newList).toHaveAccessibleDescription(
       "You're offline. You need a connection to change lists.",
     );
-    expect(screen.getByRole('link', { name: 'Inbox, 0 open tasks' })).toBeInTheDocument();
+    expect(main().getByRole('link', { name: 'Inbox, 0 open tasks' })).toBeInTheDocument();
     await user.click(newList);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(api.callsTo('POST /task-lists')).toHaveLength(0);
@@ -111,9 +114,9 @@ describe('ListsPage', () => {
   it('ListsPage_NewList_CreatesListRefetchesListsAndNavigatesToIt', async () => {
     const api = stubListApi();
     const { user, router } = await renderLists();
-    await screen.findByRole('link', { name: 'Inbox, 0 open tasks' });
+    await main().findByRole('link', { name: 'Inbox, 0 open tasks' });
 
-    await user.click(screen.getByRole('button', { name: 'New list' }));
+    await user.click(main().getByRole('button', { name: 'New list' }));
     const dialog = screen.getByRole('dialog', { name: 'New list' });
     await user.type(within(dialog).getByLabelText('Name'), '  Groceries  ');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -122,13 +125,14 @@ describe('ListsPage', () => {
     expect(api.callsTo('POST /task-lists').map((r) => r.body)).toEqual([{ name: 'Groceries' }]);
     // `['lists']` was invalidated: refetched once after the create.
     expect(api.callsTo('GET /task-lists')).toHaveLength(2);
-    expect(api.unhandled).toEqual([]);
+    // The desktop sidebar's Today count asks for `/tasks/today`, which this lists-only stub doesn't serve.
+    expect(api.unhandled.filter((route) => !route.startsWith('GET /tasks/today'))).toEqual([]);
   });
 
   it('ListsPage_NewListCancelled_ClosesWithoutRequestAndReturnsFocus', async () => {
     const api = stubListApi();
     const { user } = await renderLists();
-    const newList = screen.getByRole('button', { name: 'New list' });
+    const newList = main().getByRole('button', { name: 'New list' });
 
     await user.click(newList);
     const dialog = screen.getByRole('dialog', { name: 'New list' });

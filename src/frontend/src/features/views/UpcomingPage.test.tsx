@@ -12,7 +12,9 @@ async function renderUpcoming() {
 }
 
 function headings() {
-  return screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+  return within(screen.getByRole('main'))
+    .getAllByRole('heading', { level: 2 })
+    .map((h) => h.textContent);
 }
 
 async function openAddTask(user: Awaited<ReturnType<typeof renderUpcoming>>['user']) {

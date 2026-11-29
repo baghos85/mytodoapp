@@ -8,7 +8,7 @@ using MyTodoApp.Infrastructure.Persistence;
 
 namespace MyTodoApp.Api.IntegrationTests.Common;
 
-/// <summary>Helpers for the task endpoints (SPEC 4.6, endpoints 10 to 16).</summary>
+/// <summary>Helpers for the task endpoints (SPEC 4.6 and 4.7, endpoints 10 to 19).</summary>
 public static class TasksApi
 {
     public const string Prefix = "/api/v1/tasks";
@@ -41,6 +41,43 @@ public static class TasksApi
     public static Task<HttpResponseMessage> UncompleteTaskAsync(this HttpClient client, Guid taskId) =>
         client.PostAsync($"{TaskPath(taskId)}/uncomplete", content: null, Ct);
 
+    /// <summary>
+    /// A smart view path (<c>today</c>, <c>upcoming</c>): <paramref name="timeZone"/> is URL-encoded as the frontend
+    /// does (<c>Europe%2FParis</c>); <c>null</c> leaves the parameter out.
+    /// </summary>
+    public static string ViewPath(string view, string? timeZone) =>
+        timeZone is null ? $"{Prefix}/{view}" : $"{Prefix}/{view}?timeZone={Uri.EscapeDataString(timeZone)}";
+
+    public static Task<HttpResponseMessage> GetTodayTasksAsync(this HttpClient client, string? timeZone) =>
+        client.GetAsync(ViewPath("today", timeZone), Ct);
+
+    public static Task<HttpResponseMessage> GetUpcomingTasksAsync(this HttpClient client, string? timeZone) =>
+        client.GetAsync(ViewPath("upcoming", timeZone), Ct);
+
+    public static Task<HttpResponseMessage> GetCompletedTasksAsync(this HttpClient client) =>
+        client.GetAsync($"{Prefix}/completed", Ct);
+
+    /// <summary><c>GET /tasks/today?timeZone=</c> (asserting <c>200</c>).</summary>
+    public static async Task<TaskCollectionJson> GetTodayTasksOkAsync(this HttpClient client, string timeZone)
+    {
+        using var response = await client.GetTodayTasksAsync(timeZone);
+        return await ReadCollectionOkAsync(response);
+    }
+
+    /// <summary><c>GET /tasks/upcoming?timeZone=</c> (asserting <c>200</c>).</summary>
+    public static async Task<TaskCollectionJson> GetUpcomingTasksOkAsync(this HttpClient client, string timeZone)
+    {
+        using var response = await client.GetUpcomingTasksAsync(timeZone);
+        return await ReadCollectionOkAsync(response);
+    }
+
+    /// <summary><c>GET /tasks/completed</c> (asserting <c>200</c>).</summary>
+    public static async Task<TaskCollectionJson> GetCompletedTasksOkAsync(this HttpClient client)
+    {
+        using var response = await client.GetCompletedTasksAsync();
+        return await ReadCollectionOkAsync(response);
+    }
+
     /// <summary>Creates a task through the API (asserting <c>201</c>) and returns it.</summary>
     public static async Task<TaskJson> CreateTaskOkAsync(
         this HttpClient client,
@@ -67,6 +104,12 @@ public static class TasksApi
     public static async Task<TaskCollectionJson> GetListTasksOkAsync(this HttpClient client, Guid listId, string? status = null)
     {
         using var response = await client.GetListTasksAsync(listId, status);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<TaskCollectionJson>(Ct))!;
+    }
+
+    private static async Task<TaskCollectionJson> ReadCollectionOkAsync(HttpResponseMessage response)
+    {
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<TaskCollectionJson>(Ct))!;
     }

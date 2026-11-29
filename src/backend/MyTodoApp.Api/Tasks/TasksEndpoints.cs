@@ -2,8 +2,11 @@ using MyTodoApp.Api.TaskLists;
 using MyTodoApp.Api.Tasks.CompleteTask;
 using MyTodoApp.Api.Tasks.CreateTask;
 using MyTodoApp.Api.Tasks.DeleteTask;
+using MyTodoApp.Api.Tasks.GetCompletedTasks;
 using MyTodoApp.Api.Tasks.GetListTasks;
 using MyTodoApp.Api.Tasks.GetTask;
+using MyTodoApp.Api.Tasks.GetTodayTasks;
+using MyTodoApp.Api.Tasks.GetUpcomingTasks;
 using MyTodoApp.Api.Tasks.UncompleteTask;
 using MyTodoApp.Api.Tasks.UpdateTask;
 
@@ -16,7 +19,8 @@ public static class TasksEndpoints
 
     /// <summary>
     /// The two task groups (SPEC 4.6, 10.3): <c>/api/v1/task-lists/{listId:guid}/tasks</c> (endpoints 10, 11) and
-    /// <c>/api/v1/tasks</c> (endpoints 12 to 16, <c>{taskId:guid}</c> routes, so a non-GUID id is a <c>404</c>).
+    /// <c>/api/v1/tasks</c> (endpoints 12 to 16, <c>{taskId:guid}</c> routes, so a non-GUID id is a <c>404</c>; and the
+    /// smart views 17 to 19, <c>today</c>, <c>upcoming</c> and <c>completed</c>, which the GUID constraint never matches).
     /// Every endpoint requires a signed-in user and only sees that user's tasks and lists.
     /// </summary>
     public static IEndpointRouteBuilder MapTasksEndpoints(this IEndpointRouteBuilder endpoints)
@@ -37,6 +41,9 @@ public static class TasksEndpoints
         DeleteTaskEndpoint.Map(tasks);
         CompleteTaskEndpoint.Map(tasks);
         UncompleteTaskEndpoint.Map(tasks);
+        GetTodayTasksEndpoint.Map(tasks);
+        GetUpcomingTasksEndpoint.Map(tasks);
+        GetCompletedTasksEndpoint.Map(tasks);
 
         return endpoints;
     }

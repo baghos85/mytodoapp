@@ -20,8 +20,9 @@ function sorted(lists: readonly TaskListDto[]): TaskListDto[] {
 }
 
 /**
- * An in-memory task-lists API (SPEC 4.5, endpoints 5–9) on top of `stubFetch`: create, rename and delete
- * change `lists`, so refetches see the new state. Duplicate names (case-insensitive, after trim) and the
+ * An in-memory task-lists API (SPEC 4.5, endpoints 5–9, plus each list's empty task views, which the
+ * list page loads) on top of `stubFetch`: create, rename and delete change `lists`, so refetches see
+ * the new state. Duplicate names (case-insensitive, after trim) and the
  * Inbox give the documented `409`s; unknown ids give `404`. Override any route through `api.routes`.
  */
 export function stubListApi(initial: TaskListDto[] = [inbox, workList], extra: StubRoutes = {}) {
@@ -55,6 +56,13 @@ export function stubListApi(initial: TaskListDto[] = [inbox, workList], extra: S
       const list = find(id);
       return list ? json(list) : problem(404, { detail: 'List not found.' });
     };
+    // The list page loads the list's tasks (SPEC 4.6, endpoint 10); lists here have none.
+    for (const status of ['open', 'completed']) {
+      routes[`GET /task-lists/${id}/tasks?status=${status}`] = () =>
+        find(id)
+          ? json({ items: [], truncated: false })
+          : problem(404, { detail: 'List not found.' });
+    }
     routes[`PUT /task-lists/${id}`] = ({ body }) => {
       const list = find(id);
       if (!list) return problem(404, { detail: 'List not found.' });

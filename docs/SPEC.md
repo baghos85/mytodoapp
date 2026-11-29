@@ -108,7 +108,7 @@ Suggested indexes: `TodoTask (UserId, IsCompleted, DueDate)`, `TodoTask (ListId,
 - User 1 → * TaskList, TaskList 1 → * TodoTask, User 1 → * TodoTask (denormalised).
 - **Every task belongs to a list.** Each user gets an **Inbox** list (`IsDefault = true`, `Name = "Inbox"`) created **atomically with the user at registration** (same transaction; e.g. the Infrastructure `DbContext` adds the Inbox when a new user is added, since `MapIdentityApi`'s register endpoint can't be extended directly. Mechanism: see 10.4). Why: one simple invariant (no "list-less" tasks, no nullable `ListId`), every task is visible in exactly one list view, and quick-add from Today has an obvious home.
 - Deleting a list deletes all its tasks (database cascade). The Inbox cannot be deleted, so the user always has at least one list.
-- Limits (to keep v1 free of pagination): **max 100 lists per user**. Task count is not capped, but collection endpoints return at most **500 tasks** (see 4.1).
+- Limits (to keep v1 free of pagination): **max 100 lists per user** (Inbox included). Task count is not capped, but collection endpoints return at most **500 tasks** (see 4.1).
 - No soft delete, no audit history, no optimistic concurrency in v1 (last write wins).
 - **Account deletion** (endpoint 21) removes the user's tasks, then lists, then the Identity user, in **one transaction**. Tasks are deleted explicitly because `TodoTask.UserId` has no cascade. Nothing is kept in the live database; backups are deleted automatically within about 14 days (section 7.8).
 
@@ -124,6 +124,7 @@ Suggested indexes: `TodoTask (UserId, IsCompleted, DueDate)`, `TodoTask (ListId,
       "errors": { "title": ["The title must be between 1 and 200 characters."] } }
     ```
   - `404` not found **or owned by another user** (identical response, never leak existence). Route ids that are not valid GUIDs also give `404` (`{id:guid}` route constraint).
+    Every endpoint that returns `404` for a missing or not-owned list uses `detail: "List not found."`. Clients must not rely on `404` `detail` text (route-constraint `404`s have none).
   - `409` conflict (duplicate list name, list limit reached, Inbox rename/delete).
   - `429` too many requests (rate-limited auth endpoints), with `Retry-After` header.
   - `500` generic: `title: "An unexpected error occurred."`, no exception details.
@@ -351,7 +352,7 @@ A task is overdue when `isCompleted = false` AND `dueDate < today` (user's time 
 |---|---|
 | Email | Required, valid email format, max 256, unique (case-insensitive). |
 | Password | Min **8** characters, at least one **uppercase**, one **lowercase** and one **digit**; non-alphanumeric not required (`RequireNonAlphanumeric = false`, `RequiredUniqueChars = 1`). No max beyond framework defaults. |
-| List name | Required, 1–100 chars after trim, unique per user (case-insensitive, after trim). Max 100 lists per user. |
+| List name | Required, 1–100 chars after trim, unique per user (case-insensitive, after trim). Max 100 lists per user (Inbox included). |
 | Inbox | Exactly one per user, created at registration, cannot be renamed or deleted. |
 | Task title | Required, 1–200 chars after trim (whitespace-only is invalid). |
 | Task notes | Optional, max 2000 chars; empty/whitespace → `null`. |

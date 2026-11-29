@@ -83,6 +83,25 @@ public sealed class TodoTask
             ValidPriority(priority),
             now);
 
+    /// <summary>
+    /// Replaces the editable fields (SPEC 4.6 endpoint 13) with the same rules as <see cref="Create"/>; the completion
+    /// state is not changed. Moving to another list is <see cref="MoveTo"/>. Nothing changes if validation fails.
+    /// </summary>
+    /// <exception cref="DomainValidationException">As for <see cref="Create"/>.</exception>
+    public void Update(string title, string? notes, DateOnly? dueDate, TaskPriority priority, DateTimeOffset now)
+    {
+        var validTitle = Text.Required(title, TitleMaxLength, "title");
+        var validNotes = Text.Optional(notes, NotesMaxLength, "notes");
+        var validDueDate = ValidDueDate(dueDate);
+        var validPriority = ValidPriority(priority);
+
+        Title = validTitle;
+        Notes = validNotes;
+        DueDate = validDueDate;
+        Priority = validPriority;
+        UpdatedAt = now.UtcDateTime;
+    }
+
     /// <summary>Marks the task completed. Idempotent: completing a completed task changes nothing.</summary>
     public void Complete(DateTimeOffset now)
     {

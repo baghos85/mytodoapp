@@ -193,6 +193,7 @@ Format: `## ADR-NNN: Title` → **Status** (Proposed / Accepted / Superseded by 
 - No pagination in v1: collections are wrapped (`{ items, truncated }`), max 100 lists per user, max 500 tasks per response.
 
 **Consequences:** Simple ownership filters and index-friendly ids. Pagination can be added later without breaking clients. Code must keep `TodoTask.UserId` equal to the list's `UserId`.
+- 2026-11-28: The per-user list cap is a soft pre-check; concurrent creates may slightly exceed it.
 
 ---
 

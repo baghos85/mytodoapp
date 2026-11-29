@@ -1,4 +1,10 @@
-import { MutationCache, QueryCache, QueryClient, type QueryKey } from '@tanstack/react-query';
+import {
+  MutationCache,
+  onlineManager,
+  QueryCache,
+  QueryClient,
+  type QueryKey,
+} from '@tanstack/react-query';
 import { ApiError, isRetryableError } from '../shared/api/errors';
 import { mutationKeys, queryKeys } from '../shared/api/queryKeys';
 
@@ -40,8 +46,12 @@ export function createQueryClient({ onUnauthorized }: QueryClientOptions = {}): 
         refetchOnWindowFocus: true,
         // Offline requests still go out, so the service worker can answer from the `api-v1` cache.
         networkMode: 'offlineFirst',
-        // One retry, only for no response / timeout / 503 (cold start). Never for 4xx.
-        retry: (failureCount, error) => failureCount < 1 && isRetryableError(error),
+        // One retry, only for no response / timeout / 503 (cold start). Never for 4xx. Never while the
+        // browser is offline: with `offlineFirst` a retry waits (paused) until the connection is back, so
+        // a page with nothing cached would stay on its skeleton instead of showing "This page isn't
+        // available offline." (SPEC 6.5).
+        retry: (failureCount, error) =>
+          failureCount < 1 && isRetryableError(error) && onlineManager.isOnline(),
       },
       mutations: {
         // Never paused or queued while offline (SPEC 7.5, ADR-016): an offline mutation fails fast with

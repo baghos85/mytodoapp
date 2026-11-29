@@ -3,7 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { queryKeys } from '../../shared/api/queryKeys';
 import { formatDateOnly } from '../../shared/lib/dates';
 import { json, problem } from '../../test/fetchStub';
-import { renderRoute } from '../../test/renderWithProviders';
+import { renderApp, renderRoute } from '../../test/renderWithProviders';
 import { fixClock, inbox, makeTask, NOW, stubTaskApi, TODAY, workList } from '../../test/taskApi';
 import { setViewportWidth, viewports } from '../../test/viewport';
 import type { TaskDto } from '../tasks/types';
@@ -192,6 +192,63 @@ describe('ListPage', () => {
     expect(screen.queryByText('Secret')).not.toBeInTheDocument();
   });
 
+  it('ListPage_404AfterNavigation_KeepsFocusOnThePageHeading', async () => {
+    const listId = '0193a1b2-0000-7000-8000-00000000beef';
+    const api = stubTaskApi([], {
+      extra: {
+        [`GET /task-lists/${listId}`]: () => problem(404),
+        [`GET /task-lists/${listId}/tasks?status=open`]: () =>
+          new Promise<Response>(() => undefined),
+      },
+    });
+    const release = holdRoute(api, `GET /task-lists/${listId}`);
+    const { router } = await renderList();
+
+    await act(() => router.navigate(`/lists/${listId}`));
+    const loading = await screen.findByRole('heading', { level: 1, name: 'List' });
+    await waitFor(() => expect(loading).toHaveFocus());
+    await waitFor(() => expect(api.callsTo(`GET /task-lists/${listId}`)).toHaveLength(1));
+    await act(release);
+
+    const heading = await screen.findByRole('heading', { level: 1, name: NOT_FOUND });
+    // The same element stays focused: focus did not drop to <body>.
+    expect(heading).toBe(loading);
+    expect(heading).toHaveFocus();
+  });
+
+  it('ListPage_CompletedAnswers404_ShowsNotFoundNotALoadError', async () => {
+    const api = stubTaskApi([workTask({ title: 'Open' })]);
+    api.routes[api.listTasksPath(workList.id, 'completed')] = () => problem(404);
+    const { user } = await renderList();
+    await screen.findByRole('button', { name: 'Open' });
+
+    await user.click(openSection());
+
+    expect(await screen.findByRole('heading', { level: 1, name: NOT_FOUND })).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load tasks.")).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: NOT_FOUND })).toHaveFocus();
+  });
+
+  it('ListPage_WentOfflineThenOpenedNeverLoadedList_ShowsNotAvailableOffline', async () => {
+    const api = stubTaskApi([]);
+    // Production query defaults (one retry on network errors, `offlineFirst`).
+    const { router } = renderApp('/today');
+    await screen.findByRole('heading', { level: 1, name: 'Today' });
+    // The browser reported `offline` (TanStack's onlineManager follows it). A paused retry would keep
+    // the never-loaded list on its skeleton.
+    goOffline();
+    const failed = () => Promise.reject(new TypeError('Failed to fetch'));
+    api.routes[`GET /task-lists/${workList.id}`] = failed;
+    api.routes[api.listTasksPath(workList.id, 'open')] = failed;
+
+    await act(() => router.navigate(`/lists/${workList.id}`));
+
+    expect(await screen.findByText("This page isn't available offline.")).toBeInTheDocument();
+    expect(screen.queryByText('Loading tasks…')).not.toBeInTheDocument();
+    expect(api.callsTo(`GET /task-lists/${workList.id}`)).toHaveLength(1);
+  });
+
   it('ListPage_Inbox_HasNoMenu', async () => {
     stubTaskApi([makeTask({ title: 'Inbox task' })]);
     await renderList(inbox.id, 'Inbox');
@@ -247,10 +304,18 @@ describe('ListPage', () => {
   });
 
   it('ListMenu_Delete_ConfirmsDeletesAndGoesToLists', async () => {
-    const api = stubTaskApi([], {
-      extra: { [`DELETE /task-lists/${workList.id}`]: () => new Response(null, { status: 204 }) },
-    });
-    const { user, router } = await renderList();
+    const api = stubTaskApi(
+      [workTask({ title: 'Done', isCompleted: true, completedAt: '2026-11-28T10:00:00Z' })],
+      {
+        extra: {
+          [`DELETE /task-lists/${workList.id}`]: () => new Response(null, { status: 204 }),
+        },
+      },
+    );
+    const { user, router, queryClient } = await renderList();
+    // Every query of this list is loaded and observed before deleting (SPEC 10.8 keys).
+    await user.click(openSection());
+    await screen.findByRole('checkbox', { name: 'Done' });
 
     await user.click(screen.getByRole('button', { name: 'List actions' }));
     await user.click(screen.getByRole('button', { name: 'Delete' }));
@@ -261,8 +326,16 @@ describe('ListPage', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Lists' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/lists');
     expect(api.callsTo(`DELETE /task-lists/${workList.id}`)).toHaveLength(1);
+    // Dropping the list's queries runs after the navigation: wait for it before counting requests.
+    const cache = queryClient.getQueryCache();
+    await waitFor(() => {
+      expect(cache.findAll({ queryKey: queryKeys.tasks.listAll(workList.id) })).toHaveLength(0);
+      expect(cache.findAll({ queryKey: queryKeys.lists.detail(workList.id) })).toHaveLength(0);
+    });
     // The deleted list's page was left before its queries were dropped: never refetched (no 404).
     expect(api.callsTo(`GET /task-lists/${workList.id}`)).toHaveLength(1);
+    expect(api.callsTo(api.listTasksPath(workList.id, 'open'))).toHaveLength(1);
+    expect(api.callsTo(api.listTasksPath(workList.id, 'completed'))).toHaveLength(1);
   });
 });
 
@@ -303,7 +376,9 @@ describe('QuickAdd on a list', () => {
     await user.type(screen.getByLabelText('Add a task to Work'), 'Late{Enter}');
 
     expect(await screen.findByText('This list no longer exists.')).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { level: 1, name: NOT_FOUND })).toBeInTheDocument();
+    const heading = await screen.findByRole('heading', { level: 1, name: NOT_FOUND });
+    // Quick add (which had focus) is gone with the list: focus moves to the heading, not <body>.
+    await waitFor(() => expect(heading).toHaveFocus());
   });
 });
 

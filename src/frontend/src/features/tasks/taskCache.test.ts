@@ -97,6 +97,79 @@ describe('withTaskState', () => {
     expect(inboxAll.items[0]?.isCompleted).toBe(true);
   });
 
+  describe('list view status=all', () => {
+    const all = queryKeys.tasks.list(workList.id, 'all');
+    const inWork = { listId: workList.id, listName: workList.name };
+    const openEarly = makeTask({ ...inWork, title: 'open-early', dueDate: '2026-11-20' });
+    const openLate = makeTask({ ...inWork, title: 'open-late', dueDate: '2026-12-20' });
+    const doneNew = makeTask({
+      ...inWork,
+      title: 'done-new',
+      isCompleted: true,
+      completedAt: '2026-11-28T10:00:00Z',
+    });
+    const doneOld = makeTask({
+      ...inWork,
+      title: 'done-old',
+      isCompleted: true,
+      completedAt: '2026-11-01T10:00:00Z',
+    });
+    const cached = () => collection(openEarly, openLate, doneNew, doneOld);
+
+    it('withTaskState_StatusAll_OpenTaskMovedIntoList_InsertsItAmongOpenTasks', () => {
+      const moved = makeTask({ ...inWork, title: 'moved', dueDate: '2026-12-01' });
+
+      expect(titles(withTaskState(all, cached(), moved))).toEqual([
+        'open-early',
+        'moved',
+        'open-late',
+        'done-new',
+        'done-old',
+      ]);
+    });
+
+    it('withTaskState_StatusAll_CompletedTaskMovedIntoList_InsertsItAmongCompletedTasks', () => {
+      const moved = makeTask({
+        ...inWork,
+        title: 'moved',
+        isCompleted: true,
+        completedAt: '2026-11-15T10:00:00Z',
+      });
+
+      expect(titles(withTaskState(all, cached(), moved))).toEqual([
+        'open-early',
+        'open-late',
+        'done-new',
+        'moved',
+        'done-old',
+      ]);
+    });
+
+    it('withTaskState_StatusAll_TaskCompleted_MovesItToTheTopOfCompletedTasks', () => {
+      const next = withTaskState(all, cached(), toCompletionState(openEarly, true, NOW));
+
+      expect(titles(next)).toEqual(['open-late', 'open-early', 'done-new', 'done-old']);
+      expect(next.items[1]?.isCompleted).toBe(true);
+    });
+
+    it('withTaskState_StatusAll_TaskUncompleted_MovesItAmongOpenTasks', () => {
+      const next = withTaskState(all, cached(), toCompletionState(doneOld, false, NOW));
+
+      // Due today (28 Nov): between the open tasks due 20 Nov and 20 Dec.
+      expect(titles(next)).toEqual(['open-early', 'done-old', 'open-late', 'done-new']);
+    });
+
+    it('withTaskState_StatusAll_TaskMovedToAnotherList_RemovesIt', () => {
+      const moved = { ...openLate, listId: inbox.id, listName: inbox.name };
+
+      expect(titles(withTaskState(all, cached(), moved))).toEqual([
+        'open-early',
+        'done-new',
+        'done-old',
+      ]);
+    });
+  });
+
   it('toCompletionState_RollbackOfUncomplete_KeepsOriginalCompletedAt', () => {
     const original = makeTask({ isCompleted: true, completedAt: '2026-11-27T10:00:00Z' });
 

@@ -186,6 +186,31 @@ describe('DeleteAccountDialog', () => {
     expect(confirm).toBeEnabled();
   });
 
+  it('DeleteAccountDialog_Opened_HasHiddenUsernameFieldForPasswordManagers', async () => {
+    accountApi();
+    const { user } = await renderAccount();
+
+    const dialog = await openDeleteDialog(user);
+
+    const username = dialog.querySelector('input[name="username"]');
+    expect(username).toHaveAttribute('autocomplete', 'username');
+    expect(username).toHaveAttribute('tabindex', '-1');
+    expect(username).toHaveAttribute('readonly');
+    expect(username).toHaveValue(testUser.email);
+    expect(username?.closest('[aria-hidden="true"]')).not.toBeNull();
+    // Not announced: the only textbox screen readers see is the password field.
+    expect(within(dialog).queryAllByRole('textbox')).toHaveLength(0);
+    expect(within(dialog).getByLabelText('Password')).toHaveAttribute(
+      'autocomplete',
+      'current-password',
+    );
+    // Before the password field in document order, as password managers expect.
+    const password = within(dialog).getByLabelText('Password');
+    expect(
+      username && username.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('DeleteAccountDialog_IncorrectPassword_ShowsErrorAtPasswordField', async () => {
     const caches = stubCaches();
     const api = accountApi({

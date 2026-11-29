@@ -63,8 +63,18 @@ server {
     }
 
     # App shell and service worker files: always revalidate.
-    location ~ ^/(index\.html|sw\.js|registerSW\.js|workbox-[^/]+\.js|manifest\.webmanifest)$ {
+    location ~ ^/(index\.html|sw\.js|registerSW\.js|workbox-[^/]+\.js)$ {
         include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri =404;
+    }
+
+    # Web app manifest: the stock mime map has no `webmanifest` entry (it would be application/octet-stream, which
+    # `nosniff` makes fragile, and not gzipped). default_type applies because the extension is unknown; a `types`
+    # block here would replace the whole mime map. Always revalidate, like the app shell.
+    location = /manifest.webmanifest {
+        include /etc/nginx/snippets/security-headers.conf;
+        default_type application/manifest+json;
         add_header Cache-Control "no-cache" always;
         try_files $uri =404;
     }

@@ -227,6 +227,93 @@ public sealed class TodoTaskTests
         Assert.Equal(updatedAt, task.UpdatedAt);
     }
 
+    [Fact]
+    public void Update_ValidInput_ReplacesFieldsAndUpdatedAtOnly()
+    {
+        var task = CreateTask(notes: "old", dueDate: new DateOnly(2026, 12, 1));
+        var createdAt = task.CreatedAt;
+        _time.Advance(TimeSpan.FromMinutes(10));
+
+        task.Update("  New title ", "  new notes ", new DateOnly(2027, 1, 2), TaskPriority.Low, _time.GetUtcNow());
+
+        Assert.Equal("New title", task.Title);
+        Assert.Equal("new notes", task.Notes);
+        Assert.Equal(new DateOnly(2027, 1, 2), task.DueDate);
+        Assert.Equal(TaskPriority.Low, task.Priority);
+        Assert.Equal(ListId, task.ListId);
+        Assert.Equal(UserId, task.UserId);
+        Assert.Equal(createdAt, task.CreatedAt);
+        Assert.Equal(_time.GetUtcNow().UtcDateTime, task.UpdatedAt);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    public void Update_NullOrBlankNotesAndNullDueDate_ClearsThem(string? notes)
+    {
+        var task = CreateTask(notes: "old", dueDate: new DateOnly(2026, 12, 1));
+
+        task.Update("Buy milk", notes, null, TaskPriority.Medium, _time.GetUtcNow());
+
+        Assert.Null(task.Notes);
+        Assert.Null(task.DueDate);
+    }
+
+    [Fact]
+    public void Update_CompletedTask_KeepsCompletionState()
+    {
+        var task = CreateTask();
+        task.Complete(_time.GetUtcNow());
+        var completedAt = task.CompletedAt;
+        _time.Advance(TimeSpan.FromMinutes(10));
+
+        task.Update("Renamed", null, null, TaskPriority.High, _time.GetUtcNow());
+
+        Assert.True(task.IsCompleted);
+        Assert.Equal(completedAt, task.CompletedAt);
+        Assert.Equal(_time.GetUtcNow().UtcDateTime, task.UpdatedAt);
+    }
+
+    public static TheoryData<string?, string?, DateOnly?, int, string> InvalidUpdates => new()
+    {
+        { "  ", null, null, 2, "title" },
+        { new string('a', TodoTask.TitleMaxLength + 1), null, null, 2, "title" },
+        { "Ok", new string('n', TodoTask.NotesMaxLength + 1), null, 2, "notes" },
+        { "Ok", null, new DateOnly(1999, 12, 31), 2, "dueDate" },
+        { "Ok", null, new DateOnly(2100, 1, 1), 2, "dueDate" },
+        { "Ok", null, null, 0, "priority" },
+        { "Ok", null, null, 4, "priority" },
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidUpdates))]
+    public void Update_InvalidInput_ThrowsForFieldAndChangesNothing(
+        string? title, string? notes, DateOnly? dueDate, int priority, string field)
+    {
+        var task = CreateTask(title: "Buy milk", notes: "keep", dueDate: new DateOnly(2026, 12, 1));
+        var updatedAt = task.UpdatedAt;
+        _time.Advance(TimeSpan.FromMinutes(10));
+
+        var exception = Assert.Throws<DomainValidationException>(
+            () => task.Update(title!, notes, dueDate, (TaskPriority)priority, _time.GetUtcNow()));
+
+        Assert.Equal(field, exception.Field);
+        Assert.Equal("Buy milk", task.Title);
+        Assert.Equal("keep", task.Notes);
+        Assert.Equal(new DateOnly(2026, 12, 1), task.DueDate);
+        Assert.Equal(TaskPriority.Medium, task.Priority);
+        Assert.Equal(updatedAt, task.UpdatedAt);
+    }
+
+    [Fact]
+    public void TaskNotFoundException_Created_IsNotFoundWithGenericMessage()
+    {
+        var exception = new TaskNotFoundException();
+
+        Assert.IsAssignableFrom<NotFoundException>(exception);
+        Assert.Equal("Task not found.", exception.Message);
+    }
+
     private TodoTask CreateTask(
         string title = "Buy milk",
         string? notes = null,

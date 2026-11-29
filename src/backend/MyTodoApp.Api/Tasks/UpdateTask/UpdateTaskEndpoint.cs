@@ -23,12 +23,12 @@ public static class UpdateTaskEndpoint
         ICommandHandler<UpdateTaskCommand> handler,
         CancellationToken ct)
     {
+        // [Required] guarantees Priority has a value; the Medium default is never used.
         var command = new UpdateTaskCommand(
             taskId,
             request.Title!,
             request.Notes,
             TaskFieldValidation.ParseDueDate(request.DueDate),
-            // [Required] guarantees a value; the default is never used.
             TaskFieldValidation.ParsePriority(request.Priority, TaskPriority.Medium),
             request.ListId!.Value);
 

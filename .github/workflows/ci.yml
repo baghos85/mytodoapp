@@ -47,7 +47,8 @@ jobs:
           backend=$(flag '^(src/backend/|tests/MyTodoApp\.|global\.json$|MyTodoApp\.slnx$|Directory\.(Build|Packages)\.props$|\.editorconfig$|\.config/dotnet-tools\.json$)')
           frontend=$(flag '^src/frontend/')
           infra=$(flag '^infra/.*\.(bicep|bicepparam|json)$')
-          images=$(flag '^(src/backend/|src/frontend/|infra/sql/|global\.json$|Directory\.(Build|Packages)\.props$)')
+          # .config/dotnet-tools.json pins dotnet-ef, which builds the migration bundle in Migrate.Dockerfile.
+          images=$(flag '^(src/backend/|src/frontend/|infra/sql/|global\.json$|Directory\.(Build|Packages)\.props$|\.config/dotnet-tools\.json$)')
           e2e=false
           if [ -d tests/e2e ]; then
             e2e=$(flag '^(src/|tests/e2e/|infra/sql/|compose\.yaml$)')
@@ -147,6 +148,29 @@ jobs:
         run: docker build -t mytodoapp-api:ci -f src/backend/MyTodoApp.Api/Dockerfile src/backend
       - name: Build web image
         run: docker build -t mytodoapp-web:ci src/frontend
+      - name: Smoke test web image (nginx config, content types)
+        run: |
+          set -euo pipefail
+          # No API is needed: only static files and /healthz are checked.
+          docker run -d --name web-smoke -p 8091:8080 -e API_UPSTREAM=http://127.0.0.1:9 mytodoapp-web:ci
+          trap 'docker logs web-smoke || true; docker rm -f web-smoke >/dev/null 2>&1 || true' EXIT
+          for _ in $(seq 1 30); do
+            curl -fs -o /dev/null http://localhost:8091/healthz && break
+            sleep 1
+          done
+          curl -fs -o /dev/null http://localhost:8091/healthz
+          check_type() {
+            local path="$1" expected="$2" actual
+            actual=$(curl -fsI "http://localhost:8091$path" | tr -d '\r' | awk -F': ' 'tolower($1)=="content-type" {print $2}')
+            echo "$path -> $actual"
+            case "$actual" in
+              "$expected"*) ;;
+              *) echo "::error::$path is served as '$actual', expected '$expected'."; exit 1 ;;
+            esac
+          }
+          check_type /manifest.webmanifest application/manifest+json
+          check_type /index.html text/html
+          check_type /sw.js application/javascript
       - name: Build migrate image
         run: docker build -t mytodoapp-migrate:ci -f src/backend/Migrate.Dockerfile .
 

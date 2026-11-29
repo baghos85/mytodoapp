@@ -13,3 +13,9 @@ export interface TaskListDto {
 export interface TaskListCollectionDto {
   items: TaskListDto[];
 }
+
+/** Body of `POST /task-lists` (create) and `PUT /task-lists/{listId}` (rename), SPEC 4.5. */
+export interface TaskListNameRequest {
+  /** Required, 1–100 characters after trim (SPEC 5.5). */
+  name: string;
+}

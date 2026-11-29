@@ -1,0 +1,125 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useId } from 'react';
+import { useNavigate } from 'react-router';
+import { queryKeys } from '../../shared/api/queryKeys';
+import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus';
+import { focusPageHeading } from '../../shared/lib/focus';
+import { Button } from '../../shared/ui/Button';
+import { Dialog } from '../../shared/ui/Dialog';
+import formStyles from '../../shared/ui/Form.module.css';
+import { useToast } from '../../shared/ui/useToast';
+import { useDeleteList } from './hooks';
+import { isListGone, LIST_GONE_MESSAGE, listErrorMessage, OFFLINE_LISTS_MESSAGE } from './messages';
+import type { TaskListDto } from './types';
+
+export interface DeleteListDialogProps {
+  open: boolean;
+  onClose: () => void;
+  list: TaskListDto;
+}
+
+/**
+ * Confirms deleting a list and all its tasks (SPEC 6.3). No task count in the wording until SPEC §9 Q1 is
+ * answered (option (c)). After deleting it goes to `/lists` (§9 Q2). The Inbox can't be deleted
+ * (SPEC 5.5), so the dialog refuses it. A `404` (list gone or not owned) closes it with an error toast.
+ */
+export function DeleteListDialog({ open, onClose, list }: DeleteListDialogProps) {
+  const navigate = useNavigate();
+  const { showToast } = useToast();
+  // Leave the list's page first, then the hook drops the list's queries (nothing observes them then).
+  const deleteList = useDeleteList({
+    onDeleted: async () => {
+      onClose();
+      showToast({ message: 'List deleted.' });
+      await navigate('/lists');
+    },
+  });
+
+  const handleClose = () => {
+    deleteList.reset();
+    onClose();
+    // The opener may be gone (e.g. a menu that closed); keep focus on the page.
+    if (!document.activeElement || document.activeElement === document.body) focusPageHeading();
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={handleClose}
+      title="Delete list"
+      dismissible={!deleteList.isPending}
+    >
+      {open && <DeleteListConfirmation list={list} deleteList={deleteList} onDone={onClose} />}
+    </Dialog>
+  );
+}
+
+interface DeleteListConfirmationProps {
+  list: TaskListDto;
+  deleteList: ReturnType<typeof useDeleteList>;
+  onDone: () => void;
+}
+
+function DeleteListConfirmation({ list, deleteList, onDone }: DeleteListConfirmationProps) {
+  const online = useOnlineStatus();
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  const offlineId = useId();
+
+  if (list.isDefault) {
+    return (
+      <div className={formStyles.form}>
+        <p>The Inbox can&apos;t be deleted.</p>
+        <div className={formStyles.actions}>
+          <Button variant="secondary" onClick={onDone}>
+            OK
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const handleDelete = () => {
+    if (!online || deleteList.isPending) return;
+    deleteList.mutate(list.id, {
+      onError: (error) => {
+        if (!isListGone(error)) return;
+        onDone();
+        showToast({ message: LIST_GONE_MESSAGE, tone: 'error' });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.lists.all });
+      },
+    });
+  };
+
+  const showError = deleteList.isError && !isListGone(deleteList.error);
+
+  return (
+    <div className={formStyles.form}>
+      <p>{`Delete list '${list.name}' and all its tasks? This can't be undone.`}</p>
+      {!online && (
+        <p id={offlineId} className={formStyles.note}>
+          {OFFLINE_LISTS_MESSAGE}
+        </p>
+      )}
+      {showError && (
+        <p role="alert" className={formStyles.formError}>
+          {listErrorMessage(deleteList.error)}
+        </p>
+      )}
+      <div className={formStyles.actions}>
+        <Button
+          variant="danger"
+          loading={deleteList.isPending}
+          disabled={!online}
+          aria-describedby={online ? undefined : offlineId}
+          onClick={handleDelete}
+        >
+          Delete
+        </Button>
+        <Button variant="secondary" disabled={deleteList.isPending} onClick={onDone}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}

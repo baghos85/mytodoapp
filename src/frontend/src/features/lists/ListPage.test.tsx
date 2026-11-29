@@ -237,7 +237,7 @@ describe('ListPage', () => {
     await screen.findByRole('heading', { level: 1, name: 'Today' });
     // The browser reported `offline` (TanStack's onlineManager follows it). A paused retry would keep
     // the never-loaded list on its skeleton.
-    goOffline();
+    act(goOffline);
     const failed = () => Promise.reject(new TypeError('Failed to fetch'));
     api.routes[`GET /task-lists/${workList.id}`] = failed;
     api.routes[api.listTasksPath(workList.id, 'open')] = failed;

@@ -39,21 +39,6 @@
   border-color: var(--color-primary);
 }
 
-/* Long names wrap instead of pushing the count off screen. */
-.name {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.count {
-  flex-shrink: 0;
-  min-width: 2ch;
-  color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
 .empty {
   padding: var(--space-6) var(--space-4);
   border: 1px dashed var(--color-border);

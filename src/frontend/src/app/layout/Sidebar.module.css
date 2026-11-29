@@ -12,10 +12,6 @@
   font-weight: 700;
 }
 
-.nav {
-  flex: 1;
-}
-
 .list {
   display: flex;
   flex-direction: column;
@@ -42,6 +38,8 @@
 }
 
 .active {
+  --count-color: currentColor;
+
   background: var(--color-primary);
   color: var(--color-on-primary);
 }

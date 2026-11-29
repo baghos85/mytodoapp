@@ -7,14 +7,15 @@ namespace MyTodoApp.Application.Tasks.GetTask;
 public static class TaskMappings
 {
     /// <summary>
-    /// Projects tasks straight to DTOs in SQL; <c>listName</c> is a subquery on <paramref name="lists"/>. Keeps the
-    /// order of <paramref name="tasks"/>. The caller filters <paramref name="tasks"/> by the current user.
+    /// Projects tasks straight to DTOs in SQL; <c>listName</c> comes from an inner join on <paramref name="lists"/>
+    /// (every task has a list, ADR-012). Keeps the order of <paramref name="tasks"/>: EF Core keeps the outer query's
+    /// ordering through the join, also after <c>Take</c>. The caller filters <paramref name="tasks"/> by the current user.
     /// </summary>
     public static IQueryable<TaskDto> SelectDto(this IQueryable<TodoTask> tasks, IQueryable<TaskList> lists) =>
-        tasks.Select(task => new TaskDto(
+        tasks.Join(lists, task => task.ListId, list => list.Id, (task, list) => new TaskDto(
             task.Id,
             task.ListId,
-            lists.Where(list => list.Id == task.ListId).Select(list => list.Name).First(),
+            list.Name,
             task.Title,
             task.Notes,
             task.DueDate,

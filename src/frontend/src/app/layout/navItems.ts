@@ -1,4 +1,4 @@
-import type { IconName } from './Icon';
+import type { IconName } from '../../shared/ui/Icon';
 
 export interface NavItem {
   to: string;

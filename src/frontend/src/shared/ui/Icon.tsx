@@ -1,4 +1,15 @@
-export type IconName = 'today' | 'upcoming' | 'completed' | 'lists' | 'menu' | 'account';
+export type IconName =
+  | 'today'
+  | 'upcoming'
+  | 'completed'
+  | 'lists'
+  | 'menu'
+  | 'account'
+  | 'plus'
+  | 'overdue'
+  | 'priorityHigh'
+  | 'priorityMedium'
+  | 'priorityLow';
 
 const paths: Record<IconName, string> = {
   today:
@@ -9,15 +20,28 @@ const paths: Record<IconName, string> = {
   lists: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
   menu: 'M4 6h16M4 12h16M4 18h16',
   account: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c0-3.3 3.6-6 8-6s8 2.7 8 6',
+  plus: 'M12 5v14M5 12h14',
+  // Clock face.
+  overdue: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l-3 2',
+  // Double, single and no chevron: shape differs per priority, so it is not colour alone (SPEC 7.3).
+  priorityHigh: 'M6 12l6-6 6 6M6 18l6-6 6 6',
+  priorityMedium: 'M6 15l6-6 6 6',
+  priorityLow: 'M6 9l6 6 6-6',
 };
 
+interface IconProps {
+  name: IconName;
+  /** Width and height in px (default 24). */
+  size?: number;
+}
+
 /** Decorative line icon; the accessible name always comes from visible text or `aria-label`. */
-export function Icon({ name }: { name: IconName }) {
+export function Icon({ name, size = 24 }: IconProps) {
   return (
     <svg
       viewBox="0 0 24 24"
-      width="24"
-      height="24"
+      width={size}
+      height={size}
       fill="none"
       stroke="currentColor"
       strokeWidth="2"

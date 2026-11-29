@@ -1,5 +1,5 @@
 import { AccountMenu } from './AccountMenu';
-import { Icon } from './Icon';
+import { Icon } from '../../shared/ui/Icon';
 import styles from './TopBar.module.css';
 
 interface TopBarProps {

@@ -102,3 +102,29 @@ export function formatDateOnly(
 export function getBrowserTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 }
+
+const RELATIVE_UNITS: readonly [Intl.RelativeTimeFormatUnit, number][] = [
+  ['year', 365 * 24 * 60 * 60],
+  ['month', 30 * 24 * 60 * 60],
+  ['week', 7 * 24 * 60 * 60],
+  ['day', 24 * 60 * 60],
+  ['hour', 60 * 60],
+  ['minute', 60],
+];
+
+/**
+ * A past (or future) instant relative to `now`, in the browser locale (or `locale`), e.g. "5 minutes ago",
+ * "yesterday", "now". `timestamp` is an ISO 8601 string with a time and `Z` (SPEC 3).
+ */
+export function formatRelativeTime(
+  timestamp: string,
+  now: Date = new Date(),
+  locale?: string,
+): string {
+  const seconds = Math.round((Date.parse(timestamp) - now.getTime()) / 1000);
+  const format = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+  for (const [unit, size] of RELATIVE_UNITS) {
+    if (Math.abs(seconds) >= size) return format.format(Math.trunc(seconds / size), unit);
+  }
+  return format.format(0, 'second');
+}

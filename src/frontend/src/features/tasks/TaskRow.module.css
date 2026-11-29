@@ -1,0 +1,109 @@
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* The whole 44x44 px label toggles the checkbox (SPEC 7.3 touch targets). */
+.check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  cursor: pointer;
+}
+
+.checkbox {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--color-primary);
+  cursor: inherit;
+}
+
+.checkbox:disabled {
+  cursor: not-allowed;
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.title {
+  display: block;
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: var(--space-2) var(--space-1);
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.title:hover:not(:disabled) {
+  background: var(--color-surface);
+}
+
+.title:disabled {
+  cursor: default;
+}
+
+.done .title {
+  color: var(--color-text-muted);
+  text-decoration: line-through;
+}
+
+/* Plain text (React escapes it, SPEC 7.2); long notes are clamped to two lines in the row. */
+.notes {
+  display: -webkit-box;
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-1) var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.priority,
+.overdue {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.high {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.list {
+  overflow-wrap: anywhere;
+}
+
+/* Red plus icon and text (SPEC 5.3), not colour alone. */
+.overdue {
+  color: var(--color-danger);
+  font-weight: 600;
+}

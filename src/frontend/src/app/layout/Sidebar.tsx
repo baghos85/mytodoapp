@@ -1,6 +1,6 @@
 import { Link, NavLink } from 'react-router';
 import { SidebarAccount } from './AccountMenu';
-import { Icon } from './Icon';
+import { Icon } from '../../shared/ui/Icon';
 import { navItems } from './navItems';
 import styles from './Sidebar.module.css';
 

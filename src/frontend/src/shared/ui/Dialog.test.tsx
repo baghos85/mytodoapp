@@ -70,4 +70,32 @@ describe('Dialog', () => {
 
     expect(opener).toHaveFocus();
   });
+
+  it('Dialog_NestedDialogClosed_KeepsOuterDialogOpen', async () => {
+    const user = userEvent.setup();
+    const onOuterClose = vi.fn();
+    function Nested() {
+      const [inner, setInner] = useState(false);
+      return (
+        <Dialog open title="Edit task" onClose={onOuterClose}>
+          <button type="button" onClick={() => setInner(true)}>
+            Delete
+          </button>
+          <Dialog open={inner} title="Delete this task?" onClose={() => setInner(false)}>
+            <p>Sure?</p>
+          </Dialog>
+        </Dialog>
+      );
+    }
+    render(<Nested />);
+    const opener = screen.getByRole('button', { name: 'Delete' });
+    await user.click(opener);
+
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('dialog', { name: 'Delete this task?' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Edit task' })).toBeInTheDocument();
+    expect(onOuterClose).not.toHaveBeenCalled();
+    expect(opener).toHaveFocus();
+  });
 });

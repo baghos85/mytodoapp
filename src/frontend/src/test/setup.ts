@@ -23,7 +23,9 @@ if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
     if (!withEscape.has(this)) {
       withEscape.add(this);
       this.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && this.open) this.close();
+        // Like a browser, only the topmost (innermost) dialog closes, also when keydown bubbles up.
+        const innermost = event.target instanceof Element ? event.target.closest('dialog') : null;
+        if (event.key === 'Escape' && this.open && innermost === this) this.close();
       });
     }
   };

@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { addDays, formatDateOnly, isDateOnly, parseDateOnly, toDateOnly, todayIn } from './dates';
+import {
+  addDays,
+  formatDateOnly,
+  formatRelativeTime,
+  isDateOnly,
+  parseDateOnly,
+  toDateOnly,
+  todayIn,
+} from './dates';
 
 // Tests run with TZ=America/Los_Angeles (vite.config.ts), west of UTC.
 
@@ -72,5 +80,21 @@ describe('formatDateOnly', () => {
 
   it('formatDateOnly_WeekdayOption_UsesThatDaysWeekday', () => {
     expect(formatDateOnly('2026-11-27', { weekday: 'long' }, 'en-US')).toBe('Friday');
+  });
+});
+
+describe('formatRelativeTime', () => {
+  const now = new Date('2026-11-29T04:00:00Z');
+
+  it.each([
+    ['2026-11-29T03:59:30Z', 'now'],
+    ['2026-11-29T03:55:00Z', '5 minutes ago'],
+    ['2026-11-29T02:00:00Z', '2 hours ago'],
+    ['2026-11-28T02:00:00Z', 'yesterday'],
+    ['2026-11-19T04:00:00Z', 'last week'],
+    ['2026-09-01T04:00:00Z', '2 months ago'],
+    ['2024-11-01T04:00:00Z', '2 years ago'],
+  ])('formatRelativeTime_%s_Is_%s', (timestamp, expected) => {
+    expect(formatRelativeTime(timestamp, now, 'en-US')).toBe(expected);
   });
 });

@@ -1,4 +1,5 @@
-import { useId, type InputHTMLAttributes, type Ref } from 'react';
+import type { InputHTMLAttributes, Ref } from 'react';
+import { useFieldDescription } from './useFieldDescription';
 import styles from './TextField.module.css';
 
 export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'id'> {
@@ -14,11 +15,16 @@ export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElemen
  * Labelled input with optional helper text and error (SPEC 7.3): the label is always visible, hint and
  * error are linked with `aria-describedby`, and the error is announced as it appears (`role="alert"`).
  */
-export function TextField({ label, hint, error, className, ref, ...inputProps }: TextFieldProps) {
-  const id = useId();
-  const hintId = `${id}-hint`;
-  const errorId = `${id}-error`;
-  const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ');
+export function TextField({
+  label,
+  hint,
+  error,
+  className,
+  ref,
+  'aria-describedby': extraDescribedBy,
+  ...inputProps
+}: TextFieldProps) {
+  const { id, hintId, errorId, describedBy } = useFieldDescription(hint, error, extraDescribedBy);
 
   return (
     <div className={[styles.field, className].filter(Boolean).join(' ')}>
@@ -36,7 +42,7 @@ export function TextField({ label, hint, error, className, ref, ...inputProps }:
         id={id}
         className={styles.input}
         aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy || undefined}
+        aria-describedby={describedBy}
       />
       {error && (
         <p id={errorId} role="alert" className={styles.error}>

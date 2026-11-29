@@ -1,6 +1,6 @@
 import { NavLink } from 'react-router';
 import styles from './BottomNav.module.css';
-import { Icon } from './Icon';
+import { Icon } from '../../shared/ui/Icon';
 import { navItems } from './navItems';
 
 /** Mobile bottom navigation (SPEC 6.2): icon + visible label, 44 px+ touch targets. */

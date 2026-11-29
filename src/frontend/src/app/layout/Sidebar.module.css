@@ -1,8 +1,12 @@
+/* Fills the desktop `<aside>` (height) or the drawer body (flex item), so the Lists section can shrink
+   and scroll on its own. */
 .sidebar {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--space-4);
   height: 100%;
+  min-height: 0;
   padding: var(--space-4) var(--space-2);
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { pageHeading, taskCheckbox, taskTitleButton } from '../support/app';
+import { pageHeading, taskCheckbox, taskRow, taskTitleButton } from '../support/app';
 import { registerAndSignIn } from '../support/users';
 
 // Journey 2 (issue #41): create from Upcoming (Inbox, due tomorrow), edit title and priority, delete.
@@ -25,7 +25,7 @@ test('create a task from Upcoming, edit its title and priority, then delete it',
     await expect(dialog).toBeHidden();
 
     await expect(tomorrow.getByRole('checkbox', { name: 'Call the dentist', exact: true })).toBeVisible();
-    const row = tomorrow.getByRole('listitem').filter({ has: taskCheckbox(page, 'Call the dentist') });
+    const row = taskRow(tomorrow, 'Call the dentist');
     await expect(row).toContainText('List: Inbox');
     await expect(row).toContainText('Priority: Medium');
   });
@@ -40,9 +40,7 @@ test('create a task from Upcoming, edit its title and priority, then delete it',
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).toBeHidden();
 
-    const row = tomorrow
-      .getByRole('listitem')
-      .filter({ has: taskCheckbox(page, 'Call the dentist at 9') });
+    const row = taskRow(tomorrow, 'Call the dentist at 9');
     await expect(row).toContainText('Priority: High');
     await expect(taskCheckbox(page, 'Call the dentist')).toHaveCount(0);
   });

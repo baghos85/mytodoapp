@@ -38,6 +38,14 @@ export function taskCheckbox(page: Page, title: string): Locator {
   return page.getByRole('main').getByRole('checkbox', { name: title, exact: true });
 }
 
+/** The row (`<li>`) of a task inside `scope`. */
+export function taskRow(scope: Locator, title: string): Locator {
+  // A `has` locator is resolved inside each list item, so it must not start from `main`.
+  return scope
+    .getByRole('listitem')
+    .filter({ has: scope.page().getByRole('checkbox', { name: title, exact: true }) });
+}
+
 /** A task row's title button, which opens the task dialog. */
 export function taskTitleButton(page: Page, title: string): Locator {
   return page.getByRole('main').getByRole('button', { name: title, exact: true });

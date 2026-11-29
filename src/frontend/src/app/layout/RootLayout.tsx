@@ -1,14 +1,22 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
+import { PageTitleContext } from '../../shared/hooks/usePageTitle';
 import { focusPageHeading } from '../../shared/lib/focus';
 import { OfflineBanner } from '../../shared/ui/OfflineBanner';
 import { useRouteTitle } from '../routeHandle';
 
 const APP_NAME = 'MyTodoApp';
 
-/** Wraps every page: skip link, offline banner, `document.title` and focus on route change. */
+/**
+ * Wraps every page: skip link, offline banner, `document.title` (the page's own title or the route's) and
+ * focus on route change.
+ */
 export function RootLayout() {
-  const title = useRouteTitle();
+  const [pageTitle, setPageTitle] = useState<string>();
+  const titleState = useMemo(() => ({ title: pageTitle, setTitle: setPageTitle }), [pageTitle]);
+  // Outside the provider, so this is the route's static title.
+  const routeTitle = useRouteTitle();
+  const title = pageTitle ?? routeTitle;
   const { pathname } = useLocation();
   const previousPathname = useRef(pathname);
 
@@ -25,12 +33,12 @@ export function RootLayout() {
   }, [pathname]);
 
   return (
-    <>
+    <PageTitleContext value={titleState}>
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>
       <OfflineBanner />
       <Outlet />
-    </>
+    </PageTitleContext>
   );
 }

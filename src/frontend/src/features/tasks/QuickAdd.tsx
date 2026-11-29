@@ -1,9 +1,13 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { ApiError } from '../../shared/api/errors';
+import { queryKeys } from '../../shared/api/queryKeys';
 import type { DateOnly } from '../../shared/lib/dates';
 import { Button } from '../../shared/ui/Button';
 import { TextField } from '../../shared/ui/TextField';
 import { useToast } from '../../shared/ui/useToast';
+import { isListGone, LIST_GONE_MESSAGE } from '../lists/messages';
+import type { TaskListDto } from '../lists/types';
 import { useCreateTask } from './hooks';
 import { taskErrorMessage } from './messages';
 import styles from './QuickAdd.module.css';
@@ -17,14 +21,23 @@ interface QuickAddProps {
   disabled?: boolean;
   /** Id of the text that explains why it is disabled. */
   describedBy?: string;
+  /** Target list (the list view, SPEC 6.3); the Inbox when omitted. */
+  list?: Pick<TaskListDto, 'id' | 'name'>;
 }
 
 /**
- * Inline quick add (SPEC 6.3): title + Enter creates a Medium-priority task in the **Inbox** with the
- * given due date. The field keeps focus and is cleared after the task was added.
+ * Inline quick add (SPEC 6.3): title + Enter creates a Medium-priority task with the given due date in
+ * `list`, else in the **Inbox**. The field keeps focus and is cleared after the task was added.
  */
-export function QuickAdd({ dueDate, label = 'Add a task', disabled, describedBy }: QuickAddProps) {
+export function QuickAdd({
+  dueDate,
+  label = 'Add a task',
+  disabled,
+  describedBy,
+  list,
+}: QuickAddProps) {
   const createTask = useCreateTask();
+  const queryClient = useQueryClient();
   const { showToast } = useToast();
   const [title, setTitle] = useState('');
   const [error, setError] = useState<string>();
@@ -41,13 +54,19 @@ export function QuickAdd({ dueDate, label = 'Add a task', disabled, describedBy 
     setError(undefined);
     setAdded('');
     createTask.mutate(
-      { request: { title: trimmed, dueDate, priority: 'medium' } },
+      { listId: list?.id, request: { title: trimmed, dueDate, priority: 'medium' } },
       {
         onSuccess: () => {
           setTitle('');
-          setAdded(`Added "${trimmed}" to the Inbox.`);
+          setAdded(`Added "${trimmed}" to ${list ? list.name : 'the Inbox'}.`);
         },
         onError: (failure) => {
+          if (list && isListGone(failure)) {
+            // The list was deleted elsewhere: refetching it shows the list page's not-found state.
+            showToast({ message: LIST_GONE_MESSAGE, tone: 'error' });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.lists.detail(list.id) });
+            return;
+          }
           const fieldError =
             failure instanceof ApiError && failure.status === 400
               ? failure.errors?.title?.[0]

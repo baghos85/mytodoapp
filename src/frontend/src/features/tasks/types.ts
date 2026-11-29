@@ -26,6 +26,12 @@ export interface TaskCollectionDto {
   truncated: boolean;
 }
 
+/**
+ * `status` of `GET /task-lists/{listId}/tasks` as the list view uses it (SPEC 4.6, endpoint 10); the UI
+ * never asks for `all`.
+ */
+export type ListTaskViewStatus = 'open' | 'completed';
+
 /** `POST /task-lists/{listId}/tasks` body (SPEC 4.6, endpoint 11). */
 export interface CreateTaskRequest {
   title: string;

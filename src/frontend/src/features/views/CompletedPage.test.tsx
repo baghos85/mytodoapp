@@ -107,6 +107,27 @@ describe('CompletedPage', () => {
     await waitFor(() => expect(api.callsTo(`POST /tasks/${task.id}/complete`)).toHaveLength(1));
   });
 
+  it('CompletedPage_UndoUncomplete_TaskReturnsAtTheTopWithNewCompletedAt', async () => {
+    const older = makeTask({ title: 'Older', isCompleted: true, completedAt: YESTERDAY });
+    const newer = makeTask({ title: 'Newer', isCompleted: true, completedAt: TWO_HOURS_AGO });
+    const api = stubTaskApi([older, newer]);
+    const { user } = await renderCompleted();
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Older' }));
+    await waitFor(() => expect(api.callsTo(`POST /tasks/${older.id}/uncomplete`)).toHaveLength(1));
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(api.callsTo(`POST /tasks/${older.id}/complete`)).toHaveLength(1));
+
+    // `complete` set a new completedAt (SPEC 4.6), so after the refetch it is the newest one.
+    await waitFor(() => expect(api.callsTo('GET /tasks/completed').length).toBeGreaterThan(1));
+    await waitFor(() => {
+      const rows = within(screen.getByRole('main')).getAllByRole('listitem');
+      expect(within(rows[0] as HTMLElement).getByRole('checkbox', { name: 'Older' })).toBeChecked();
+      expect(rows[0]).toHaveTextContent(`Completed ${formatRelativeTime(NOW.toISOString(), NOW)}`);
+    });
+    expect(api.tasks.find((t) => t.id === older.id)?.completedAt).toBe(NOW.toISOString());
+  });
+
   it('CompletedPage_UncompleteFails_RollsBackAndShowsErrorToast', async () => {
     const task = makeTask({ title: 'Read book', isCompleted: true, completedAt: TWO_HOURS_AGO });
     stubTaskApi([task], {

@@ -9,12 +9,20 @@ import type { TaskCollectionDto, TaskDto, TaskPriority } from './types';
 
 const PRIORITY_RANK: Record<TaskPriority, number> = { low: 1, medium: 2, high: 3 };
 
+/**
+ * The final `id` tie-breaker compares the id strings. That only approximates the server's order: SQL Server
+ * sorts `uniqueidentifier` by byte groups, not as text (SPEC 5.4). Tasks that tie on every other key may
+ * briefly sit in a different order; the refetch after the request settled restores the server order.
+ */
 function compareText(a: string, b: string): number {
   if (a < b) return -1;
   return a > b ? 1 : 0;
 }
 
-/** Open tasks (SPEC 5.4): `dueDate` asc (none last), `priority` desc, `createdAt` asc, `id` asc. */
+/**
+ * Open tasks (SPEC 5.4): `dueDate` asc (none last), `priority` desc, `createdAt` asc, `id` asc (string
+ * order, an approximation of the server's `uniqueidentifier` order, see `compareText`).
+ */
 export function compareOpenTasks(a: TaskDto, b: TaskDto): number {
   if (a.dueDate !== b.dueDate) {
     if (a.dueDate === null) return 1;
@@ -28,11 +36,28 @@ export function compareOpenTasks(a: TaskDto, b: TaskDto): number {
   );
 }
 
-/** Completed tasks (SPEC 5.4): `completedAt` desc, then `id` asc. */
+/**
+ * Completed tasks (SPEC 5.4): `completedAt` desc, then `id` asc (string order, an approximation of the
+ * server's `uniqueidentifier` order, see `compareText`).
+ */
 export function compareCompletedTasks(a: TaskDto, b: TaskDto): number {
   const at = (task: TaskDto) => (task.completedAt ? Date.parse(task.completedAt) : 0);
   return at(b) - at(a) || compareText(a.id, b.id);
 }
+
+type Membership = 'open' | 'completed' | 'any';
+
+/** List view `status=all` (SPEC 5.4): open tasks first (open order), then completed (completed order). */
+export function compareAllTasks(a: TaskDto, b: TaskDto): number {
+  if (a.isCompleted !== b.isCompleted) return a.isCompleted ? 1 : -1;
+  return a.isCompleted ? compareCompletedTasks(a, b) : compareOpenTasks(a, b);
+}
+
+const COMPARERS: Record<Membership, (a: TaskDto, b: TaskDto) => number> = {
+  open: compareOpenTasks,
+  completed: compareCompletedTasks,
+  any: compareAllTasks,
+};
 
 function isCollection(data: unknown): data is TaskCollectionDto {
   return typeof data === 'object' && data !== null && 'items' in data && Array.isArray(data.items);
@@ -41,8 +66,6 @@ function isCollection(data: unknown): data is TaskCollectionDto {
 function isTask(data: unknown): data is TaskDto {
   return typeof data === 'object' && data !== null && 'id' in data && 'isCompleted' in data;
 }
-
-type Membership = 'open' | 'completed' | 'any';
 
 /** Which tasks a cached view holds, or `undefined` if the task can't be in it at all. */
 function membership(key: QueryKey, task: TaskDto): Membership | undefined {
@@ -76,14 +99,11 @@ export function withTaskState(key: QueryKey, data: TaskCollectionDto, task: Task
     (kind === 'open' && !task.isCompleted) ||
     (kind === 'completed' && task.isCompleted);
 
-  if (!belongs) {
+  if (kind === undefined || !belongs) {
     return without.length === data.items.length ? data : { ...data, items: without };
   }
-  if (kind === 'any') {
-    return { ...data, items: data.items.map((item) => (item.id === task.id ? task : item)) };
-  }
-  const compare = kind === 'completed' ? compareCompletedTasks : compareOpenTasks;
-  return { ...data, items: [...without, task].sort(compare) };
+  // Updated in place or newly joining (e.g. moved into this list): either way, at its sort position.
+  return { ...data, items: [...without, task].sort(COMPARERS[kind]) };
 }
 
 /** `task` (as it was before) after complete (`completed = true`) or uncomplete. */

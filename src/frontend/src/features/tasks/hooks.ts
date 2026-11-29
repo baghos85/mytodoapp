@@ -180,6 +180,9 @@ export function useTaskCompletion() {
   const toggle = useCallback(
     (task: TaskDto) => {
       const after = toCompletionState(task, !task.isCompleted, new Date());
+      // Undo of an uncomplete (e.g. on /completed) calls `complete` again, so the server sets a new
+      // `completedAt` (SPEC 4.6, endpoint 15): the task returns at the top of Completed, not at its old
+      // place. Expected; `after.completedAt` is null, so the optimistic state uses "now" as well.
       const toastId = showToast({
         message: task.isCompleted ? 'Task marked as not done.' : 'Task completed.',
         action: { label: 'Undo', onAction: () => mutate({ task: after }) },

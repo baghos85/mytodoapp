@@ -50,6 +50,32 @@ describe('createQueryClient', () => {
   });
 });
 
+describe('createQueryClient offline', () => {
+  it('createQueryClient_QueryRetryWhileOffline_DoesNotRetry', () => {
+    onlineManager.setOnline(false);
+    const { queries } = createQueryClient().getDefaultOptions();
+    const retry = queries?.retry;
+    if (typeof retry !== 'function') throw new Error('retry should be a function');
+
+    expect(retry(0, new NetworkError('network'))).toBe(false);
+  });
+
+  it('createQueryClient_NeverCachedQueryFailsOffline_ErrorsInsteadOfStayingPaused', async () => {
+    onlineManager.setOnline(false);
+    const client = createQueryClient();
+    const queryFn = vi.fn(() => Promise.reject(new NetworkError('network')));
+
+    // Uses the default retry; a paused retry would never settle (the test would time out).
+    const outcome = client.fetchQuery({ queryKey: ['offline'], queryFn }).catch((e: unknown) => e);
+
+    await expect(outcome).resolves.toBeInstanceOf(NetworkError);
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    const query = client.getQueryCache().find({ queryKey: ['offline'] });
+    expect(query?.state.status).toBe('error');
+    expect(query?.state.fetchStatus).toBe('idle');
+  });
+});
+
 describe('createQueryClient 401 handling', () => {
   function failingQuery(key: readonly unknown[], error: Error) {
     const onUnauthorized = vi.fn();

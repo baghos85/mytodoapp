@@ -48,6 +48,14 @@
   overflow-wrap: anywhere;
 }
 
+/* Sidebar only: the full text stays in the DOM (and in `title`), it is just clipped visually. */
+.singleLine {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .caption {
   display: block;
   color: var(--color-text-muted);

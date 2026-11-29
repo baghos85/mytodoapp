@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { NetworkError } from '../../shared/api/errors';
 import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus';
 import { Button } from '../../shared/ui/Button';
+import { CountLabel } from '../../shared/ui/CountLabel';
 import { Icon } from '../../shared/ui/Icon';
 import { Skeleton } from '../../shared/ui/Skeleton';
 import { OFFLINE_UNAVAILABLE_MESSAGE } from '../tasks/TaskList';
@@ -80,22 +81,17 @@ function ListsContent() {
   return <Skeleton rows={3} label="Loading lists…" />;
 }
 
-/**
- * Accessible name "Inbox, 3 open tasks" (one hidden text, so no browser merges the parts differently);
- * the visible count is just the number.
- */
+/** Accessible name "Inbox, 3 open tasks" (`CountLabel`); the visible count is just the number. */
 function ListLink({ list }: { list: TaskListDto }) {
   return (
     <li>
       <Link to={`/lists/${encodeURIComponent(list.id)}`} className={styles.link}>
         <Icon name="lists" size={20} />
-        <span className={styles.name} aria-hidden="true">
-          {list.name}
-        </span>
-        <span className={styles.count} aria-hidden="true">
-          {list.openTaskCount}
-        </span>
-        <span className="visually-hidden">{`${list.name}, ${openTaskCountLabel(list.openTaskCount)}`}</span>
+        <CountLabel
+          label={list.name}
+          count={list.openTaskCount}
+          countLabel={openTaskCountLabel(list.openTaskCount)}
+        />
       </Link>
     </li>
   );

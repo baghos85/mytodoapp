@@ -37,3 +37,19 @@ export async function completeTask(request: APIRequestContext, taskId: string): 
   const response = await request.post(`/api/v1/tasks/${taskId}/complete`);
   expect(response.status(), 'POST /tasks/{id}/complete').toBe(204);
 }
+
+/**
+ * Test setup only: creates lists with these names through the API (in small parallel batches, so 99
+ * lists don't take long). The rate limit applies to the auth endpoints only (SPEC 5.6).
+ */
+export async function createLists(request: APIRequestContext, names: readonly string[]): Promise<void> {
+  const batchSize = 10;
+  for (let start = 0; start < names.length; start += batchSize) {
+    await Promise.all(
+      names.slice(start, start + batchSize).map(async (name) => {
+        const response = await request.post('/api/v1/task-lists', { data: { name } });
+        expect(response.status(), `POST /task-lists (${name})`).toBe(201);
+      }),
+    );
+  }
+}

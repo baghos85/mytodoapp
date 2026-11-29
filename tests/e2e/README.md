@@ -58,6 +58,7 @@ Stop and remove the stack (and the database volume) with `docker compose down -v
 | `accounts.spec.ts` | Sign out → protected route → `/login?returnUrl=` → wrong password → sign in returns; delete account |
 | `offline.spec.ts` | Offline banner, quick add and checkboxes disabled; enabled again online |
 | `isolation.spec.ts` | A second user (own browser context) never sees the first user's tasks, not even by id |
+| `sidebar-layout.spec.ts` | 100 lists (seeded via API): desktop sidebar and tablet drawer don't scroll as a whole; only the Lists section does, Privacy / Close stay in view (desktop project only) |
 | `accessibility.spec.ts` | axe on `/login`, `/register`, `/privacy`, `/today`, `/upcoming` (+ task dialog), `/completed`, `/account` |
 
 Lists journeys follow in #42.

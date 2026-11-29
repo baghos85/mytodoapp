@@ -619,7 +619,9 @@ location /api/ {
 
 - **Do not forward the original `Host` as `Host`**: the environment's internal ingress would not find the API app. The original host travels in `X-Forwarded-Host`.
 - How nginx reaches the API: through the environment's internal ingress at `https://ca-mytodoapp-api.internal.<env-default-domain>` (Bicep: `apiApp.properties.configuration.ingress.fqdn`), passed to the web container as `API_UPSTREAM`. Locally (compose) `API_UPSTREAM=http://api:8080`.
-- **API forwarded headers** (`UseForwardedHeaders()` first in the pipeline): `ForwardedHeaders = XForwardedFor | XForwardedProto`; clear `KnownIPNetworks` and `KnownProxies` (`KnownNetworks` is obsolete in .NET 10; the API is only reachable from inside the environment); `ForwardLimit` from config (`ForwardedHeaders:ForwardLimit`, default **2**: external ingress → nginx → internal ingress). The devops issue must verify the hop count on Azure (log `RemoteIpAddress` once) because the rate limiter (5.6) keys on it. Never set `ForwardLimit = null` (a client could spoof `X-Forwarded-For`).
+- **API forwarded headers** (`UseForwardedHeaders()` first in the pipeline): `ForwardedHeaders = XForwardedFor | XForwardedProto`; `KnownProxies` cleared; `KnownIPNetworks` = only the proxy ranges `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` (Container Apps ingress connects from `100.100.0.0/16`), loopback and `fc00::/7` (`ForwardedHeadersSetup.TrustedProxyNetworks`; `KnownNetworks` is obsolete in .NET 10); `ForwardLimit` from config (`ForwardedHeaders:ForwardLimit`, default **3**). Never set `ForwardLimit = null` and never trust all addresses (a client could spoof `X-Forwarded-For`).
+  - Hop count (#32): each Container Apps ingress **appends** the sender's IP to `X-Forwarded-For` ("If specified in initial request, it is appended to. Only the rightmost IP is provided by Azure Container Apps", [Ingress, HTTP headers](https://learn.microsoft.com/azure/container-apps/ingress-overview#http-headers)), and nginx appends its peer. So the API receives `<client-supplied entries>, <client>, <external ingress>, <nginx>` from the internal ingress: 3 trusted entries. Observed on Azure: nginx's peer (`remote_addr`) is always in `100.100.0.0/16`.
+  - The middleware walks from the right and stops at the first address that isn't in `KnownIPNetworks`, or after `ForwardLimit` entries. So the result is the first public address: client-supplied entries left of it are ignored, and if the real hop count is lower than 3 the result is still the client (not a proxy shared by all users). Tests: `ForwardedHeadersTests`, `RateLimitingTests` (spoofed leading entries stay in the same rate-limit window).
 - TLS ends at the Container Apps ingress. The API doesn't call `UseHttpsRedirection`/`UseHsts` (nginx sends HSTS). The cookie uses `CookieSecurePolicy.Always`.
 - Unauthenticated → `401`, forbidden → `403`: set `Events.OnRedirectToLogin`/`OnRedirectToAccessDenied` to write the status code (don't rely only on .NET 10's API-endpoint detection).
 - Identity registration: `AddIdentityCore<User>().AddEntityFrameworkStores<AppDbContext>().AddSignInManager().AddApiEndpoints()` + `AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies()`. **Not** `AddIdentityApiEndpoints` (it also registers the bearer scheme).
@@ -742,7 +744,7 @@ No secrets in the repo or in Azure config: SQL uses managed identity; Data Prote
 | api | `ASPNETCORE_ENVIRONMENT` | `Production` |
 | api | `ConnectionStrings__AppDb` | composed in Bicep (10.6), API identity client id |
 | api | `AllowedHosts` | API internal FQDN (Bicep) |
-| api | `ForwardedHeaders__ForwardLimit` | `2` (verify, 10.2) |
+| api | `ForwardedHeaders__ForwardLimit` | `3` (10.2) |
 | api | `Logging__Console__FormatterName` | `json` |
 | web | `API_UPSTREAM` | `https://` + API ingress FQDN (Bicep) |
 | migrate | `ConnectionStrings__AppDb` | as API, but migrate identity client id |
@@ -753,7 +755,7 @@ No secrets in the repo or in Azure config: SQL uses managed identity; Data Prote
 - GitHub: secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (ADR-005); variable `SQL_ADMIN_GROUP_OBJECT_ID`.
 - Bicep: `infra/core.bicep`, `infra/apps.bicep`, `infra/modules/*.bicep`, parameter files `*.bicepparam`; image tags are deployment parameters.
 - Frontend build-time: `VITE_API_BASE_URL` (default `/api/v1`). No runtime config file needed.
-- **Data Protection:** `AddDataProtection().SetApplicationName("MyTodoApp").PersistKeysToDbContext<AppDbContext>()`, so cookies survive restarts, scale-to-zero and new revisions.
+- **Data Protection:** `AddDataProtection().SetApplicationName("MyTodoApp").PersistKeysToDbContext<AppDbContext>()`, so cookies survive restarts, scale-to-zero and new revisions. The framework's start-up preload of the key ring is removed (`RemoveDataProtectionStartupPreload()`, the last registration in `Program.cs`), so start-up and `/health` never wait for SQL; the key ring loads on first use (#28, 10.9).
 
 **Local development**
 - `compose.yaml` (repo root): `sql` (`mcr.microsoft.com/mssql/server:2022-latest`, port 1433), `migrate`, `api` (host port 5080), `web` (nginx image, host port 8080, `API_UPSTREAM=http://api:8080`). Local SA password in `.env` (git-ignored; `.env.example` committed with a placeholder). `docker compose up --build` gives the production topology at `http://localhost:8080`.
@@ -819,12 +821,14 @@ Migration image: `src/backend/Migrate.Dockerfile`, build context = **repository 
 **nginx (web) essentials:**
 - SPA fallback: `location / { try_files $uri $uri/ /index.html; }`; `/api/` proxy as in 10.2.
 - Caching: `/assets/*` → `Cache-Control: public, max-age=31536000, immutable`; `index.html`, `sw.js`, `registerSW.js`, `workbox-*.js`, `manifest.webmanifest` → `Cache-Control: no-cache`.
+- `manifest.webmanifest` is served as `application/manifest+json` (its own `location =` with `default_type`; the stock mime map has no `webmanifest` entry). CI's `images` job checks the content types of the built web image.
 - Security headers on every response (`add_header ... always`):
   - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`
   - `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Strict-Transport-Security: max-age=31536000` (no `includeSubDomains`/`preload`: the domain is Azure's).
 - `server_tokens off`; JSON access log to stdout.
 
 **Cold start:** after idle, the first request may wait for the web replica, the API replica and SQL resume (up to ~1 min). Accepted (ADR-001, 7.4); nginx and the client timeouts are sized for it.
+- The API's start-up doesn't touch SQL (#28): the Data Protection key ring loads on first use, not at start-up (10.7). Measured: on Azure, API replica starts with SQL online took 0–3 s to listen; the one with SQL paused (2026-11-28) took 44 s (startup probe budget 3 s × 20 = 60 s). Locally with an unreachable SQL server and `Connect Timeout=60`, `/health` answered after 65 s with the preload and after 1.6 s without it.
 
 ### 10.10 CI/CD (ADR-023)
 **`ci.yml`** (pull requests to `main`; always runs, so required checks never stay "pending"):

@@ -129,6 +129,7 @@ Format: `## ADR-NNN: Title` → **Status** (Proposed / Accepted / Superseded by 
 - **No CORS** in the API. The frontend uses a configurable base URL (`VITE_API_BASE_URL`, default `/api/v1`); locally the Vite dev-server proxy forwards `/api`.
 
 **Consequences:** First-party `SameSite=Strict` cookie, no CORS, smaller attack surface. nginx is on every API request (small latency, proxy timeouts must cover cold starts). The API can't be called directly from the internet, so `/health` is probed by the platform only. See SPEC 7.1, 10.2.
+- *Update (2026-11-29, #32):* the "fixed `ForwardLimit`" was 2, but each Container Apps ingress appends to `X-Forwarded-For` (documented), so the API sees 3 trusted entries (client, external ingress, nginx), and 2 resolved to the external ingress IP, which put all users into a few shared rate-limit windows. Now `ForwardLimit = 3` **and** `KnownIPNetworks` lists only private/Container Apps ranges, so the middleware stops at the first public address whatever the exact hop count; spoofed leading entries are still ignored. See SPEC 10.2.
 
 ---
 
@@ -272,6 +273,7 @@ Format: `## ADR-NNN: Title` → **Status** (Proposed / Accepted / Superseded by 
 **Alternatives:** Azure Blob Storage + Key Vault key wrapping (keys encrypted at rest with a KV key; two more resources and RBAC assignments, which the deploy identity can't create today per ADR-005).
 
 **Consequences:** Sessions survive restarts and scaling with no new resources. Keys are protected by database access control and TDE, not by a separate key; Key Vault wrapping can be added later.
+- *Update (2026-11-29, #28):* the framework preloads the key ring in a hosted service before the server listens, so with SQL auto-paused the API's start-up (and `/health`, ADR-016) waited for the resume (44 s measured on Azure, 65 s locally with SQL unreachable; startup probe budget 60 s). The preload is removed (`RemoveDataProtectionStartupPreload()`, called last in `Program.cs` because `AddAuthentication()` re-adds it; matched by the internal type name and guarded by a test). Keys load on the first request that writes or reads a cookie.
 
 ---
 

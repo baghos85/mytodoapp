@@ -246,6 +246,22 @@ describe('QuickAdd on Today', () => {
     expect(input).toHaveValue('x');
   });
 
+  it('QuickAdd_Server404_ShowsListGoneToastWithoutDialogWording', async () => {
+    stubTaskApi([], {
+      extra: { [`POST /task-lists/${inbox.id}/tasks`]: () => problem(404) },
+    });
+    const { user } = await renderToday();
+    const input = screen.getByLabelText('Add a task for today');
+
+    await user.type(input, 'Call mum{Enter}');
+
+    expect(
+      await screen.findByText("Couldn't add the task. Its list no longer exists."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/dialog/i)).not.toBeInTheDocument();
+    expect(input).toHaveValue('Call mum');
+  });
+
   it('QuickAdd_Success_InvalidatesTaskViewsAndListCounts', async () => {
     stubTaskApi([]);
     const { user, queryClient } = await renderToday();

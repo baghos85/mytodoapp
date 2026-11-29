@@ -74,7 +74,7 @@ export function QuickAdd({
           if (fieldError) setError(fieldError);
           else if (!(failure instanceof ApiError && failure.status === 401)) {
             showToast({
-              message: `Couldn't add the task. ${taskErrorMessage(failure)}`,
+              message: taskErrorMessage(failure, 'quickAdd'),
               tone: 'error',
             });
           }

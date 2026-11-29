@@ -1,10 +1,11 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { NetworkError } from '../../shared/api/errors';
 import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus';
 import { usePageTitle } from '../../shared/hooks/usePageTitle';
 import { useTimeZone } from '../../shared/hooks/useTimeZone';
 import { useToday } from '../../shared/hooks/useToday';
+import { focusPageHeading } from '../../shared/lib/focus';
 import { Button } from '../../shared/ui/Button';
 import { Icon } from '../../shared/ui/Icon';
 import { Skeleton } from '../../shared/ui/Skeleton';
@@ -53,6 +54,10 @@ type RowProps = Omit<TaskRowProps, 'task'>;
 function ListView({ listId }: { listId: string }) {
   const list = useList(listId);
   const openTasks = useListTasks(listId, 'open');
+  // Lifted from `CompletedSection` so its `404` also switches the page to not-found. Requested only
+  // after the first expand.
+  const [completedRequested, setCompletedRequested] = useState(false);
+  const completedTasks = useListTasks(listId, 'completed', completedRequested);
   const timeZone = useTimeZone();
   const today = useToday(timeZone);
   const { online, offlineId, dialog, rowProps } = useTaskViewControls();
@@ -60,13 +65,26 @@ function ListView({ listId }: { listId: string }) {
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const gone = isListGone(list.error) || isListGone(openTasks.error);
+  const gone =
+    isListGone(list.error) || isListGone(openTasks.error) || isListGone(completedTasks.error);
   usePageTitle(gone ? 'List not found' : list.data?.name);
 
+  useEffect(() => {
+    // The control that had focus (e.g. quick add, a row) is gone with the list's content: don't leave
+    // keyboard users on <body> (SPEC 7.3). Focus elsewhere (top bar, sidebar) is left alone.
+    if (gone && (!document.activeElement || document.activeElement === document.body)) {
+      focusPageHeading();
+    }
+  }, [gone]);
+
   if (gone) {
+    // Same `.header > h1` position as the loading / loaded page, so React keeps the heading element
+    // that `RootLayout` focused after the navigation and focus isn't lost when the `404` arrives.
     return (
       <div className={styles.page}>
-        <h1>{LIST_NOT_FOUND_MESSAGE}</h1>
+        <div className={styles.header}>
+          <h1 className={styles.heading}>{LIST_NOT_FOUND_MESSAGE}</h1>
+        </div>
         <p>
           <Link to="/today">Go to Today</Link>
         </p>
@@ -135,7 +153,12 @@ function ListView({ listId }: { listId: string }) {
               )
             }
           </TaskQueryState>
-          <CompletedSection listId={listId} rowProps={listRowProps} />
+          <CompletedSection
+            query={completedTasks}
+            requested={completedRequested}
+            onRequest={() => setCompletedRequested(true)}
+            rowProps={listRowProps}
+          />
           <TaskDialog
             open={dialog.open}
             task={dialog.task}
@@ -186,7 +209,11 @@ function ListLoadState({ list, onRetry }: ListLoadStateProps) {
 }
 
 interface CompletedSectionProps {
-  listId: string;
+  /** `status=completed` of this list, enabled once `requested`. */
+  query: ReturnType<typeof useListTasks>;
+  requested: boolean;
+  /** Called on every expand / collapse; enables `query` the first time. */
+  onRequest: () => void;
   rowProps: RowProps;
 }
 
@@ -195,10 +222,8 @@ interface CompletedSectionProps {
  * from then on the label shows the loaded count, or "500+" when the response was `truncated` (SPEC §9 Q1,
  * interim option (c): no count before that).
  */
-function CompletedSection({ listId, rowProps }: CompletedSectionProps) {
+function CompletedSection({ query, requested, onRequest, rowProps }: CompletedSectionProps) {
   const [expanded, setExpanded] = useState(false);
-  const [requested, setRequested] = useState(false);
-  const query = useListTasks(listId, 'completed', requested);
   const headingId = useId();
   const panelId = useId();
 
@@ -216,7 +241,7 @@ function CompletedSection({ listId, rowProps }: CompletedSectionProps) {
           aria-controls={panelId}
           onClick={() => {
             setExpanded((value) => !value);
-            setRequested(true);
+            onRequest();
           }}
         >
           <span className={styles.chevron} aria-hidden="true" />

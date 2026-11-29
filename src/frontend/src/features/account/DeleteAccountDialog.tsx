@@ -5,6 +5,7 @@ import { Button } from '../../shared/ui/Button';
 import { Dialog } from '../../shared/ui/Dialog';
 import formStyles from '../../shared/ui/Form.module.css';
 import { TextField } from '../../shared/ui/TextField';
+import { useMe } from '../auth/hooks';
 import { useDeleteAccount } from './hooks';
 
 export const DELETE_WARNING =
@@ -41,6 +42,7 @@ interface DeleteAccountDialogProps {
  */
 export function DeleteAccountDialog({ open, onClose }: DeleteAccountDialogProps) {
   const online = useOnlineStatus();
+  const { data: user } = useMe();
   const deleteMutation = useDeleteAccount();
   const [password, setPassword] = useState('');
   const warningId = useId();
@@ -79,6 +81,20 @@ export function DeleteAccountDialog({ open, onClose }: DeleteAccountDialogProps)
             {errors.form}
           </p>
         )}
+        {/*
+          For password managers only (Chromium: "password forms should have username fields"), so they
+          offer the signed-in account's password. Hidden, out of the tab order and not announced.
+        */}
+        <div className="visually-hidden" aria-hidden="true">
+          <input
+            type="email"
+            name="username"
+            autoComplete="username"
+            value={user?.email ?? ''}
+            readOnly
+            tabIndex={-1}
+          />
+        </div>
         <TextField
           label="Password"
           type="password"

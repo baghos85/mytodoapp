@@ -270,8 +270,9 @@ describe('TaskDialog', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
+    // The dialog keeps its own wording (quick add has no dialog, see TodayPage.test.tsx).
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'This task or its list no longer exists.',
+      'This task or its list no longer exists. Close the dialog to see the current tasks.',
     );
   });
 

@@ -32,15 +32,21 @@ internal static class TaskTestData
         return task;
     }
 
-    /// <summary>Adds <paramref name="count"/> tasks in one save (for the 500-item cap).</summary>
+    /// <summary>Adds <paramref name="count"/> tasks (all due <paramref name="dueDate"/>) in one save (for the 500-item cap).</summary>
     public static async Task AddManyTasksAsync(
-        this SqliteTestDatabase database, Guid userId, Guid listId, int count, bool completed, CancellationToken ct)
+        this SqliteTestDatabase database,
+        Guid userId,
+        Guid listId,
+        int count,
+        bool completed,
+        CancellationToken ct,
+        DateOnly? dueDate = null)
     {
         var now = database.Time.GetUtcNow();
         await using var context = database.CreateContext();
         for (var i = 0; i < count; i++)
         {
-            var task = TodoTask.Create(userId, listId, $"Task {i}", null, null, TaskPriority.Medium, now);
+            var task = TodoTask.Create(userId, listId, $"Task {i}", null, dueDate, TaskPriority.Medium, now);
             if (completed)
             {
                 task.Complete(now);

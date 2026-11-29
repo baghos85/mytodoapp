@@ -67,7 +67,7 @@ interface TaskApiOptions {
 }
 
 /**
- * An in-memory API for the task views (SPEC 4.5–4.7) on top of `stubFetch`: the views are computed from
+ * An in-memory API for the task views and list views (SPEC 4.5–4.7) on top of `stubFetch`: the views are computed from
  * `tasks`, and create / update / delete / complete / uncomplete change it, so refetches after a mutation
  * see the new state. Override any route through `api.routes`.
  */
@@ -132,6 +132,16 @@ export function stubTaskApi(initial: TaskDto[], options: TaskApiOptions = {}) {
   for (const task of tasks) addTaskRoutes(task.id);
 
   for (const list of lists) {
+    routes[`GET /task-lists/${list.id}`] = () => json(list);
+    // List view (SPEC 4.6, endpoint 10; 5.4 orders).
+    routes[`GET /task-lists/${list.id}/tasks?status=open`] = () =>
+      collection(
+        tasks.filter((t) => t.listId === list.id && !t.isCompleted).sort(compareOpenTasks),
+      );
+    routes[`GET /task-lists/${list.id}/tasks?status=completed`] = () =>
+      collection(
+        tasks.filter((t) => t.listId === list.id && t.isCompleted).sort(compareCompletedTasks),
+      );
     routes[`POST /task-lists/${list.id}/tasks`] = ({ body }) => {
       const request = body as CreateTaskRequest;
       const task = makeTask({
@@ -156,5 +166,7 @@ export function stubTaskApi(initial: TaskDto[], options: TaskApiOptions = {}) {
     tasks,
     todayPath: `GET /tasks/today?timeZone=${zone}`,
     upcomingPath: `GET /tasks/upcoming?timeZone=${zone}`,
+    listTasksPath: (listId: string, status: 'open' | 'completed') =>
+      `GET /task-lists/${listId}/tasks?status=${status}`,
   };
 }

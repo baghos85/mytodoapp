@@ -70,6 +70,16 @@
   padding: var(--space-4);
 }
 
+/* The body takes the height below the header, so content such as the sidebar's Lists section can
+   scroll on its own while the header (Close) stays put. Only while open: a closed dialog stays hidden. */
+.drawer[open] {
+  display: flex;
+  flex-direction: column;
+}
+
 .drawer .body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   padding: var(--space-2);
 }

@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { ApiError } from '../../shared/api/errors';
 import { mutationKeys, queryKeys } from '../../shared/api/queryKeys';
@@ -10,13 +16,14 @@ import {
   createTask,
   deleteTask,
   getCompletedTasks,
+  getListTasks,
   getTodayTasks,
   getUpcomingTasks,
   uncompleteTask,
   updateTask,
 } from './api';
 import { toCompletionState, writeTaskToCache } from './taskCache';
-import type { CreateTaskRequest, TaskDto, UpdateTaskRequest } from './types';
+import type { CreateTaskRequest, ListTaskViewStatus, TaskDto, UpdateTaskRequest } from './types';
 
 /** Today view (SPEC 4.7). `today` is in the key so the view refetches after local midnight. */
 export function useTodayTasks(timeZone: string, today: DateOnly) {
@@ -40,6 +47,19 @@ export function useCompletedTasks() {
     queryKey: queryKeys.tasks.completed,
     queryFn: ({ signal }) => getCompletedTasks(signal),
   });
+}
+
+/** One list's open or completed tasks (`['tasks', 'list', listId, status]`, SPEC 10.8). */
+export function listTasksQuery(listId: string, status: ListTaskViewStatus) {
+  return queryOptions({
+    queryKey: queryKeys.tasks.list(listId, status),
+    queryFn: ({ signal }) => getListTasks(listId, status, signal),
+  });
+}
+
+/** List view (SPEC 4.6, endpoint 10). `enabled: false` defers the request, e.g. until expanded. */
+export function useListTasks(listId: string, status: ListTaskViewStatus, enabled = true) {
+  return useQuery({ ...listTasksQuery(listId, status), enabled });
 }
 
 /** Any task change: the views, list views and list counts are stale (SPEC 10.8). */

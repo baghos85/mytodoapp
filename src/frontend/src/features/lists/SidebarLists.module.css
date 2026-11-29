@@ -14,7 +14,10 @@
   font-weight: 600;
 }
 
+/* `position: relative` keeps the absolutely positioned visually-hidden names inside this scroll
+   container; otherwise they escape it and make the whole sidebar scroll (docs/LEARNINGS.md). */
 .list {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;

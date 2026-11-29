@@ -18,7 +18,8 @@ export interface DialogProps {
 
 /**
  * Native `<dialog>` opened with `showModal()`: the browser traps focus, makes the page inert and closes on
- * Esc (SPEC 7.3). Focus returns to the element that opened it.
+ * Esc (SPEC 7.3). Focus returns to the element that opened it, unless something else (e.g. a route
+ * change) has already moved focus out of the dialog.
  */
 export function Dialog({
   open,
@@ -48,7 +49,13 @@ export function Dialog({
     // React propagates `close` through the component tree although the DOM event doesn't bubble: a
     // nested dialog (e.g. a delete confirmation) closing must not close this one.
     if (event.target !== event.currentTarget) return;
-    opener.current?.focus();
+    // The `close` event is queued as a task, so it can arrive after a navigation that closed the dialog
+    // has already moved focus to the new page's heading (#54). Only return focus to the opener if it is
+    // still inside the dialog or nowhere (on `body`).
+    const active = document.activeElement;
+    if (!active || active === document.body || event.currentTarget.contains(active)) {
+      opener.current?.focus();
+    }
     opener.current = null;
     onClose();
   };

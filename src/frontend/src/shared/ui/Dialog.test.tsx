@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,8 @@ function DialogHarness({ onClose }: { onClose?: () => void }) {
   const [open, setOpen] = useState(false);
   return (
     <>
+      {/* Stands in for the page heading that the route focus moves to (#54). */}
+      <h1 tabIndex={-1}>Page heading</h1>
       <button type="button" onClick={() => setOpen(true)}>
         Edit task
       </button>
@@ -69,6 +71,37 @@ describe('Dialog', () => {
     await user.click(screen.getByRole('button', { name: 'Close' }));
 
     expect(opener).toHaveFocus();
+  });
+
+  it('Dialog_ClosedWithFocusOnBody_ReturnsFocusToOpener', async () => {
+    const { opener, dialog } = await openDialog();
+    act(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
+    expect(document.body).toHaveFocus();
+
+    act(() => {
+      (dialog as HTMLDialogElement).close();
+    });
+
+    expect(opener).toHaveFocus();
+  });
+
+  it('Dialog_FocusMovedOutsideBeforeCloseEvent_KeepsFocusWhereItIs', async () => {
+    const onClose = vi.fn();
+    const { opener, dialog } = await openDialog(onClose);
+    const heading = screen.getByRole('heading', { name: 'Page heading', level: 1 });
+
+    // Like a route change that closes the dialog: the page focuses its heading first, and the queued
+    // `close` event arrives afterwards (#54).
+    act(() => {
+      heading.focus();
+      (dialog as HTMLDialogElement).close();
+    });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(heading).toHaveFocus();
+    expect(opener).not.toHaveFocus();
   });
 
   it('Dialog_NestedDialogClosed_KeepsOuterDialogOpen', async () => {

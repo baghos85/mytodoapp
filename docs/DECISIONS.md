@@ -35,6 +35,8 @@ Format: `## ADR-NNN: Title` → **Status** (Proposed / Accepted / Superseded by 
 
 **Consequences:** One issue usually maps to one Action folder. More files per feature than a single-project app, so `CLAUDE.md` documents exactly where each file goes.
 
+- *Update (2026-11-29, architect, from the reviews of #9–#11):* types shared by several actions of one feature (DTOs, mappings, sort orders) go in **`<Feature>/Common/`** of that project (e.g. `Application/Tasks/Common/`), not in the folder of the first action that needed them. Single-action code stays in its action folder. See SPEC 10.3.
+
 ---
 
 ## ADR-003: Minimal APIs, built-in validation, ProblemDetails
@@ -194,6 +196,7 @@ Format: `## ADR-NNN: Title` → **Status** (Proposed / Accepted / Superseded by 
 
 **Consequences:** Simple ownership filters and index-friendly ids. Pagination can be added later without breaking clients. Code must keep `TodoTask.UserId` equal to the list's `UserId`.
 - 2026-11-28: The per-user list cap is a soft pre-check; concurrent creates may slightly exceed it.
+- 2026-11-29: The final `id` sort tie-breaker (SPEC 5.4) is SQL Server `uniqueidentifier` order, not the order of the UUID strings. Deterministic on the server, but clients can't reproduce it exactly; the frontend's optimistic re-sort approximates it with string comparison and the next refetch wins. Not worth a computed sort column in v1 (ties need equal due date, priority and `createdAt` to the tick).
 
 ---
 
@@ -356,3 +359,16 @@ Format: `## ADR-NNN: Title` → **Status** (Proposed / Accepted / Superseded by 
 - Approved as explicit npm dev dependencies: `@types/react`, `@types/react-dom`, `@testing-library/dom` (peer of `@testing-library/react`) and `workbox-build` (peer of `vite-plugin-pwa`; build-time only, so `vite-plugin-pwa` is also a dev dependency).
 - Rule widened: this ADR also pre-approves (a) `@types/*` packages for approved libraries and (b) required peer dependencies of approved packages. Anything else still needs approval.
 - `eslint` and `@eslint/js` are pinned to 9.x because `eslint-plugin-jsx-a11y` (6.10.2) only supports ESLint ≤ 9; move to 10 once jsx-a11y supports it.
+
+---
+
+## ADR-026: Enum-like string inputs are case-sensitive
+**Status:** Accepted (2026-11-29, architect; the owner may overrule in the docs PR)
+
+**Context:** The API accepted `priority` in any casing (`"High"` worked, `TaskFieldValidation` lower-cases the input) but `status` only in lower case (`?status=OPEN` is `400`). The contract (SPEC 4.2, 4.6) lists the values in lower case only, and responses always use lower case. Two rules for the same kind of input confuse clients and reviewers.
+
+**Decision:** `priority` (request bodies) and `status` (query string) accept **exactly** the lower-case values in the contract; any other casing or a number is a `400` keyed by the field (`errors.priority`, `errors.status`). Future enum-like inputs follow the same rule. Recorded in SPEC 4.1.
+
+**Alternatives:** Case-insensitive for both (more forgiving, but a second accepted spelling becomes part of the contract forever and every new client and test has to cover it).
+
+**Consequences:** The backend drops the case-insensitive priority parsing (a small, technically breaking change; the only client, our frontend, already sends lower case). Integration tests assert that `"High"` and `OPEN` are rejected.

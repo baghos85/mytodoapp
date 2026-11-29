@@ -89,6 +89,35 @@ public sealed class RateLimitingTests(ApiFactory factory) : IClassFixture<ApiFac
     }
 
     [Fact]
+    public async Task LimitedEndpoint_SpoofedLeadingForwardedEntries_StaySameWindow()
+    {
+        await using var host = CreateHost(permitLimit: 1);
+        using var client = host.CreateCookieClient(factory.Time);
+
+        // As on Azure: client, external ingress, nginx. The client rotates its own (spoofed) leading entries.
+        using var first = await SendFromAsync(client, "192.0.2.1, 203.0.113.30, 100.100.0.92, 100.100.0.40");
+        using var spoofedPublic = await SendFromAsync(client, "192.0.2.2, 203.0.113.30, 100.100.0.92, 100.100.0.40");
+        using var spoofedPrivate = await SendFromAsync(client, "10.9.9.9, 203.0.113.30, 100.100.0.92, 100.100.0.40");
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, spoofedPublic.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, spoofedPrivate.StatusCode);
+    }
+
+    [Fact]
+    public async Task LimitedEndpoint_DifferentClientsBehindTheSameProxies_HaveSeparateWindows()
+    {
+        await using var host = CreateHost(permitLimit: 1);
+        using var client = host.CreateCookieClient(factory.Time);
+
+        using var first = await SendFromAsync(client, "203.0.113.40, 100.100.0.92, 100.100.0.40");
+        using var otherClient = await SendFromAsync(client, "203.0.113.41, 100.100.0.92, 100.100.0.40");
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, otherClient.StatusCode);
+    }
+
+    [Fact]
     public async Task LimitedEndpoint_Rejected_LogsWarningWithoutClientIp()
     {
         var logs = new CapturingLoggerProvider();

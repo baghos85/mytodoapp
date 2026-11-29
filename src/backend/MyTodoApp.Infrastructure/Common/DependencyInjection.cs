@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using MyTodoApp.Application.Common;
 using MyTodoApp.Infrastructure.Identity;
 using MyTodoApp.Infrastructure.Persistence;
@@ -10,6 +11,13 @@ namespace MyTodoApp.Infrastructure.Common;
 public static class DependencyInjection
 {
     public const string DataProtectionApplicationName = "MyTodoApp";
+
+    /// <summary>
+    /// The framework's hosted service that loads the Data Protection key ring before the server starts listening
+    /// (an internal type, so it is matched by name).
+    /// </summary>
+    public const string DataProtectionPreloadServiceName =
+        "Microsoft.AspNetCore.DataProtection.Internal.DataProtectionHostedService";
 
     /// <summary>
     /// Registers the Infrastructure layer: <see cref="AppDbContext"/> on SQL Server (connection string
@@ -41,6 +49,29 @@ public static class DependencyInjection
             .PersistKeysToDbContext<AppDbContext>();
 
         services.AddScoped<IIdentityService, IdentityService>();
+
+        return services;
+    }
+
+    /// <summary>
+    /// Removes the Data Protection key ring preload (#28): it reads the keys from SQL before the server listens, so a
+    /// cold start with auto-paused SQL kept <c>/health</c> (and the startup probe) waiting for the resume. The key
+    /// ring then loads on first use (the first cookie written or read), which waits for SQL like any other DB access.
+    /// Call it after every other registration: <c>AddAuthentication()</c> and others call <c>AddDataProtection()</c>
+    /// again, which re-adds the preload.
+    /// </summary>
+    public static IServiceCollection RemoveDataProtectionStartupPreload(this IServiceCollection services)
+    {
+        for (var i = services.Count - 1; i >= 0; i--)
+        {
+            var descriptor = services[i];
+            if (descriptor.ServiceType == typeof(IHostedService)
+                && !descriptor.IsKeyedService
+                && descriptor.ImplementationType?.FullName == DataProtectionPreloadServiceName)
+            {
+                services.RemoveAt(i);
+            }
+        }
 
         return services;
     }

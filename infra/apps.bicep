@@ -19,8 +19,9 @@ param webImageTag string
 @minLength(1)
 param migrateImageTag string
 
-@description('Value for ForwardedHeaders__ForwardLimit (external ingress -> nginx -> internal ingress, SPEC 10.2).')
-param forwardLimit int = 2
+@description('Value for ForwardedHeaders__ForwardLimit: X-Forwarded-For entries appended by external ingress, nginx and internal ingress (SPEC 10.2).')
+@minValue(1)
+param forwardLimit int = 3
 
 @description('Tags for every resource.')
 param tags object = {

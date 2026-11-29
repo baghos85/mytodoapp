@@ -14,6 +14,11 @@ function listsSection(scope: Page | Locator): Locator {
   return scope.getByRole('navigation', { name: 'Lists' });
 }
 
+/** The Lists section's scrolling `ul` (the one element that should overflow). */
+function listsList(scope: Page | Locator): Locator {
+  return listsSection(scope).getByRole('list');
+}
+
 /** How far an element can scroll vertically (0 = it doesn't scroll). */
 function overflow(locator: Locator): Promise<number> {
   return locator.evaluate((element) => element.scrollHeight - element.clientHeight);
@@ -25,6 +30,16 @@ function asideOverflow(page: Page): Promise<number> {
     const aside = nav.closest('aside');
     if (!aside) throw new Error('The Main navigation is not in the desktop sidebar.');
     return aside.scrollHeight - aside.clientHeight;
+  });
+}
+
+/** The same for the drawer body (`overflow-y: auto`): the dialog's child that holds the sidebar. */
+function drawerBodyOverflow(drawer: Locator): Promise<number> {
+  return drawer.getByRole('navigation', { name: 'Main' }).evaluate((nav) => {
+    let body: Element = nav;
+    while (body.parentElement && body.parentElement.tagName !== 'DIALOG') body = body.parentElement;
+    if (!body.parentElement) throw new Error('The Main navigation is not in the drawer.');
+    return body.scrollHeight - body.clientHeight;
   });
 }
 
@@ -47,12 +62,13 @@ test.describe('sidebar with 100 lists', () => {
     const privacy = page.getByRole('link', { name: 'Privacy', exact: true });
 
     expect(await asideOverflow(page)).toBeLessThanOrEqual(0);
-    await expect(privacy).toBeInViewport();
+    expect(await overflow(listsList(page))).toBeGreaterThan(0);
+    await expect(privacy).toBeInViewport({ ratio: 1 });
 
     await lastLink.scrollIntoViewIfNeeded();
 
     await expect(lastLink).toBeInViewport();
-    await expect(privacy).toBeInViewport();
+    await expect(privacy).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole('link', { name: /^Today(,|$)/ })).toBeInViewport();
     expect(await asideOverflow(page)).toBeLessThanOrEqual(0);
   });
@@ -69,13 +85,17 @@ test.describe('sidebar with 100 lists', () => {
     const privacy = drawer.getByRole('link', { name: 'Privacy', exact: true });
 
     expect(await overflow(drawer)).toBeLessThanOrEqual(0);
-    await expect(close).toBeInViewport();
-    await expect(privacy).toBeInViewport();
+    expect(await drawerBodyOverflow(drawer)).toBeLessThanOrEqual(0);
+    expect(await overflow(listsList(drawer))).toBeGreaterThan(0);
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expect(privacy).toBeInViewport({ ratio: 1 });
 
     await lastLink.scrollIntoViewIfNeeded();
 
     await expect(lastLink).toBeInViewport();
-    await expect(close).toBeInViewport();
-    await expect(privacy).toBeInViewport();
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expect(privacy).toBeInViewport({ ratio: 1 });
+    expect(await overflow(drawer)).toBeLessThanOrEqual(0);
+    expect(await drawerBodyOverflow(drawer)).toBeLessThanOrEqual(0);
   });
 });

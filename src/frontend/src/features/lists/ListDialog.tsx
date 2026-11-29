@@ -62,6 +62,12 @@ export interface ListDialogProps {
  * dialog refuses it. A `404` on rename (list gone or not owned) closes it with an error toast.
  */
 export function ListDialog({ open, onClose, list }: ListDialogProps) {
+  // Here, not in the form: Esc, Cancel and the close button are blocked while a request runs, so its
+  // result (navigate to the new list, or the error at the field) always reaches an open dialog.
+  const createList = useCreateList();
+  const renameList = useRenameList();
+  const saving = createList.isPending || renameList.isPending;
+
   const handleClose = () => {
     onClose();
     // The opener may be gone (e.g. a menu that closed); keep focus on the page.
@@ -69,25 +75,32 @@ export function ListDialog({ open, onClose, list }: ListDialogProps) {
   };
 
   return (
-    <Dialog open={open} onClose={handleClose} title={list ? 'Rename list' : 'New list'}>
-      {open && <ListForm list={list} onDone={onClose} />}
+    <Dialog
+      open={open}
+      onClose={handleClose}
+      title={list ? 'Rename list' : 'New list'}
+      dismissible={!saving}
+    >
+      {open && (
+        <ListForm list={list} createList={createList} renameList={renameList} onDone={onClose} />
+      )}
     </Dialog>
   );
 }
 
 interface ListFormProps {
   list?: TaskListDto;
+  createList: ReturnType<typeof useCreateList>;
+  renameList: ReturnType<typeof useRenameList>;
   onDone: () => void;
 }
 
 /** Mounted while the dialog is open, so every opening starts from the list's current name. */
-function ListForm({ list, onDone }: ListFormProps) {
+function ListForm({ list, createList, renameList, onDone }: ListFormProps) {
   const online = useOnlineStatus();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
-  const createList = useCreateList();
-  const renameList = useRenameList();
   const offlineId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
 
@@ -175,7 +188,7 @@ function ListForm({ list, onDone }: ListFormProps) {
         >
           Save
         </Button>
-        <Button variant="secondary" onClick={onDone}>
+        <Button variant="secondary" disabled={saving} onClick={onDone}>
           Cancel
         </Button>
       </div>

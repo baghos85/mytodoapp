@@ -1,13 +1,15 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { apiFetch } from '../../shared/api/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '../../shared/api/queryKeys';
-import { problem } from '../../test/fetchStub';
+import { json, noContent, problem } from '../../test/fetchStub';
 import { stubListApi } from '../../test/listApi';
 import { renderWithRouter } from '../../test/renderWithRouter';
 import { inbox, makeTask, TIME_ZONE, TODAY, workList } from '../../test/taskApi';
 import { DeleteListDialog } from './DeleteListDialog';
-import { useLists } from './hooks';
+import { useList, useLists } from './hooks';
 import type { TaskListDto } from './types';
 
 function Harness({ list }: { list: TaskListDto }) {
@@ -167,5 +169,81 @@ describe('DeleteListDialog', () => {
     await user.click(within(dialog).getByRole('button', { name: 'OK' }));
     expect(dialog).not.toHaveAttribute('open');
     expect(api.requests.filter((r) => r.method !== 'GET')).toHaveLength(0);
+  });
+
+  it('DeleteListDialog_RequestPending_BlocksCancelEscapeAndCloseThenStillNavigates', async () => {
+    let finish: (response: Response) => void = () => undefined;
+    stubListApi([inbox, workList], {
+      [`DELETE /task-lists/${workList.id}`]: () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    });
+    const { user, dialog, router } = await openDialog();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled(),
+    );
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(dialog).toHaveAttribute('open');
+
+    act(() => finish(noContent()));
+
+    expect(await screen.findByRole('heading', { name: 'All lists' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/lists');
+    expect(await screen.findByText('List deleted.')).toBeInTheDocument();
+  });
+});
+
+/** Stands in for the list page (#39): observes the list and its open tasks while the dialog runs. */
+function ListPageHarness() {
+  const [open, setOpen] = useState(false);
+  const list = useList(workList.id);
+  const tasks = useQuery({
+    queryKey: queryKeys.tasks.list(workList.id, 'open'),
+    queryFn: ({ signal }) =>
+      apiFetch<unknown>(`/task-lists/${workList.id}/tasks?status=open`, { signal }),
+  });
+  return (
+    <main id="main-content">
+      <h1>{list.data?.name ?? 'Loading'}</h1>
+      {tasks.isSuccess && <p>Tasks loaded</p>}
+      <button type="button" onClick={() => setOpen(true)}>
+        Delete…
+      </button>
+      <DeleteListDialog open={open} list={workList} onClose={() => setOpen(false)} />
+    </main>
+  );
+}
+
+describe('DeleteListDialog on the list page', () => {
+  it('DeleteListDialog_FromListPage_LeavesPageBeforeDroppingCachesAndNeverRefetchesTheList', async () => {
+    const api = stubListApi();
+    const tasksPath = `GET /task-lists/${workList.id}/tasks?status=open`;
+    api.routes[tasksPath] = () => json({ items: [], truncated: false });
+    const { user, router, queryClient } = renderWithRouter(<ListPageHarness />);
+    await screen.findByRole('heading', { name: 'Work' });
+    await screen.findByText('Tasks loaded');
+
+    await user.click(screen.getByRole('button', { name: 'Delete…' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Delete list' })).getByRole('button', {
+        name: 'Delete',
+      }),
+    );
+
+    expect(await screen.findByRole('heading', { name: 'All lists' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/lists');
+    await waitFor(() => {
+      expect(queryClient.getQueryState(queryKeys.lists.detail(workList.id))).toBeUndefined();
+      expect(queryClient.getQueryState(queryKeys.tasks.list(workList.id, 'open'))).toBeUndefined();
+    });
+    // Let any stray refetch start, then check that the deleted list was fetched only before the DELETE.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.callsTo(`GET /task-lists/${workList.id}`)).toHaveLength(1);
+    expect(api.callsTo(tasksPath)).toHaveLength(1);
+    expect(api.callsTo(`DELETE /task-lists/${workList.id}`)).toHaveLength(1);
   });
 });

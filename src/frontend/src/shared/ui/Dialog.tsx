@@ -9,13 +9,25 @@ export interface DialogProps {
   children: ReactNode;
   /** `modal` = centred on desktop, full-screen sheet on mobile (SPEC 6.2); `drawer` = slides in from the left. */
   variant?: 'modal' | 'drawer';
+  /**
+   * `false` while a request runs that must finish in this dialog (e.g. a delete that then navigates):
+   * Esc and the close button do nothing. Defaults to `true`.
+   */
+  dismissible?: boolean;
 }
 
 /**
  * Native `<dialog>` opened with `showModal()`: the browser traps focus, makes the page inert and closes on
  * Esc (SPEC 7.3). Focus returns to the element that opened it.
  */
-export function Dialog({ open, onClose, title, children, variant = 'modal' }: DialogProps) {
+export function Dialog({
+  open,
+  onClose,
+  title,
+  children,
+  variant = 'modal',
+  dismissible = true,
+}: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const titleId = useId();
@@ -41,12 +53,18 @@ export function Dialog({ open, onClose, title, children, variant = 'modal' }: Di
     onClose();
   };
 
+  // Esc fires `cancel` before `close`; cancelling it keeps the dialog open.
+  const handleCancel = (event: SyntheticEvent<HTMLDialogElement>) => {
+    if (!dismissible && event.target === event.currentTarget) event.preventDefault();
+  };
+
   return (
     <dialog
       ref={ref}
       className={`${styles.dialog} ${styles[variant] ?? ''}`}
       aria-labelledby={titleId}
       onClose={handleClose}
+      onCancel={handleCancel}
     >
       <div className={styles.header}>
         <h2 id={titleId} className={styles.title}>
@@ -56,6 +74,7 @@ export function Dialog({ open, onClose, title, children, variant = 'modal' }: Di
           type="button"
           className={styles.close}
           aria-label="Close"
+          disabled={!dismissible}
           onClick={() => ref.current?.close()}
         >
           <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">

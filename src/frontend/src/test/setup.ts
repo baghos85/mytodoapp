@@ -10,8 +10,8 @@ import { setViewportWidth, viewports } from './viewport';
 // are not slower; only a real failure takes longer to report.
 configure({ asyncUtilTimeout: 5_000 });
 
-// jsdom has no modal <dialog> API. Minimal stand-in: toggles `open`, closes on Esc and fires `close`
-// like a browser.
+// jsdom has no modal <dialog> API. Minimal stand-in: toggles `open`, fires `cancel` then closes on Esc,
+// and fires `close`, like a browser.
 if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
   const withEscape = new WeakSet<HTMLDialogElement>();
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
@@ -25,7 +25,9 @@ if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
       this.addEventListener('keydown', (event) => {
         // Like a browser, only the topmost (innermost) dialog closes, also when keydown bubbles up.
         const innermost = event.target instanceof Element ? event.target.closest('dialog') : null;
-        if (event.key === 'Escape' && this.open && innermost === this) this.close();
+        if (event.key !== 'Escape' || !this.open || innermost !== this) return;
+        // Like a browser: a cancelable `cancel` first; the dialog closes unless it was prevented.
+        if (this.dispatchEvent(new Event('cancel', { cancelable: true }))) this.close();
       });
     }
   };

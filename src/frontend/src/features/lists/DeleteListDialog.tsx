@@ -24,25 +24,46 @@ export interface DeleteListDialogProps {
  * (SPEC 5.5), so the dialog refuses it. A `404` (list gone or not owned) closes it with an error toast.
  */
 export function DeleteListDialog({ open, onClose, list }: DeleteListDialogProps) {
+  const navigate = useNavigate();
+  const { showToast } = useToast();
+  // Leave the list's page first, then the hook drops the list's queries (nothing observes them then).
+  const deleteList = useDeleteList({
+    onDeleted: async () => {
+      onClose();
+      showToast({ message: 'List deleted.' });
+      await navigate('/lists');
+    },
+  });
+
   const handleClose = () => {
+    deleteList.reset();
     onClose();
     // The opener may be gone (e.g. a menu that closed); keep focus on the page.
     if (!document.activeElement || document.activeElement === document.body) focusPageHeading();
   };
 
   return (
-    <Dialog open={open} onClose={handleClose} title="Delete list">
-      {open && <DeleteListConfirmation list={list} onDone={onClose} />}
+    <Dialog
+      open={open}
+      onClose={handleClose}
+      title="Delete list"
+      dismissible={!deleteList.isPending}
+    >
+      {open && <DeleteListConfirmation list={list} deleteList={deleteList} onDone={onClose} />}
     </Dialog>
   );
 }
 
-function DeleteListConfirmation({ list, onDone }: { list: TaskListDto; onDone: () => void }) {
+interface DeleteListConfirmationProps {
+  list: TaskListDto;
+  deleteList: ReturnType<typeof useDeleteList>;
+  onDone: () => void;
+}
+
+function DeleteListConfirmation({ list, deleteList, onDone }: DeleteListConfirmationProps) {
   const online = useOnlineStatus();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
-  const deleteList = useDeleteList();
   const offlineId = useId();
 
   if (list.isDefault) {
@@ -61,11 +82,6 @@ function DeleteListConfirmation({ list, onDone }: { list: TaskListDto; onDone: (
   const handleDelete = () => {
     if (!online || deleteList.isPending) return;
     deleteList.mutate(list.id, {
-      onSuccess: () => {
-        onDone();
-        showToast({ message: 'List deleted.' });
-        void navigate('/lists');
-      },
       onError: (error) => {
         if (!isListGone(error)) return;
         onDone();
@@ -100,7 +116,7 @@ function DeleteListConfirmation({ list, onDone }: { list: TaskListDto; onDone: (
         >
           Delete
         </Button>
-        <Button variant="secondary" onClick={onDone}>
+        <Button variant="secondary" disabled={deleteList.isPending} onClick={onDone}>
           Cancel
         </Button>
       </div>

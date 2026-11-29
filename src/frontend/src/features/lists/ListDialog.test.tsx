@@ -2,10 +2,10 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '../../shared/api/queryKeys';
-import { problem } from '../../test/fetchStub';
+import { json, problem } from '../../test/fetchStub';
 import { makeList, NEW_LIST_ID, stubListApi } from '../../test/listApi';
 import { renderWithRouter } from '../../test/renderWithRouter';
-import { inbox, workList } from '../../test/taskApi';
+import { inbox, makeTask, TIME_ZONE, TODAY, workList } from '../../test/taskApi';
 import { useLists } from './hooks';
 import { ListDialog } from './ListDialog';
 import type { TaskListDto } from './types';
@@ -209,6 +209,31 @@ describe('ListDialog (create)', () => {
 
     expect(within(dialog).getByLabelText('Name')).toHaveValue('');
   });
+
+  it('ListDialog_CreatePending_BlocksCancelEscapeAndCloseThenStillNavigates', async () => {
+    let finish: (response: Response) => void = () => undefined;
+    stubListApi([inbox], {
+      'POST /task-lists': () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    });
+    const { user, dialog, name, router } = await openDialog();
+
+    await user.type(name, 'Groceries');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled(),
+    );
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(dialog).toHaveAttribute('open');
+
+    act(() => finish(json({ ...workList, id: NEW_LIST_ID, name: 'Groceries' }, 201)));
+
+    expect(await screen.findByRole('heading', { name: `List ${NEW_LIST_ID}` })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(`/lists/${NEW_LIST_ID}`);
+  });
 });
 
 describe('ListDialog (rename)', () => {
@@ -216,6 +241,12 @@ describe('ListDialog (rename)', () => {
     const api = stubListApi();
     const { user, dialog, name, queryClient } = await openDialog(workList);
     queryClient.setQueryData(queryKeys.lists.detail(workList.id), workList);
+    // Cached tasks carry `listName`, so the smart views are stale after a rename too.
+    const today = queryKeys.tasks.today(TIME_ZONE, TODAY);
+    queryClient.setQueryData(today, {
+      items: [makeTask({ listId: workList.id })],
+      truncated: false,
+    });
 
     expect(name).toHaveValue('Work');
     await user.clear(name);
@@ -229,6 +260,7 @@ describe('ListDialog (rename)', () => {
     expect(queryClient.getQueryState(queryKeys.lists.detail(workList.id))?.isInvalidated).toBe(
       true,
     );
+    expect(queryClient.getQueryState(today)?.isInvalidated).toBe(true);
     expect(await screen.findByText('Inbox, Office')).toBeInTheDocument();
   });
 

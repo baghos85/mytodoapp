@@ -318,6 +318,18 @@ describe('Sidebar Lists section', () => {
   });
 });
 
+describe('Sidebar account', () => {
+  it('Sidebar_Account_ShowsTheFullEmailAsTextAndTooltip', async () => {
+    stubListApi(countedLists);
+    await renderShell('/today');
+
+    // Clipped to one line by CSS (layout is checked in E2E); the full address stays readable.
+    const account = within(sidebar().getByRole('region', { name: 'Account' }));
+    const email = await account.findByText('ada@example.com');
+    expect(email).toHaveAttribute('title', 'ada@example.com');
+  });
+});
+
 describe('Sidebar breakpoints', () => {
   it('Sidebar_TabletDrawer_ShowsCountsAndListsAndClosesWhenAListIsFollowed', async () => {
     fixClock();

@@ -43,6 +43,9 @@ builder.Services.AddApiAuth();
 builder.Services.AddApiForwardedHeaders();
 builder.Services.AddApiRateLimiting();
 
+// Last registration: start-up must not wait for the Data Protection key ring in SQL (paused SQL on cold start).
+builder.Services.RemoveDataProtectionStartupPreload();
+
 var app = builder.Build();
 
 // FIRST, before UseExceptionHandler() (SPEC 10.2): every later middleware sees the client IP and scheme.

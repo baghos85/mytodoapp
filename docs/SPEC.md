@@ -810,7 +810,7 @@ src/frontend/
   | `['tasks','list', listId, status]` | list view |
   | `['tasks','today', tz, localDate]`, `['tasks','upcoming', tz, localDate]` | smart views (local date in the key → refetch after midnight) |
   | `['tasks','completed']`, `['tasks','detail', id]` | |
-  - Invalidation: any task mutation → `['tasks']` + `['lists']` (counts). List create/rename → `['lists']`; list delete → `['lists']` + `['tasks']`.
+  - Invalidation: any task mutation → `['tasks']` + `['lists']` (counts). List create → `['lists']`; list rename → `['lists']` + `['tasks']` (cached tasks carry `listName`); list delete → `['lists']` + `['tasks']`, after leaving the deleted list's page; that list's own queries (`['lists', id]`, `['tasks','list', id, *]`) are removed, not refetched.
   - Complete/uncomplete is optimistic (6.4): cancel `['tasks']` queries, remove/update the task in cached views, roll back on error, invalidate on settle.
   - Defaults: `staleTime` 30 s, `refetchOnWindowFocus: true`, queries `networkMode: 'offlineFirst'` (so offline requests still reach the service worker cache), retry once only on `NetworkError`/timeout/`503`, never on 4xx. Mutations: `networkMode: 'always'`, `retry: false` (never paused or replayed offline; they fail fast with `NetworkError`).
   - Global `QueryCache`/`MutationCache` `onError`: `401` (except from `me`/`login`) → `clearClientData()` + navigate to `/login?returnUrl=...`.

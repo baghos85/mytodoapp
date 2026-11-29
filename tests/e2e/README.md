@@ -1,0 +1,63 @@
+# E2E tests (Playwright)
+
+End-to-end journeys against the production-like topology from `compose.yaml` (nginx + API + SQL Server)
+at `http://localhost:8080` (SPEC 10.12, ADR-024). Chromium only, in two projects: `chromium-desktop`
+(1280×800) and `chromium-mobile` (Pixel 7). The browser time zone (`Europe/Paris`) and locale are pinned
+in `playwright.config.ts`, so Today / Upcoming don't depend on the machine's time zone.
+
+## Run locally
+
+From the repo root:
+
+```sh
+cp .env.example .env              # then set a local throwaway MSSQL_SA_PASSWORD
+                                  # (no .env.example yet? create .env with MSSQL_SA_PASSWORD=<8+ chars, upper, lower, digit>)
+docker compose up --build -d --wait web
+```
+
+Then in `tests/e2e`:
+
+```sh
+npm ci
+npx playwright install chromium
+npx playwright test                       # both projects
+npx playwright test --project chromium-mobile
+npx playwright test --ui                  # interactive
+npx playwright show-report                # HTML report in playwright-report/
+```
+
+Stop and remove the stack (and the database volume) with `docker compose down -v`.
+
+- Another URL: `E2E_BASE_URL=https://... npx playwright test`.
+- There is no `webServer` in the config: start compose yourself (CI does the same).
+- `global-setup.ts` waits until a request through nginx reaches the API (`GET /api/v1/auth/me` → `401`).
+- Type check: `npm run typecheck`.
+
+## Rules for tests
+
+- **One new user per test** (`uniqueUser()`, `e2e-<uuid>@example.test`); no ordering or shared state
+  between tests. Every test passes alone and in any order.
+- Set-up may go through the API (`registerAndSignIn`, `createInboxTask` in `support/`); the behaviour
+  under test goes through the UI.
+- Accessible locators only (`getByRole`, `getByLabel`, `getByText` with the exact SPEC texts); no CSS
+  selectors, no sleeps (Playwright auto-waits).
+- Don't depend on the real date: create dated tasks through the UI (quick add = today, "Add task" on
+  Upcoming = tomorrow), which uses the app's own notion of today.
+- Accessibility: `expectNoSeriousA11yViolations(page)` (axe, WCAG 2.2 A/AA tags) fails on `serious` /
+  `critical` violations. Disabling a rule needs a comment and an `accessibility` issue.
+- The compose `api` service raises the auth rate limit (`RateLimiting__Auth__PermitLimit`, default 1000,
+  override with `AUTH_RATE_LIMIT_PERMIT`), because the suite registers many users from one IP. Production
+  keeps 10 per minute (SPEC 5.6).
+
+## Covered journeys
+
+| Spec | Journey |
+|---|---|
+| `today-completed.spec.ts` | Register → Today → quick add → complete (Undo toast) → Completed → uncomplete → Today |
+| `task-dialog.spec.ts` | Upcoming "Add task" (Inbox, tomorrow) → edit title + priority → delete with confirmation |
+| `accounts.spec.ts` | Sign out → protected route → `/login?returnUrl=` → wrong password → sign in returns; delete account |
+| `offline.spec.ts` | Offline banner, quick add and checkboxes disabled; enabled again online |
+| `isolation.spec.ts` | A second user (own browser context) never sees the first user's tasks, not even by id |
+| `accessibility.spec.ts` | axe on `/login`, `/register`, `/privacy`, `/today`, `/upcoming` (+ task dialog), `/completed`, `/account` |
+
+Lists journeys follow in #42.

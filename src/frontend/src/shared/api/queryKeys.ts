@@ -13,6 +13,8 @@ export const queryKeys = {
   tasks: {
     all: ['tasks'] as const,
     list: (listId: string, status: ListTaskStatus) => ['tasks', 'list', listId, status] as const,
+    /** Prefix of every status of one list's view. */
+    listAll: (listId: string) => ['tasks', 'list', listId] as const,
     /** `localDate` (YYYY-MM-DD) is part of the key so the view refetches after local midnight. */
     today: (timeZone: string, localDate: string) =>
       ['tasks', 'today', timeZone, localDate] as const,

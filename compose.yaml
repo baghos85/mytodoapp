@@ -41,6 +41,10 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__AppDb: Server=sql,1433;Database=MyTodoApp;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=True;TrustServerCertificate=True
+      # Local/CI only: the E2E suite registers a new user per test from one IP, which the production limit
+      # (10 per minute, SPEC 5.6) would reject with 429. Production keeps the default; the 429 behaviour is
+      # covered by the API integration tests.
+      RateLimiting__Auth__PermitLimit: ${AUTH_RATE_LIMIT_PERMIT:-1000}
     ports:
       - "5080:8080"
     depends_on:

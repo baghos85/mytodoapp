@@ -1,5 +1,5 @@
 import type { ChangeEvent } from 'react';
-import { formatDateOnly, formatRelativeTime, type DateOnly } from '../../shared/lib/dates';
+import { addDays, formatDateOnly, formatRelativeTime, type DateOnly } from '../../shared/lib/dates';
 import { focusPageHeading } from '../../shared/lib/focus';
 import { Icon, type IconName } from '../../shared/ui/Icon';
 import { PRIORITY_LABELS } from './messages';
@@ -29,6 +29,13 @@ function moveFocusAway(checkbox: HTMLInputElement): void {
   else focusPageHeading();
 }
 
+/** "Due today", "Due tomorrow" or "Due <date>" in the browser locale (SPEC 5.1, 6.3). */
+function dueDateLabel(dueDate: DateOnly, today: DateOnly): string {
+  if (dueDate === today) return 'Due today';
+  if (dueDate === addDays(today, 1)) return 'Due tomorrow';
+  return `Due ${formatDateOnly(dueDate)}`;
+}
+
 export interface TaskRowProps {
   task: TaskDto;
   /** Flips `isCompleted` (optimistic, SPEC 6.4). */
@@ -37,6 +44,13 @@ export interface TaskRowProps {
   onEdit: (task: TaskDto) => void;
   /** Today's date: when given, an overdue task shows "Overdue" + its due date (SPEC 5.3). */
   today?: DateOnly;
+  /**
+   * With `today`: an open task that is due but not overdue shows its due date too (the list view, where
+   * tasks are not grouped by date). Default `false`.
+   */
+  showDueDate?: boolean;
+  /** Shows the list name (smart views). Default `true`; the list view, where it is the page, hides it. */
+  showListName?: boolean;
   /** Mutating controls disabled, e.g. offline (SPEC 6.5). */
   disabled?: boolean;
   /** Id of the text that explains why the controls are disabled. */
@@ -47,9 +61,22 @@ export interface TaskRowProps {
  * One task (SPEC 6.3): checkbox, title (opens the dialog), notes as plain text, priority as icon + text
  * (never colour alone), list name, and the overdue or completed label.
  */
-export function TaskRow({ task, onToggle, onEdit, today, disabled, describedBy }: TaskRowProps) {
+export function TaskRow({
+  task,
+  onToggle,
+  onEdit,
+  today,
+  showDueDate = false,
+  showListName = true,
+  disabled,
+  describedBy,
+}: TaskRowProps) {
   const overdue =
     today !== undefined && !task.isCompleted && task.dueDate !== null && task.dueDate < today;
+  const dueLabel =
+    showDueDate && !overdue && today !== undefined && !task.isCompleted && task.dueDate !== null
+      ? dueDateLabel(task.dueDate, today)
+      : undefined;
 
   const handleToggle = (event: ChangeEvent<HTMLInputElement>) => {
     moveFocusAway(event.currentTarget);
@@ -88,16 +115,19 @@ export function TaskRow({ task, onToggle, onEdit, today, disabled, describedBy }
             <span className="visually-hidden">Priority: </span>
             {PRIORITY_LABELS[task.priority]}
           </span>
-          <span className={styles.list}>
-            <span className="visually-hidden">List: </span>
-            {task.listName}
-          </span>
+          {showListName && (
+            <span className={styles.list}>
+              <span className="visually-hidden">List: </span>
+              {task.listName}
+            </span>
+          )}
           {overdue && task.dueDate !== null && (
             <span className={styles.overdue}>
               <Icon name="overdue" size={16} />
               Overdue · {formatDateOnly(task.dueDate)}
             </span>
           )}
+          {dueLabel && <span>{dueLabel}</span>}
           {task.isCompleted && task.completedAt && (
             <span>Completed {formatRelativeTime(task.completedAt)}</span>
           )}

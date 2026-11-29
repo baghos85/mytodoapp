@@ -1,5 +1,26 @@
 import { apiFetch } from '../../shared/api/client';
-import type { CreateTaskRequest, TaskCollectionDto, TaskDto, UpdateTaskRequest } from './types';
+import type {
+  CreateTaskRequest,
+  ListTaskViewStatus,
+  TaskCollectionDto,
+  TaskDto,
+  UpdateTaskRequest,
+} from './types';
+
+/**
+ * `GET /task-lists/{listId}/tasks?status=` (SPEC 4.6, endpoint 10): one list's open or completed tasks,
+ * sorted per SPEC 5.4. `404` when the list is missing or not owned.
+ */
+export function getListTasks(
+  listId: string,
+  status: ListTaskViewStatus,
+  signal?: AbortSignal,
+): Promise<TaskCollectionDto> {
+  return apiFetch<TaskCollectionDto>(
+    `/task-lists/${encodeURIComponent(listId)}/tasks?status=${status}`,
+    { signal },
+  );
+}
 
 /** `GET /tasks/today?timeZone=` (SPEC 4.7, endpoint 17): open tasks due today or earlier. */
 export function getTodayTasks(timeZone: string, signal?: AbortSignal): Promise<TaskCollectionDto> {

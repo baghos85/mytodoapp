@@ -1,6 +1,6 @@
 # MyTodoApp: Specification
 
-> **Status:** v1, written by the architect agent (setup step 4.1); owner answers to the open questions applied 2026-11-27. Architecture (section 10) added in step 4.2. **Approved by the owner (step 4.3, 2026-11-27)**; second-round answers applied (section 9).
+> **Status:** v1, written by the architect agent (setup step 4.1); owner answers to the open questions applied 2026-11-27. Architecture (section 10) added in step 4.2. **Approved by the owner (step 4.3, 2026-11-27)**; second-round answers applied (section 9). Updated 2026-11-29 where the implementation is the better truth (4.1 enum casing, 5.4 tie-breaker, 10.3), with new open questions in section 9.
 > This file is the single source of truth for *what* we build. Frontend and backend agents build against the API contract below, so keep it precise.
 
 ## 1. Overview
@@ -116,6 +116,7 @@ Suggested indexes: `TodoTask (UserId, IsCompleted, DueDate)`, `TodoTask (ListId,
 
 ### 4.1 Conventions
 - Base path `/api/v1`. JSON request/response bodies, camelCase properties, enums as camelCase strings. Unknown JSON properties are ignored.
+- **Enum-like string inputs are case-sensitive** and must be sent exactly as listed in this contract: `priority` (`"low"`, `"medium"`, `"high"`) in request bodies and `status` (`open`, `completed`, `all`) in query strings. Any other casing (`"High"`, `OPEN`) or a numeric string (`"2"`) is a `400` keyed by the field (`errors.priority`, `errors.status`); a JSON number for `priority` (`"priority": 2`) is a request-binding `400` without a field key (10.3 Errors). `timeZone` is an IANA id, not enum-like, and is not covered by this rule (ADR-026).
 - **Auth:** all endpoints require an authenticated user (Identity application cookie) **unless marked "anonymous"**. Unauthenticated requests get **`401`**, never a redirect.
 - **Errors** are ProblemDetails (RFC 9457), `Content-Type: application/problem+json`:
   - `400` validation: `ValidationProblemDetails` with `errors` keyed by camelCase field name, e.g.
@@ -336,7 +337,8 @@ Tasks without a due date never appear in Today or Upcoming. They appear in their
 ### 5.3 Overdue
 A task is overdue when `isCompleted = false` AND `dueDate < today` (user's time zone). Overdue is displayed (red label "Overdue" + the date) in Today and in list views. It is never stored.
 
-### 5.4 Sorting (deterministic; final tie-breaker is always `id` ascending)
+### 5.4 Sorting (deterministic; final tie-breaker is always `id` ascending in database order)
+The `id` tie-breaker is `ORDER BY Id` in SQL Server, i.e. **`uniqueidentifier` order**, which compares the byte groups in a different order than the UUID string (last 6 bytes first). It is deterministic but is **not** the lexicographic order of the `id` strings. Consequences: clients must not rely on the tie-break order between otherwise equal tasks; the frontend's optimistic re-sorting may compare `id` strings as an approximation and the next refetch restores the server order. Handler unit tests on SQLite (10.12) must not assert the order of tasks that tie on every other sort key (SQLite compares Guids differently); integration tests may.
 | View | Order |
 |---|---|
 | Today | `dueDate` asc (oldest overdue first), then `priority` desc (High → Low), then `createdAt` asc |
@@ -390,6 +392,7 @@ Where validation lives: format/length rules are DataAnnotations (plus `IValidata
 
 ### 6.2 Layout
 - **Desktop (≥ 1024 px):** persistent left sidebar with: Today, Upcoming, Completed (with open-task count for Today), a "Lists" section (Inbox first, then other lists, each with open-task count), "+ New list", and at the bottom an account menu (email, "Account", "Sign out") and a small footer link "Privacy". Main content on the right.
+- **Counts** (the Today count and each list's open-task count, in the sidebar and on `/lists`) are always shown as a number, **including `0`**. The Today count is the number of tasks in the Today view (overdue + due today) and shows "500+" when that response is `truncated`. Each count has an accessible name (e.g. "Inbox, 3 open tasks").
 - **Tablet (640–1023 px):** same sidebar, collapsible as a drawer behind a menu button.
 - **Mobile (< 640 px):** top app bar (page title, actions menu); **bottom navigation** with Today, Upcoming, Completed, Lists. The account menu (email, "Account", "Sign out") is in the top bar. The Privacy link is on the Account page.
 - The task dialog (create/edit) is a centred modal on desktop and a full-screen sheet on mobile.
@@ -416,15 +419,15 @@ Where validation lives: format/length rules are DataAnnotations (plus `IValidata
 
 **Completed (`/completed`)**: completed tasks (checked, struck-through title, list name, "Completed <relative time>"). Unchecking un-completes the task. If `truncated`, show "Showing the 500 most recently completed tasks." Empty state: "No completed tasks yet."
 
-**Lists (`/lists`)**: all lists with open-task counts, "+ New list". Tapping a list opens `/lists/:listId`. Mainly used on mobile; works on desktop too.
+**Lists (`/lists`)**: all lists with open-task counts (shown as in 6.2, including `0`), "+ New list". Tapping a list opens `/lists/:listId`. Mainly used on mobile; works on desktop too.
 
-**List (`/lists/:listId`)**: list name as the heading; menu with "Rename" and "Delete" (both hidden for the Inbox). Inline quick add (title + Enter, no due date, Medium priority). Open tasks sorted per 5.4, then a collapsed "Completed (n)" section that loads `status=completed` when expanded. Empty state: "No tasks in this list. Add one above." `404` → "This list doesn't exist." with a link to `/today`.
+**List (`/lists/:listId`)**: list name as the heading; menu with "Rename" and "Delete" (both hidden for the Inbox). Inline quick add (title + Enter, no due date, Medium priority). Open tasks sorted per 5.4, then a collapsed "Completed (n)" section (see §9 Q1) that loads `status=completed` when expanded; if that response is `truncated`, `n` is shown as "500+". Empty state: "No tasks in this list. Add one above." `404` → "This list doesn't exist." with a link to `/today`.
 
 **Task dialog (create/edit)**: fields: title (required), notes (multi-line), due date (native date input, can be cleared), priority (Low/Medium/High, default Medium), list (select, default current list or Inbox). Edit mode also has "Delete" (with confirmation). Save is disabled while submitting. Server `400` errors are shown at the field. Opened by clicking a task row or "Add task"; closes with Esc or Cancel, and returns focus to the element that opened it.
 
 **New / rename list dialog**: name field (required, max 100). `409` shown at the field ("A list with this name already exists."). After creation, navigate to the new list.
 
-**Delete confirmations**: task: "Delete this task?"; list: "Delete list '<name>' and its <n> tasks? This can't be undone."
+**Delete confirmations**: task: "Delete this task?"; list: "Delete list '<name>' and its <n> tasks? This can't be undone." (see §9 Q1)
 
 ### 6.4 Interactions
 - **Complete / uncomplete** is optimistic: the row updates immediately; in Today/Upcoming/list (open) views the task leaves the view and a toast "Task completed. Undo" is shown for 5 seconds (Undo calls `uncomplete`). On failure the change is rolled back and an error toast is shown.
@@ -541,7 +544,12 @@ The owner answered the first round on 2026-11-27 (same origin: yes; open registr
 - Read-only offline via Workbox NetworkFirst runtime cache of `GET /api/v1/*`; caches cleared on sign-out, account deletion and `401`.
 - `/health` probes don't touch the database (keeps Azure SQL serverless able to auto-pause).
 
-**Open questions: none.**
+**Open questions: none** (as of step 4.3).
+
+**Raised while planning the lists UI batch (2026-11-29), waiting for the owner**
+1. **"Completed (n)" and the list delete confirmation need a completed-task count.** 6.3 says the list page shows a collapsed "Completed (n)" section that loads `status=completed` only when expanded, and the delete confirmation says "its <n> tasks" (all tasks are deleted, not only open ones). `TaskListDto` only has `openTaskCount`, so `n` is unknown before expanding. Options: (a) add `completedTaskCount: integer` to `TaskListDto` (additive, non-breaking; one more subquery in the list projection); (b) load `status=completed` together with the open tasks when the page opens; (c) show "Completed" without a count until expanded, and word the confirmation "Delete list '<name>' and all its tasks? This can't be undone." **Architect recommendation: (a).** Until answered, the frontend issues implement (c).
+2. **Where to go after deleting a list** (6.3 only says where to go after creating one). Proposed: navigate to `/lists`.
+3. **Custom domain** for the web app (GoDaddy): which host name (a subdomain such as `todo.<your-domain>` is recommended; the apex needs an A record to the environment's static IP because DNS doesn't allow a CNAME at the apex), whether the default `ca-mytodoapp-web.<env-default-domain>` URL should keep working or redirect to the custom domain (cookies and PWA installs are per origin, so users on the old URL would sign in and install again), and who adds the DNS records (the owner, at GoDaddy; DNS is outside Azure and Bicep).
 
 ## 10. Architecture
 
@@ -645,7 +653,7 @@ Root files: `MyTodoApp.slnx` (all projects), `global.json` (pins .NET 10 SDK), `
 | Project | `Common/` contains |
 |---|---|
 | Domain | `DomainException` base, `NotFoundException`, `ConflictException`, `ForbiddenException`, `DomainValidationException` (carries `Field` + message, for `errors.<field>`). |
-| Application | `ICommandHandler<,>`, `IQueryHandler<,>`, `IAppDbContext`, `ICurrentUser`, `IIdentityService`, `Time/TimeProviderExtensions.GetToday(TimeZoneInfo)`, `Time/UserTimeZone.TryResolve(string?, out TimeZoneInfo)`, `DependencyInjection.AddApplication()`. |
+| Application | `ICommandHandler<,>`, `IQueryHandler<,>`, `IAppDbContext`, `ICurrentUser`, `IIdentityService`, `Time/TimeProviderExtensions.GetToday(TimeZoneInfo)`, `Time/UserTimeZone` (`TryResolve(string?, [NotNullWhen(true)] out TimeZoneInfo?)` and `Resolve(string?)`), `DependencyInjection.AddApplication()`. |
 | Infrastructure | `DependencyInjection.AddInfrastructure(IConfiguration)`, `Persistence/` (`AppDbContext`, `UtcDateTimeConverter`, `DesignTimeDbContextFactory`, `Migrations/`). Identity code in `Identity/`. |
 | Api | `ExceptionHandler` (`IExceptionHandler`), `HttpCurrentUser`, `JsonSetup`, `AuthSetup`, `RateLimitingSetup`, `ForwardedHeadersSetup`. |
 
@@ -658,6 +666,11 @@ Feature and action folder names (use exactly these):
 
 `TasksEndpoints.cs` maps two groups: `/api/v1/tasks` and `/api/v1/task-lists/{listId:guid}/tasks`.
 
+**Feature-level `Common/` (every project that uses `<Feature>/<Action>/` folders: Application, Api and their test projects):** code shared by several actions of one feature (DTOs, `ToDto()` mappings, sort orders, collection helpers, shared request validation, shared test data builders) lives in **`<Feature>/Common/`** of that project (namespace `MyTodoApp.<Project>.<Feature>.Common`), not in the folder of whichever action came first and not loose in the feature root. Examples: `Application/Tasks/Common/` (`TaskDto`, `TaskCollectionDto`, `TaskMappings`, `TaskOrdering`), `Application/TaskLists/Common/` (`TaskListDto`, `TaskListCollectionDto`, `TaskListMappings`), `Api/Tasks/Common/TaskFieldValidation.cs`, `Api/TaskLists/Common/TaskListNameValidation.cs`, `Application.UnitTests/Tasks/Common/TaskTestData.cs`, `Application.UnitTests/TaskLists/Common/TaskListTestData.cs`.
+- The feature root keeps only the feature's group wiring: `<Feature>Endpoints.cs` (as in `CLAUDE.md`) and what that group mapping itself applies (e.g. `Api/Accounts/AuthEndpointFilter.cs`), plus their tests.
+- Code used by only one action stays in that action's folder. Domain and Infrastructure keep `<Feature>/` only (no change).
+- The `CLAUDE.md` folder example still shows `TaskDto.cs` in an action folder; it is being updated (owner approval needed, `CLAUDE.md` is protected) in issue #47. Until then, this paragraph wins for shared feature types (ADR-002 update, 2026-11-29).
+
 **DI composition** (`Program.cs`): `builder.Services.AddApplication().AddInfrastructure(builder.Configuration)` plus Api setup methods; endpoints via `app.MapAccountsEndpoints()`, `MapTaskListsEndpoints()`, `MapTasksEndpoints()`, `app.MapHealthChecks("/health")`.
 - `AddApplication()` registers handlers by **reflection scanning** of the Application assembly (plain .NET reflection, no Scrutor): every non-abstract class implementing a closed `ICommandHandler<,>` or `IQueryHandler<,>` is registered **scoped** under that interface. New handlers need no registration edit (fewer merge conflicts between parallel PRs). A unit test asserts every handler resolves; Development uses `ValidateOnBuild`.
 - Endpoints inject the handler interface, e.g. `ICommandHandler<CreateTaskCommand, TaskDto>`.
@@ -669,7 +682,7 @@ Feature and action folder names (use exactly these):
 
 **Time:** `TimeProvider.System` registered as singleton; code injects `TimeProvider` (no separate `IClock`). Never `DateTime.Now/UtcNow`.
 
-**User time zone (endpoints 17, 18):** handler calls `UserTimeZone.TryResolve(query.TimeZone, out tz)` (`TimeZoneInfo.TryFindSystemTimeZoneById`; missing or unknown → `DomainValidationException("timeZone", "The time zone is missing or unknown.")`), then `today = timeProvider.GetToday(tz)` (formula in 5.1). IANA ids need ICU + tzdata: the runtime image is the regular (non-chiseled) `aspnet` image and `InvariantGlobalization` stays `false`; an integration test resolves `Europe/Paris`.
+**User time zone (endpoints 17, 18):** `UserTimeZone.TryResolve(string? timeZoneId, [NotNullWhen(true)] out TimeZoneInfo? timeZone)` returns `false` for `null`, empty, whitespace or unknown ids (`TimeZoneInfo.TryFindSystemTimeZoneById`). Handlers call the helper `UserTimeZone.Resolve(query.TimeZone)`, which returns the `TimeZoneInfo` or throws `DomainValidationException("timeZone", "The time zone is missing or unknown.")` (constants `UserTimeZone.Field` / `InvalidMessage`), then `today = timeProvider.GetToday(tz)` (formula in 5.1). IANA ids need ICU + tzdata: the runtime image is the regular (non-chiseled) `aspnet` image and `InvariantGlobalization` stays `false`; an integration test resolves `Europe/Paris`.
 
 **JSON:** `ConfigureHttpJsonOptions`: `JsonStringEnumConverter(JsonNamingPolicy.CamelCase)`; camelCase is the default. `DateOnly` → `"YYYY-MM-DD"` natively; `DateTime` with `Kind = Utc` → `...Z` (see the UTC converter in 10.4).
 

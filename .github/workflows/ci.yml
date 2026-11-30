@@ -104,6 +104,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # SPEC 7.4: initial JS (entry + modulepreload chunks from dist/index.html) <= 200 KB gzipped.
+      - run: npm run check:bundle
 
   infra:
     name: infra

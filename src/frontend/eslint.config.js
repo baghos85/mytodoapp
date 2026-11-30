@@ -20,6 +20,13 @@ export default tseslint.config(
     },
   },
   {
+    // Build-time Node scripts (no `globals` package: it isn't a direct dependency).
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      globals: { console: 'readonly', process: 'readonly', Buffer: 'readonly' },
+    },
+  },
+  {
     files: ['src/**/*.test.{ts,tsx}', 'src/test/**'],
     rules: {
       'react-refresh/only-export-components': 'off',

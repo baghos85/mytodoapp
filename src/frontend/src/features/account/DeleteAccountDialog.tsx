@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import { ApiError, NetworkError } from '../../shared/api/errors';
 import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus';
+import { DELETE_CONFLICT_MESSAGE } from '../../shared/lib/messages';
 import { Button } from '../../shared/ui/Button';
 import { Dialog } from '../../shared/ui/Dialog';
 import formStyles from '../../shared/ui/Form.module.css';
@@ -10,9 +11,6 @@ import { useDeleteAccount } from './hooks';
 
 export const DELETE_WARNING =
   "This permanently deletes your account, all your lists and all your tasks. This can't be undone.";
-/** `409`: the data changed on another device while deleting; nothing was deleted (SPEC 4.4). */
-export const DELETE_CONFLICT_MESSAGE =
-  'This changed on another device. Please check and try again.';
 export const OFFLINE_DELETE_MESSAGE = 'You need a connection to delete your account.';
 
 interface DeleteErrors {

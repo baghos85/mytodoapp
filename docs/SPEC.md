@@ -126,7 +126,7 @@ Suggested indexes: `TodoTask (UserId, IsCompleted, DueDate)`, `TodoTask (ListId,
     ```
   - `404` not found **or owned by another user** (identical response, never leak existence). Route ids that are not valid GUIDs also give `404` (`{id:guid}` route constraint).
     Every endpoint that returns `404` for a missing or not-owned list uses `detail: "List not found."`. Clients must not rely on `404` `detail` text (route-constraint `404`s have none).
-  - `409` conflict (duplicate list name, list limit reached, Inbox rename/delete, data changed on another device while deleting a list or the account).
+  - `409` conflict (duplicate list name, list limit reached, Inbox rename/delete, some changes made by another device while a list or the account is being deleted: 4.4 (21) and 4.5 (9) say exactly which).
   - `429` too many requests (rate-limited auth endpoints), with `Retry-After` header.
   - `500` generic: `title: "An unexpected error occurred."`, no exception details.
 - `201 Created` responses include a `Location` header (relative URL) and the created resource in the body. Updates and deletes return `204 No Content`.
@@ -227,7 +227,7 @@ The other endpoints that `MapIdentityApi` maps (`/refresh`, `/confirmEmail`, `/r
 | Request | `{ "password": string }`: the current password, required. Bound explicitly with `[FromBody]` (Minimal APIs don't infer a body for DELETE). |
 | Behaviour | Verifies the password (`UserManager.CheckPasswordAsync`). Then, in one transaction, permanently deletes all the user's tasks, all their lists and the Identity user. Then signs out (cookie expired). Logs an information event with the user id only (no email). |
 | Success | `204 No Content`. |
-| Errors | `400` ValidationProblemDetails: `errors.password` = `"Password is required."` or `"Incorrect password."` (nothing is deleted). `401` not signed in. `409` the user's data changed on another device while it was being deleted: `detail: "This changed on another device. Please check and try again."` (nothing is deleted, the user stays signed in, the server does not retry). `429`. |
+| Errors | `400` ValidationProblemDetails: `errors.password` = `"Password is required."` or `"Incorrect password."` (nothing is deleted). `401` not signed in. `409` another device changed the user's data after this request had read it: `detail: "This changed on another device. Please check and try again."` (nothing is deleted, the user stays signed in, the conflict is not retried). Detected: a task or list added, a task or list deleted, the user row changed. **Not detected** (`204`, everything is deleted): a task edited or moved between lists, a list renamed. `429`. |
 
 ### 4.5 Task lists (`/api/v1/task-lists`)
 
@@ -255,7 +255,7 @@ The other endpoints that `MapIdentityApi` maps (`/refresh`, `/confirmEmail`, `/r
 | | |
 |---|---|
 | Success | `204 No Content`. The list and all its tasks are deleted. |
-| Errors | `404`. `409` list is the Inbox: `detail: "The Inbox list cannot be deleted."` `409` the list or its tasks changed on another device while being deleted: `detail: "This changed on another device. Please check and try again."` (nothing is deleted, the server does not retry). |
+| Errors | `404`. `409` list is the Inbox: `detail: "The Inbox list cannot be deleted."` `409` another device changed the list after this request had read it: `detail: "This changed on another device. Please check and try again."` (nothing is deleted, the conflict is not retried). Detected: a task added to the list, one of its tasks deleted, the list itself deleted. **Not detected** (`204`): a task edited, the list renamed, a task moved to another list (e.g. the Inbox); **the moved task is deleted too**. |
 
 ### 4.6 Tasks
 
@@ -441,7 +441,7 @@ Where validation lives: format/length rules are DataAnnotations (plus `IValidata
 | Loading | Skeleton rows for task lists; spinner on buttons while submitting. No layout jump. |
 | Empty | Friendly message per view (above), plus the add action where adding is possible. |
 | Error (network/5xx) | Inline message "Couldn't load tasks." with a "Retry" button; mutations show an error toast. |
-| Validation (400/409) | Messages next to the relevant field, announced to screen readers. Exception: `409` in the delete list and delete account dialogs is not about a field: the dialog stays open and shows "This changed on another device. Please check and try again." as an alert; the delete list dialog also refetches the lists, so its question shows the current number of tasks. |
+| Validation (400/409) | Messages next to the relevant field, announced to screen readers. Exception: `409` in the delete list and delete account dialogs is not about a field: the dialog stays open and shows "This changed on another device. Please check and try again." as an alert; the delete list dialog also invalidates the lists and tasks queries, so its question and the page behind it show the current tasks. If the list itself is gone, that refetch gets `404`: the page shows "This list doesn't exist.", the dialog disappears with its message and focus moves to that heading. |
 | Offline | A persistent banner "You're offline. Showing saved data; changes are disabled." All mutating controls (checkboxes, quick add, Add task, edit, delete, rename, new list) are disabled with a tooltip/description explaining why. Pages not previously loaded show "This page isn't available offline." Sign-in/register show "You need a connection to sign in." |
 | Update available | Toast "A new version is available." with a "Reload" button (service worker in prompt mode). |
 
@@ -720,7 +720,7 @@ Indexes and delete behaviour:
 
 **No database cascades between our tables (ADR-029).** SQL Server runs `ON DELETE CASCADE` as a serializable range scan: its key-range locks reach the next key (another user's row) and blocked or deadlocked other users' writes (#70). Deletes go by primary key (clustered index seeks), so only the deleted rows are locked. Identity's own claims/logins/tokens cascades stay (tables unused in v1).
 
-**Account deletion** (`IdentityService.DeleteUserAndDataAsync`) and **list deletion** (`DeleteTaskListHandler`) run in `IAppDbContext.ExecuteInTransactionAsync`: one transaction inside the execution strategy. If it loses a race with another write by the same user, it is rolled back and fails with `ConflictException` (`409`, the cause is logged at Warning); it is not retried (ADR-029). Transient SQL errors are still retried by the execution strategy. Steps: `DeleteTasksAsync(userId, filter)` reads the ids of the user's matching tasks and deletes key-only stubs (one `DELETE ... WHERE Id = @p` per row, batched), then delete the list(s) by primary key; account deletion then calls `UserManager.DeleteAsync(user)`. Don't use set-based deletes here: they can be planned as scans that wait for other users' rows.
+**Account deletion** (`IdentityService.DeleteUserAndDataAsync`) and **list deletion** (`DeleteTaskListHandler`) run in `IAppDbContext.ExecuteInTransactionAsync`: one transaction inside the execution strategy. If another write by the same user, after the rows were read, adds a row that still references what is deleted, deletes one of the rows, or changes the user row, the transaction is rolled back and fails with `ConflictException` (`409`, the cause is logged at Warning); it is not retried (ADR-029). Other changes in that window are not detected (no concurrency tokens on lists and tasks): after a task edit, a list rename or moving a task to another list, the rows are still deleted. Transient SQL errors are still retried by the execution strategy; the re-run reloads the data, so it also deletes a task added since the first attempt. Steps: `DeleteTasksAsync(userId, filter)` reads the ids of the user's matching tasks and deletes key-only stubs (one `DELETE ... WHERE Id = @p` per row, batched), then delete the list(s) by primary key; account deletion then calls `UserManager.DeleteAsync(user)`. Don't use set-based deletes here: they can be planned as scans that wait for other users' rows.
 
 Read committed snapshot is assumed to be on (Azure SQL default; EF enables it on databases it creates elsewhere), so reads take no row locks.
 

@@ -16,10 +16,6 @@ const INBOX_RENAME_MESSAGE = 'The Inbox list cannot be renamed.';
 /** Shown when a rename / delete got `404`: the list was deleted elsewhere (or is not the user's). */
 export const LIST_GONE_MESSAGE = 'This list no longer exists.';
 
-/** `409` from delete: the list changed on another device meanwhile; nothing was deleted (SPEC 4.5). */
-export const DELETE_CONFLICT_MESSAGE =
-  'This changed on another device. Please check and try again.';
-
 /** Accessible count, e.g. "3 open tasks" (SPEC 6.2 Counts). */
 export function openTaskCountLabel(count: number): string {
   return `${count} open ${count === 1 ? 'task' : 'tasks'}`;

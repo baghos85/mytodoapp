@@ -4,13 +4,13 @@ import { useNavigate } from 'react-router';
 import { queryKeys } from '../../shared/api/queryKeys';
 import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus';
 import { focusPageHeading } from '../../shared/lib/focus';
+import { DELETE_CONFLICT_MESSAGE } from '../../shared/lib/messages';
 import { Button } from '../../shared/ui/Button';
 import { Dialog } from '../../shared/ui/Dialog';
 import formStyles from '../../shared/ui/Form.module.css';
 import { useToast } from '../../shared/ui/useToast';
 import { useDeleteList } from './hooks';
 import {
-  DELETE_CONFLICT_MESSAGE,
   isDeleteConflict,
   isListGone,
   LIST_GONE_MESSAGE,
@@ -29,8 +29,9 @@ export interface DeleteListDialogProps {
  * Confirms deleting a list and all its tasks (SPEC 6.3); the wording counts open and completed tasks
  * (SPEC §9 Q1, ADR-027). After deleting it goes to `/lists` (§9 Q2). The Inbox can't be deleted
  * (SPEC 5.5), so the dialog refuses it. A `404` (list gone or not owned) closes it with an error toast.
- * A `409` (changed on another device, nothing deleted) keeps it open and refetches the lists, so the
- * question shows the current count.
+ * A `409` (changed on another device, nothing deleted) keeps it open and refetches lists and tasks, so
+ * the question and the page behind it are current. If the list itself is gone, the refetch gets `404` and
+ * the list page shows "not found" instead, without this dialog.
  */
 export function DeleteListDialog({ open, onClose, list }: DeleteListDialogProps) {
   const navigate = useNavigate();
@@ -108,6 +109,9 @@ function DeleteListConfirmation({ list, deleteList, onDone }: DeleteListConfirma
           showToast({ message: LIST_GONE_MESSAGE, tone: 'error' });
         }
         void queryClient.invalidateQueries({ queryKey: queryKeys.lists.all });
+        if (isDeleteConflict(error)) {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
+        }
       },
     });
   };

@@ -288,7 +288,7 @@ namespace MyTodoApp.Infrastructure.Persistence.Migrations
                     b.HasOne("MyTodoApp.Infrastructure.Identity.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 
@@ -297,7 +297,7 @@ namespace MyTodoApp.Infrastructure.Persistence.Migrations
                     b.HasOne("MyTodoApp.Domain.TaskLists.TaskList", null)
                         .WithMany()
                         .HasForeignKey("ListId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
                     b.HasOne("MyTodoApp.Infrastructure.Identity.User", null)

@@ -31,9 +31,10 @@ internal sealed class TaskListConfiguration : IEntityTypeConfiguration<TaskList>
             .HasFilter("[IsDefault] = 1")
             .HasDatabaseName(UniqueInboxIndex);
 
+        // No database cascade (ADR-029): account deletion deletes the lists explicitly before the user.
         builder.HasOne<User>()
             .WithMany()
             .HasForeignKey(x => x.UserId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.NoAction);
     }
 }

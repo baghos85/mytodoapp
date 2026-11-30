@@ -10,6 +10,9 @@ import { useDeleteAccount } from './hooks';
 
 export const DELETE_WARNING =
   "This permanently deletes your account, all your lists and all your tasks. This can't be undone.";
+/** `409`: the data changed on another device while deleting; nothing was deleted (SPEC 4.4). */
+export const DELETE_CONFLICT_MESSAGE =
+  'This changed on another device. Please check and try again.';
 export const OFFLINE_DELETE_MESSAGE = 'You need a connection to delete your account.';
 
 interface DeleteErrors {
@@ -21,6 +24,9 @@ interface DeleteErrors {
 function deleteErrors(error: unknown): DeleteErrors {
   if (error instanceof ApiError && error.status === 400) {
     return { password: error.errors?.password?.[0] ?? 'Incorrect password.' };
+  }
+  if (error instanceof ApiError && error.status === 409) {
+    return { form: DELETE_CONFLICT_MESSAGE };
   }
   if (error instanceof ApiError && error.status === 429) {
     return { form: 'Too many attempts. Please wait a minute.' };

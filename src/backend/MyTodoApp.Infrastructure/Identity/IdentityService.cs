@@ -35,8 +35,8 @@ internal sealed class IdentityService(UserManager<User> userManager, AppDbContex
     }
 
     /// <summary>
-    /// One transaction (<see cref="AppDbContext.ExecuteInTransactionAsync"/>: execution strategy, one retry after a
-    /// lost race, then <c>409</c>): delete the user's tasks, their lists, then the Identity user (its claims, logins
+    /// One transaction (<see cref="AppDbContext.ExecuteInTransactionAsync"/>: execution strategy; a lost race
+    /// rolls everything back and is a <c>409</c>): delete the user's tasks, their lists, then the Identity user (its claims, logins
     /// and tokens cascade; unused in v1). Tasks and lists are deleted explicitly, row by row by
     /// primary key (ADR-029), so no statement scans and locks other users' rows (#70).
     /// If the user row changed meanwhile (e.g. a sign-in on another device), Identity reports a concurrency failure,
@@ -46,8 +46,7 @@ internal sealed class IdentityService(UserManager<User> userManager, AppDbContex
         context.ExecuteInTransactionAsync(
             async token =>
             {
-                var taskIds = await context.Tasks.Where(t => t.UserId == userId).Select(t => t.Id).ToListAsync(token);
-                await context.DeleteTasksByIdAsync(taskIds, token);
+                await context.DeleteTasksAsync(userId, _ => true, token);
                 // At most ~100 small rows (SPEC 3.4), so the lists are simply loaded.
                 context.TaskLists.RemoveRange(
                     await context.TaskLists.Where(l => l.UserId == userId).ToListAsync(token));

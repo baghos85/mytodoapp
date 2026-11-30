@@ -11,23 +11,20 @@ namespace MyTodoApp.Api.IntegrationTests.Common;
 /// <summary>
 /// Simulates the same user writing on another device, deterministically (#70): right before the API runs a command
 /// that <paramref name="matches"/> (e.g. <see cref="DeletesFrom"/>), it runs <see cref="Sql"/> on a separate
-/// connection (its own committed transaction). Set <see cref="Sql"/> after the test data exists. Fires on the first matching command only, or on every one when
-/// <paramref name="everyTime"/> is set (e.g. on every retry).
+/// connection (its own committed transaction). Set <see cref="Sql"/> after the test data exists.
+/// Fires on the first matching command only, so a retried operation would succeed.
 /// </summary>
 public sealed class ConcurrentWriteInterceptor(
     string connectionString,
-    Func<string, bool> matches,
-    bool everyTime = false) : DbCommandInterceptor
+    Func<string, bool> matches) : DbCommandInterceptor
 {
     private int _fired;
 
     /// <summary>
-    /// Matches a <c>DELETE</c> on <paramref name="table"/>: <c>ExecuteDelete</c>'s <c>DELETE FROM [t] FROM [Tasks] AS [t]</c>
-    /// as well as <c>SaveChanges</c>' <c>DELETE FROM [Tasks]</c> (<c>[Tasks]</c> does not match <c>[TaskLists]</c>).
+    /// Matches <c>SaveChanges</c>' <c>DELETE FROM [table]</c> (<c>[Tasks]</c> does not match <c>[TaskLists]</c>).
     /// </summary>
     public static Func<string, bool> DeletesFrom(string table) =>
-        sql => sql.StartsWith("DELETE", StringComparison.Ordinal)
-            && sql.Contains($"FROM [{table}]", StringComparison.Ordinal);
+        sql => sql.StartsWith($"DELETE FROM [{table}]", StringComparison.Ordinal);
 
     /// <summary>The other device's write; nothing runs while it is <c>null</c>.</summary>
     public string? Sql { get; set; }
@@ -66,7 +63,7 @@ public sealed class ConcurrentWriteInterceptor(
         var sql = string.Join(
             '\n',
             command.CommandText.Split('\n').Where(line => !line.TrimStart().StartsWith("SET ", StringComparison.Ordinal)));
-        if (Sql is null || !matches(sql.TrimStart()) || (!everyTime && Fired > 0))
+        if (Sql is null || !matches(sql.TrimStart()) || Fired > 0)
         {
             return;
         }

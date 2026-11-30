@@ -17,14 +17,17 @@ public sealed class DeletionLockingTests(ApiFactory factory) : IClassFixture<Api
     // Generous for a slow CI runner; a blocked delete waits until the other transaction ends (30 s command timeout).
     private static readonly TimeSpan MaxDuration = TimeSpan.FromSeconds(10);
 
-    // Several chunks and almost the whole table: the case where a scan (or lock escalation) is most attractive.
+    // Several chunks and almost the whole table: the case where a scan is most attractive.
     private const int ManyTasks = 1_200;
+
+    // More rows than SQL Server's lock escalation threshold (5,000 locks on one index).
+    private const int EscalationTasks = 6_000;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Theory]
     [InlineData(5)]
-    [InlineData(ManyTasks)]
+    [InlineData(EscalationTasks)]
     public async Task DeleteMe_UserWithListsAndTasks_HoldsOnlyRowLocksNoKeyRangeLocks(int taskCount)
     {
         var locks = new KeyLockSnapshotInterceptor();
@@ -44,7 +47,7 @@ public sealed class DeletionLockingTests(ApiFactory factory) : IClassFixture<Api
 
     [Theory]
     [InlineData(5)]
-    [InlineData(ManyTasks)]
+    [InlineData(EscalationTasks)]
     public async Task DeleteList_ListWithTasks_HoldsOnlyRowLocksNoKeyRangeLocks(int taskCount)
     {
         var locks = new KeyLockSnapshotInterceptor();

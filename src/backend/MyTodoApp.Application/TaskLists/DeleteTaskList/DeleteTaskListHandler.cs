@@ -9,14 +9,14 @@ namespace MyTodoApp.Application.TaskLists.DeleteTaskList;
 /// Deletes one of the current user's lists and its tasks in one transaction. There is no database cascade: the tasks
 /// are deleted explicitly, by primary key, before the list, so only these rows are locked (SPEC 10.4, ADR-029).
 /// The Inbox can't be deleted.
-/// A concurrent change by the same user (e.g. the list deleted on another device meanwhile) retries once with a fresh
-/// load (then <c>404</c> if the list is gone), else <c>409</c> (<see cref="IAppDbContext.ExecuteInTransactionAsync"/>).
+/// If the list or its tasks change on another device meanwhile, nothing is deleted and the answer is <c>409</c>
+/// (<see cref="IAppDbContext.ExecuteInTransactionAsync"/>).
 /// </summary>
 public sealed class DeleteTaskListHandler(IAppDbContext db, ICurrentUser currentUser)
     : ICommandHandler<DeleteTaskListCommand>
 {
     /// <exception cref="TaskListNotFoundException">No such list, or it belongs to another user.</exception>
-    /// <exception cref="ConflictException">The list is the Inbox, or it kept changing while being deleted.</exception>
+    /// <exception cref="ConflictException">The list is the Inbox, or it changed on another device meanwhile.</exception>
     public async Task HandleAsync(DeleteTaskListCommand command, CancellationToken ct)
     {
         var userId = currentUser.UserId;
@@ -30,13 +30,7 @@ public sealed class DeleteTaskListHandler(IAppDbContext db, ICurrentUser current
 
                 list.EnsureCanBeDeleted();
 
-                var taskIds = await db.Tasks
-                    .Where(t => t.ListId == list.Id && t.UserId == userId)
-                    .Select(t => t.Id)
-                    .ToListAsync(token);
-                await db.DeleteTasksByIdAsync(taskIds, token);
-
-                // By key; 0 rows (deleted meanwhile) is a lost race and retries.
+                await db.DeleteTasksAsync(userId, t => t.ListId == list.Id, token);
                 db.TaskLists.Remove(list);
                 await db.SaveChangesAsync(token);
             },

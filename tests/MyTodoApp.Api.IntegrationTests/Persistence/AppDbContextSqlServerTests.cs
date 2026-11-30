@@ -110,6 +110,23 @@ public sealed class AppDbContextSqlServerTests(ApiFactory factory) : IClassFixtu
     }
 
     [Fact]
+    public async Task ExecuteInTransactionAsync_OtherForeignKeyViolation_IsNotAConflict()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.ExecuteInTransactionAsync(
+            async token =>
+            {
+                context.UserClaims.Add(new() { UserId = Guid.CreateVersion7(), ClaimType = "x", ClaimValue = "x" });
+                await context.SaveChangesAsync(token);
+            },
+            Ct));
+
+        Assert.Equal(ForeignKeyViolation, Assert.IsType<SqlException>(exception.InnerException).Number);
+    }
+
+    [Fact]
     public async Task DeleteUser_WithLists_IsRejectedByForeignKeyAndDeletesNothing()
     {
         var user = await AddUserAsync();

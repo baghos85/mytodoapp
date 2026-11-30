@@ -1,4 +1,7 @@
 using System.Net;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using MyTodoApp.Api.Common;
 using MyTodoApp.Api.IntegrationTests.Common;
 using MyTodoApp.Infrastructure.Persistence;
 
@@ -30,51 +33,45 @@ public sealed class DeleteTaskListTests(ApiFactory factory) : IClassFixture<ApiF
         await AuthApi.ReadProblemAsync(get, HttpStatusCode.NotFound);
     }
 
-    [Fact]
-    public async Task DeleteList_TaskDeletedOnAnotherDeviceAfterIdsWereRead_Returns204AndDeletesListAndTasks()
+    // Each write happens right before the API deletes from that table, when it has not locked the rows involved yet.
+    [Theory]
+    [InlineData("Tasks", "DELETE TOP (1) FROM Tasks WHERE ListId = @listId", 2)]
+    [InlineData(
+        "TaskLists",
+        "INSERT INTO Tasks (Id, UserId, ListId, Title, Priority, IsCompleted, CreatedAt, UpdatedAt) "
+            + "SELECT NEWID(), UserId, Id, N'New', 2, 0, SYSUTCDATETIME(), SYSUTCDATETIME() "
+            + "FROM TaskLists WHERE Id = @listId",
+        4)]
+    public async Task DeleteList_TasksChangedOnAnotherDeviceMeanwhile_Returns409AndDeletesNothing(
+        string beforeDeleteFrom, string otherDeviceSql, int expectedTasks)
     {
-        var race = new ConcurrentWriteInterceptor(factory.ConnectionString, ConcurrentWriteInterceptor.DeletesFrom("Tasks"));
+        var race = new ConcurrentWriteInterceptor(
+            factory.ConnectionString,
+            ConcurrentWriteInterceptor.DeletesFrom(beforeDeleteFrom));
         await using var host = race.CreateHost(factory);
         using var client = host.CreateCookieClient(factory.Time);
         var user = await client.RegisterAndLoginAsync(host);
         var list = await client.Http.CreateListOkAsync("Work");
         await TaskListsApi.AddTasksAsync(factory, user.Id, list.Id, open: 2, completed: 1);
-        race.Sql = $"DELETE TOP (1) FROM Tasks WHERE ListId = '{list.Id}'";
-
-        using var response = await client.Http.DeleteListAsync(list.Id);
-
-        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        Assert.Equal(1, race.Fired);
-        Assert.Null(await TaskListsApi.FindListAsync(factory, list.Id));
-        Assert.Equal(0, await TaskListsApi.CountTasksAsync(factory, list.Id));
-    }
-
-    [Fact]
-    public async Task DeleteList_TaskDeletedOnAnotherDeviceOnEveryAttempt_Returns409AndDeletesNothing()
-    {
-        var race = new ConcurrentWriteInterceptor(
-            factory.ConnectionString,
-            ConcurrentWriteInterceptor.DeletesFrom("Tasks"),
-            everyTime: true);
-        await using var host = race.CreateHost(factory);
-        using var client = host.CreateCookieClient(factory.Time);
-        var user = await client.RegisterAndLoginAsync(host);
-        var list = await client.Http.CreateListOkAsync("Work");
-        await TaskListsApi.AddTasksAsync(factory, user.Id, list.Id, open: 4, completed: 1);
-        race.Sql = $"DELETE TOP (1) FROM Tasks WHERE ListId = '{list.Id}'";
+        race.Sql = otherDeviceSql.Replace("@listId", $"'{list.Id}'", StringComparison.Ordinal);
 
         using var response = await client.Http.DeleteListAsync(list.Id);
 
         var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.Conflict);
         Assert.Equal(AppDbContext.ConcurrentChangeMessage, problem.GetProperty("detail").GetString());
-        Assert.Equal(2, race.Fired);
+        Assert.Equal(1, race.Fired);
         Assert.NotNull(await TaskListsApi.FindListAsync(factory, list.Id));
-        // Only the other device's own two deletes are gone.
-        Assert.Equal(5 - race.Fired, await TaskListsApi.CountTasksAsync(factory, list.Id));
+        // Only the other device's own write is visible.
+        Assert.Equal(expectedTasks, await TaskListsApi.CountTasksAsync(factory, list.Id));
+
+        // Trying again (the user's decision) deletes the list and everything now in it.
+        using var second = await client.Http.DeleteListAsync(list.Id);
+        Assert.Equal(HttpStatusCode.NoContent, second.StatusCode);
+        Assert.Equal(0, await TaskListsApi.CountTasksAsync(factory, list.Id));
     }
 
     [Fact]
-    public async Task DeleteList_ListDeletedOnAnotherDeviceAfterItWasRead_RetriesAndReturns404()
+    public async Task DeleteList_ListDeletedOnAnotherDeviceMeanwhile_Returns409Then404()
     {
         var race = new ConcurrentWriteInterceptor(factory.ConnectionString, ConcurrentWriteInterceptor.DeletesFrom("Tasks"));
         await using var host = race.CreateHost(factory);
@@ -86,55 +83,41 @@ public sealed class DeleteTaskListTests(ApiFactory factory) : IClassFixture<ApiF
 
         using var response = await client.Http.DeleteListAsync(list.Id);
 
-        var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.NotFound);
-        Assert.Equal("List not found.", problem.GetProperty("detail").GetString());
+        await AuthApi.ReadProblemAsync(response, HttpStatusCode.Conflict);
         Assert.Equal(1, race.Fired);
-        Assert.Null(await TaskListsApi.FindListAsync(factory, list.Id));
+        using var second = await client.Http.DeleteListAsync(list.Id);
+        await AuthApi.ReadProblemAsync(second, HttpStatusCode.NotFound);
     }
 
     [Fact]
-    public async Task DeleteList_TaskAddedOnAnotherDeviceBeforeListDelete_RetriesAndReturns204()
+    public async Task DeleteList_TaskStillReferencesList_LogsWarningNamingTheForeignKey()
     {
+        // Looks the same as a bug that forgets to delete the tasks, which must be visible in the logs.
+        var logs = new CapturingLoggerProvider();
         var race = new ConcurrentWriteInterceptor(
             factory.ConnectionString,
             ConcurrentWriteInterceptor.DeletesFrom("TaskLists"));
-        await using var host = race.CreateHost(factory);
+        await using var raceHost = race.CreateHost(factory);
+        await using var host = raceHost.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services => services.AddSingleton<ILoggerProvider>(logs)));
         using var client = host.CreateCookieClient(factory.Time);
-        var user = await client.RegisterAndLoginAsync(host);
-        var list = await client.Http.CreateListOkAsync("Work");
-        await TaskListsApi.AddTasksAsync(factory, user.Id, list.Id, open: 2, completed: 1);
-        race.Sql = InsertTaskSql(user.Id, list.Id);
+        await client.RegisterAndLoginAsync(host);
+        var list = await client.Http.CreateListOkAsync("Very private name");
+        race.Sql = $"""
+            INSERT INTO Tasks (Id, UserId, ListId, Title, Priority, IsCompleted, CreatedAt, UpdatedAt)
+            SELECT NEWID(), UserId, Id, N'Very private title', 2, 0, SYSUTCDATETIME(), SYSUTCDATETIME()
+            FROM TaskLists WHERE Id = '{list.Id}';
+            """;
 
         using var response = await client.Http.DeleteListAsync(list.Id);
 
-        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        Assert.Equal(1, race.Fired);
-        Assert.Null(await TaskListsApi.FindListAsync(factory, list.Id));
-        Assert.Equal(0, await TaskListsApi.CountTasksAsync(factory, list.Id));
-    }
-
-    [Fact]
-    public async Task DeleteList_TaskAddedOnAnotherDeviceOnEveryAttempt_Returns409AndDeletesNothing()
-    {
-        var race = new ConcurrentWriteInterceptor(
-            factory.ConnectionString,
-            ConcurrentWriteInterceptor.DeletesFrom("TaskLists"),
-            everyTime: true);
-        await using var host = race.CreateHost(factory);
-        using var client = host.CreateCookieClient(factory.Time);
-        var user = await client.RegisterAndLoginAsync(host);
-        var list = await client.Http.CreateListOkAsync("Work");
-        await TaskListsApi.AddTasksAsync(factory, user.Id, list.Id, open: 2, completed: 1);
-        race.Sql = InsertTaskSql(user.Id, list.Id);
-
-        using var response = await client.Http.DeleteListAsync(list.Id);
-
-        var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.Conflict);
-        Assert.Equal(AppDbContext.ConcurrentChangeMessage, problem.GetProperty("detail").GetString());
-        Assert.Equal(2, race.Fired);
-        Assert.NotNull(await TaskListsApi.FindListAsync(factory, list.Id));
-        // The 3 original tasks were rolled back; the other device's 2 tasks are its own committed writes.
-        Assert.Equal(3 + race.Fired, await TaskListsApi.CountTasksAsync(factory, list.Id));
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var entry = Assert.Single(logs.Entries, e => e.Category == typeof(ExceptionHandler).FullName);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("FK_Tasks_TaskLists_ListId", entry.Exception?.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            logs.Entries,
+            e => $"{e.Message} {e.Exception}".Contains("Very private", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -195,10 +178,4 @@ public sealed class DeleteTaskListTests(ApiFactory factory) : IClassFixture<ApiF
 
         await AuthApi.ReadProblemAsync(response, HttpStatusCode.Unauthorized);
     }
-
-    // Like adding a task on another device (POST /task-lists/{id}/tasks), committed on its own connection.
-    private static string InsertTaskSql(Guid userId, Guid listId) => $"""
-        INSERT INTO Tasks (Id, UserId, ListId, Title, Notes, DueDate, Priority, IsCompleted, CompletedAt, CreatedAt, UpdatedAt)
-        VALUES (NEWID(), '{userId}', '{listId}', N'From another device', NULL, NULL, 2, 0, NULL, SYSUTCDATETIME(), SYSUTCDATETIME());
-        """;
 }

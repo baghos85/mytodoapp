@@ -170,7 +170,7 @@ public sealed class IdentityServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteUserAndDataAsync_UserChangesOnEveryAttempt_RetriesOnceThenThrowsConflictAndDeletesNothing()
+    public async Task DeleteUserAndDataAsync_UserChangedMeanwhile_ThrowsConflictWithoutRetryAndDeletesNothing()
     {
         var userId = await CreateUserAsync("ada@example.com");
         await AddListWithTaskAsync(userId);
@@ -185,7 +185,7 @@ public sealed class IdentityServiceTests : IDisposable
             Assert.Equal(AppDbContext.ConcurrentChangeMessage, exception.Message);
         }
 
-        Assert.Equal(2, userManager.DeleteCalls);
+        Assert.Equal(1, userManager.DeleteCalls);
         await using var context = _database.CreateContext();
         Assert.True(await context.Users.AnyAsync(u => u.Id == userId, Ct));
         Assert.Equal(2, await context.TaskLists.CountAsync(l => l.UserId == userId, Ct));

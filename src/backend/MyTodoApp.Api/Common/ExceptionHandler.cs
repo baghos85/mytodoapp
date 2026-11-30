@@ -10,6 +10,7 @@ namespace MyTodoApp.Api.Common;
 /// (404 / 409 / 403 / 400 with <c>errors[field]</c>) and request binding errors (<see cref="BadHttpRequestException"/>)
 /// to their own status (400) without the framework's message. Anything else becomes a generic 500 that never
 /// contains the exception message or stack trace, and is logged at Error with the trace id returned to the client.
+/// A conflict with a technical cause (a lost race, or a bug that looks like one) is logged at Warning with that cause.
 /// </summary>
 public sealed partial class ExceptionHandler(
     IProblemDetailsService problemDetailsService,
@@ -38,6 +39,15 @@ public sealed partial class ExceptionHandler(
             _ => CreateUnexpectedErrorProblem(httpContext, exception),
         };
 
+        if (exception is ConflictException { InnerException: { } cause })
+        {
+            LogConflictCause(
+                cause,
+                httpContext.Request.Method,
+                httpContext.Request.Path,
+                ProblemDetailsWriter.GetTraceId(httpContext));
+        }
+
         await ProblemDetailsWriter.WriteAsync(httpContext, problemDetailsService, problem, cancellationToken);
         return true;
     }
@@ -58,6 +68,12 @@ public sealed partial class ExceptionHandler(
             Title = UnexpectedErrorTitle,
         };
     }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Concurrent change conflict while handling {RequestMethod} {RequestPath} (trace id {TraceId})")]
+    private partial void LogConflictCause(
+        Exception exception, string requestMethod, PathString requestPath, string traceId);
 
     [LoggerMessage(
         Level = LogLevel.Error,

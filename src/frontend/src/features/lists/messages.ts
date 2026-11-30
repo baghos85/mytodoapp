@@ -16,6 +16,10 @@ const INBOX_RENAME_MESSAGE = 'The Inbox list cannot be renamed.';
 /** Shown when a rename / delete got `404`: the list was deleted elsewhere (or is not the user's). */
 export const LIST_GONE_MESSAGE = 'This list no longer exists.';
 
+/** `409` from delete: the list changed on another device meanwhile; nothing was deleted (SPEC 4.5). */
+export const DELETE_CONFLICT_MESSAGE =
+  'This changed on another device. Please check and try again.';
+
 /** Accessible count, e.g. "3 open tasks" (SPEC 6.2 Counts). */
 export function openTaskCountLabel(count: number): string {
   return `${count} open ${count === 1 ? 'task' : 'tasks'}`;
@@ -35,6 +39,11 @@ export function listErrorMessage(error: unknown): string {
       : "Couldn't reach the server. Check your connection and try again.";
   }
   return 'Something went wrong. Please try again.';
+}
+
+/** `409` from delete (the dialog never sends the Inbox, so it is always a concurrent change). */
+export function isDeleteConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409;
 }
 
 /** `404` from rename / delete (SPEC 4.1: missing or not owned; the `detail` text is not relied on). */

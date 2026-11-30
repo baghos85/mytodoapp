@@ -43,6 +43,12 @@ Stop and remove the stack (and the database volume) with `docker compose down -v
   selectors, no sleeps (Playwright auto-waits).
 - Don't depend on the real date: create dated tasks through the UI (quick add = today, "Add task" on
   Upcoming = tomorrow), which uses the app's own notion of today.
+- Service worker (`support/pwa.ts`): it only exists in the production build that compose serves, not in
+  the Vite dev server. Call `waitForServiceWorkerControl(page)` before loading the data a test needs
+  offline (with `registerType: 'prompt'` the first visit isn't controlled, so it reloads once), then
+  `expectApiPathsCached(page, [...])` before `context.setOffline(true)`: the worker stores a response
+  after the page has it. Not automatable, so not covered: install prompts, iOS "Add to Home Screen" and
+  the update prompt (unit-tested in `UpdatePrompt.test.tsx`).
 - Accessibility: `expectNoSeriousA11yViolations(page)` (axe, WCAG 2.2 A/AA tags) fails on `serious` /
   `critical` violations. Disabling a rule needs a comment and an `accessibility` issue.
 - The compose `api` service raises the auth rate limit (`RateLimiting__Auth__PermitLimit`, default 1000,
@@ -57,6 +63,12 @@ Stop and remove the stack (and the database volume) with `docker compose down -v
 | `task-dialog.spec.ts` | Upcoming "Add task" (Inbox, tomorrow) → edit title + priority → delete with confirmation |
 | `accounts.spec.ts` | Sign out → protected route → `/login?returnUrl=` → wrong password → sign in returns; delete account |
 | `offline.spec.ts` | Offline banner, quick add and checkboxes disabled; enabled again online |
+| `pwa.spec.ts` | Service worker controls the app → load Today + a list → offline **reload**: app shell, banner, the task and the list from the cache (#60) |
+| `pwa.spec.ts` | Offline, a page never loaded (Completed) → "This page isn't available offline." |
+| `pwa.spec.ts` | Sign out → `api-v1` cache has no entries → offline `/today` shows nothing of the previous user |
+| `pwa.spec.ts` | `test.fixme` (bug #66): a response still on its way during sign out must not be cached afterwards (desktop project only) |
+| `pwa.spec.ts` | `GET /manifest.webmanifest`: `application/manifest+json`, name, short name, `start_url`, `display`, 192 / 512 / maskable icons, every icon `200` |
+| `pwa.spec.ts` | Signed out, offline reload of `/login` and `/register` → "You need a connection to sign in.", submit disabled |
 | `isolation.spec.ts` | A second user (own browser context) never sees the first user's tasks, not even by id |
 | `sidebar-layout.spec.ts` | 100 lists (seeded via API): desktop sidebar and tablet drawer don't scroll as a whole; only the Lists section does, Privacy / Close stay in view (desktop project only) |
 | `drawer-focus.spec.ts` | Tablet drawer → "+ New list" → Save: the new list's heading has focus, not "Open navigation" (#54, desktop project only) |

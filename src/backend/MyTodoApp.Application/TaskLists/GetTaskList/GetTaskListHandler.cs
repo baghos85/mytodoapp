@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using MyTodoApp.Application.Common;
-using MyTodoApp.Application.TaskLists.GetTaskLists;
+using MyTodoApp.Application.TaskLists.Common;
 using MyTodoApp.Domain.TaskLists;
 
 namespace MyTodoApp.Application.TaskLists.GetTaskList;

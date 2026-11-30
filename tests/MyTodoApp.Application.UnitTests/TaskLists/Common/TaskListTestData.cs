@@ -3,7 +3,7 @@ using MyTodoApp.Application.UnitTests.Common;
 using MyTodoApp.Domain.TaskLists;
 using MyTodoApp.Domain.Tasks;
 
-namespace MyTodoApp.Application.UnitTests.TaskLists;
+namespace MyTodoApp.Application.UnitTests.TaskLists.Common;
 
 /// <summary>Arrange helpers for the task-list handler tests; each saves through its own context.</summary>
 internal static class TaskListTestData

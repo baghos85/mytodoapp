@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using MyTodoApp.Application.Common;
-using MyTodoApp.Application.Tasks.GetListTasks;
-using MyTodoApp.Application.Tasks.GetTask;
+using MyTodoApp.Application.Tasks.Common;
 
 namespace MyTodoApp.Application.Tasks.GetCompletedTasks;
 

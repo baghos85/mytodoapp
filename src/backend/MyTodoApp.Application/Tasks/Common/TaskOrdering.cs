@@ -1,6 +1,6 @@
 using MyTodoApp.Domain.Tasks;
 
-namespace MyTodoApp.Application.Tasks.GetListTasks;
+namespace MyTodoApp.Application.Tasks.Common;
 
 /// <summary>Deterministic task sort orders (SPEC 5.4); the final tie-breaker is always <c>id</c> ascending.</summary>
 public static class TaskOrdering

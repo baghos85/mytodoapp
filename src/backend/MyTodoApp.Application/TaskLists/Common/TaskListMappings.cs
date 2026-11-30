@@ -1,7 +1,7 @@
 using MyTodoApp.Domain.TaskLists;
 using MyTodoApp.Domain.Tasks;
 
-namespace MyTodoApp.Application.TaskLists.GetTaskLists;
+namespace MyTodoApp.Application.TaskLists.Common;
 
 /// <summary>Hand-written mapping from <see cref="TaskList"/> to <see cref="TaskListDto"/> (no AutoMapper).</summary>
 public static class TaskListMappings

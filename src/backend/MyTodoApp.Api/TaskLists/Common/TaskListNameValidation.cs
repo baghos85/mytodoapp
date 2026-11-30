@@ -1,7 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using MyTodoApp.Domain.TaskLists;
 
-namespace MyTodoApp.Api.TaskLists;
+namespace MyTodoApp.Api.TaskLists.Common;
 
 /// <summary>
 /// The list name rule shared by the create and rename requests (SPEC 5.5): required, 1 to 100 characters after

@@ -1,8 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using MyTodoApp.Application.Common;
 using MyTodoApp.Application.Common.Time;
-using MyTodoApp.Application.Tasks.GetListTasks;
-using MyTodoApp.Application.Tasks.GetTask;
+using MyTodoApp.Application.Tasks.Common;
 using MyTodoApp.Domain.Common;
 
 namespace MyTodoApp.Application.Tasks.GetUpcomingTasks;

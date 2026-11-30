@@ -1,7 +1,8 @@
+using MyTodoApp.Application.Tasks.Common;
 using MyTodoApp.Application.Tasks.GetCompletedTasks;
-using MyTodoApp.Application.Tasks.GetListTasks;
 using MyTodoApp.Application.UnitTests.Common;
-using MyTodoApp.Application.UnitTests.TaskLists;
+using MyTodoApp.Application.UnitTests.TaskLists.Common;
+using MyTodoApp.Application.UnitTests.Tasks.Common;
 using MyTodoApp.Domain.Tasks;
 
 namespace MyTodoApp.Application.UnitTests.Tasks.GetCompletedTasks;
@@ -38,7 +39,7 @@ public sealed class GetCompletedTasksHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task HandleAsync_SeveralTasks_SortedByCompletedAtDescThenId()
+    public async Task HandleAsync_SeveralTasks_SortedByCompletedAtDesc()
     {
         var userId = await _database.AddUserAsync(Ct);
         var inbox = await _database.GetInboxAsync(userId, Ct);
@@ -49,11 +50,13 @@ public sealed class GetCompletedTasksHandlerTests : IDisposable
         var tieB = await _database.AddTaskAsync(userId, inbox.Id, Ct, completed: true, priority: TaskPriority.Low);
         _database.Time.Advance(TimeSpan.FromMinutes(5));
         var latest = await _database.AddTaskAsync(userId, work.Id, Ct, completed: true);
-        var ties = new[] { tieA.Id, tieB.Id }.OrderBy(id => id.ToString(), StringComparer.Ordinal);
 
         var result = await HandleAsync(userId);
 
-        Assert.Equal([latest.Id, .. ties, first.Id], result.Items.Select(t => t.Id));
+        Guid[] ids = [.. result.Items.Select(t => t.Id)];
+        // Full ties: the id order differs between SQLite and SQL Server (SPEC 5.4), so only their position is asserted.
+        Assert.Equivalent(new[] { tieA.Id, tieB.Id }, ids[1..3], strict: true);
+        Assert.Equal([latest.Id, .. ids[1..3], first.Id], ids);
     }
 
     [Fact]

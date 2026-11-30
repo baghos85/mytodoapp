@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using MyTodoApp.Domain.Tasks;
 
-namespace MyTodoApp.Api.Tasks;
+namespace MyTodoApp.Api.Tasks.Common;
 
 /// <summary>
 /// Task field rules shared by the create and update requests (SPEC 4.6, 5.5). <c>dueDate</c> and <c>priority</c> are
@@ -67,10 +67,10 @@ internal static class TaskFieldValidation
         && date >= TodoTask.MinDueDate
         && date <= TodoTask.MaxDueDate;
 
-    // Only the names in the JSON contract ("low", "medium", "high"; any casing), never numbers.
+    // Exactly the names in the JSON contract ("low", "medium", "high"; case-sensitive, ADR-026), never numbers.
     private static bool TryParsePriority(string value, out TaskPriority priority)
     {
-        priority = value.ToLowerInvariant() switch
+        priority = value switch
         {
             "low" => TaskPriority.Low,
             "medium" => TaskPriority.Medium,

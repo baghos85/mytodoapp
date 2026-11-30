@@ -13,6 +13,7 @@ namespace MyTodoApp.Api.Accounts.DeleteAccount;
 /// Endpoint 21, <c>DELETE /api/v1/auth/me</c> (rate-limited): verifies the password, deletes the account and all its
 /// data, then signs out (cookie expired). <c>204</c>; <c>400 errors.password</c> if missing (also with no body at
 /// all) or wrong; <c>401</c> if not signed in or if the user no longer exists (like <c>GET /me</c>).
+/// The body check runs first, so a deleted user (cookie still valid) without a body gets <c>400</c>, not <c>401</c>.
 /// </summary>
 public static class DeleteAccountEndpoint
 {

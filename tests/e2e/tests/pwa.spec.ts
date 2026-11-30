@@ -108,7 +108,7 @@ test('signing out empties the api-v1 cache; offline, Today shows nothing of the 
 
   await test.step('sign out (online): api-v1 has no entries', async () => {
     // Sign out once the Account page's own requests are done: a response still on its way during sign out
-    // is the race in #66 (covered by the test.fixme below), not what this journey checks.
+    // is the race in #66 (covered by the test below), not what this journey checks.
     const pendingApiRequests = trackPendingApiRequests(page);
     await page.goto('/account');
     await expect(pageHeading(page, 'Account')).toBeVisible();
@@ -139,13 +139,12 @@ test('signing out empties the api-v1 cache; offline, Today shows nothing of the 
 
 // SPEC 7.2: a GET the server answered while still signed in, whose response reaches the service worker
 // only after sign out cleared `api-v1`, must not be stored there. Cancelling the queries aborts the page's
-// fetch but not the service worker's, and Workbox caches the late `200`.
-// Bug #66 (https://github.com/baghos85/mytodoapp/issues/66): remove `fixme` once it is fixed.
+// fetch but not the service worker's; the API cache session plugin keeps the late `200` out (#66, ADR-028).
 test.describe('sign out while a response is on its way', () => {
   // The desktop sidebar loads lists and the Today count on /account; the mobile Account page loads neither.
   test.skip(({ isMobile }) => isMobile, 'No sidebar requests on the mobile Account page');
 
-  test.fixme('a response still on its way when signing out is not stored in api-v1 afterwards', async ({
+  test('a response still on its way when signing out is not stored in api-v1 afterwards', async ({
     page,
     context,
   }) => {

@@ -221,6 +221,104 @@ public sealed class DeleteAccountTests(ApiFactory factory) : IClassFixture<ApiFa
         Assert.DoesNotContain(logs.Entries, e => e.Message.Contains(user.Password, StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task DeleteMe_TaskDeletedOnAnotherDeviceAfterIdsWereRead_Returns204AndDeletesEverything()
+    {
+        var race = new ConcurrentWriteInterceptor(factory.ConnectionString, ConcurrentWriteInterceptor.DeletesFrom("Tasks"));
+        await using var host = race.CreateHost(factory);
+        using var client = host.CreateCookieClient(factory.Time);
+        var user = await client.RegisterAndLoginAsync(host);
+        await AddListWithTasksAsync(user.Id);
+        race.Sql = $"DELETE TOP (1) FROM Tasks WHERE UserId = '{user.Id}'";
+
+        using var response = await client.Http.DeleteMeWithPasswordAsync(user.Password);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(1, race.Fired);
+        await AssertUserAndDataDeletedAsync(user.Id);
+    }
+
+    [Fact]
+    public async Task DeleteMe_TaskAddedOnAnotherDeviceBeforeListsDelete_RetriesAndReturns204()
+    {
+        var race = new ConcurrentWriteInterceptor(
+            factory.ConnectionString,
+            ConcurrentWriteInterceptor.DeletesFrom("TaskLists"));
+        await using var host = race.CreateHost(factory);
+        using var client = host.CreateCookieClient(factory.Time);
+        var user = await client.RegisterAndLoginAsync(host);
+        await AddListWithTasksAsync(user.Id);
+        // Into the Inbox: the lists are not deleted yet, so the insert's foreign key check doesn't wait for this delete.
+        race.Sql = $"""
+            INSERT INTO Tasks (Id, UserId, ListId, Title, Priority, IsCompleted, CreatedAt, UpdatedAt)
+            SELECT NEWID(), UserId, Id, N'From another device', 2, 0, SYSUTCDATETIME(), SYSUTCDATETIME()
+            FROM TaskLists WHERE UserId = '{user.Id}' AND IsDefault = 1;
+            """;
+
+        using var response = await client.Http.DeleteMeWithPasswordAsync(user.Password);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(1, race.Fired);
+        await AssertUserAndDataDeletedAsync(user.Id);
+    }
+
+    [Fact]
+    public async Task DeleteMe_UserChangedOnAnotherDeviceOnce_RetriesAndReturns204()
+    {
+        var race = new ConcurrentWriteInterceptor(
+            factory.ConnectionString,
+            ConcurrentWriteInterceptor.DeletesFrom("AspNetUsers"));
+        await using var host = race.CreateHost(factory);
+        using var client = host.CreateCookieClient(factory.Time);
+        var user = await client.RegisterAndLoginAsync(host);
+        await AddListWithTasksAsync(user.Id);
+        race.Sql = ChangeConcurrencyStampSql(user.Id);
+
+        using var response = await client.Http.DeleteMeWithPasswordAsync(user.Password);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(1, race.Fired);
+        await AssertUserAndDataDeletedAsync(user.Id);
+    }
+
+    [Fact]
+    public async Task DeleteMe_UserChangedOnAnotherDeviceOnEveryAttempt_Returns409AndDeletesNothing()
+    {
+        var race = new ConcurrentWriteInterceptor(
+            factory.ConnectionString,
+            ConcurrentWriteInterceptor.DeletesFrom("AspNetUsers"),
+            everyTime: true);
+        await using var host = race.CreateHost(factory);
+        using var client = host.CreateCookieClient(factory.Time);
+        var user = await client.RegisterAndLoginAsync(host);
+        await AddListWithTasksAsync(user.Id);
+        race.Sql = ChangeConcurrencyStampSql(user.Id);
+
+        using var response = await client.Http.DeleteMeWithPasswordAsync(user.Password);
+
+        var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.Conflict);
+        Assert.Equal(AppDbContext.ConcurrentChangeMessage, problem.GetProperty("detail").GetString());
+        Assert.Equal(2, race.Fired);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.True(await context.Users.AnyAsync(u => u.Id == user.Id, Ct));
+        Assert.Equal(2, await context.TaskLists.CountAsync(l => l.UserId == user.Id, Ct));
+        Assert.Equal(3, await context.Tasks.CountAsync(t => t.UserId == user.Id, Ct));
+    }
+
+    // Like a sign-in on another device: Identity updates the user row, so the loaded ConcurrencyStamp is stale.
+    private static string ChangeConcurrencyStampSql(Guid userId) =>
+        $"UPDATE AspNetUsers SET ConcurrencyStamp = CONVERT(nvarchar(36), NEWID()) WHERE Id = '{userId}'";
+
+    private async Task AssertUserAndDataDeletedAsync(Guid userId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.False(await context.Users.AnyAsync(u => u.Id == userId, Ct));
+        Assert.False(await context.TaskLists.AnyAsync(l => l.UserId == userId, Ct));
+        Assert.False(await context.Tasks.AnyAsync(t => t.UserId == userId, Ct));
+    }
+
     private async Task AssertUserExistsAsync(Guid userId)
     {
         await using var scope = factory.Services.CreateAsyncScope();

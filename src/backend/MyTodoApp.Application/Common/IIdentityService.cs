@@ -22,5 +22,8 @@ public interface IIdentityService
     /// Permanently deletes the user's tasks, then their lists, then the Identity user, in one transaction
     /// (SPEC 10.4). Does nothing if the user doesn't exist.
     /// </summary>
+    /// <exception cref="Domain.Common.ConflictException">
+    /// The user's data kept changing concurrently (retried once first); nothing is deleted.
+    /// </exception>
     Task DeleteUserAndDataAsync(Guid userId, CancellationToken ct);
 }

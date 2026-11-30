@@ -721,9 +721,9 @@ Indexes and delete behaviour:
 
 **No database cascades between our tables (ADR-029).** SQL Server runs `ON DELETE CASCADE` as a serializable range scan: its key-range locks reach the next key (another user's row) and blocked or deadlocked other users' writes (#70). Deletes go by primary key (clustered index seeks), so only the deleted rows are locked. Identity's own claims/logins/tokens cascades stay (tables unused in v1).
 
-**Account deletion** (`IdentityService.DeleteUserAndDataAsync`): inside the execution strategy, one transaction: load the user's tasks and lists, `RemoveRange` both and `SaveChangesAsync` (EF deletes tasks before lists, one `DELETE ... WHERE Id = @p` per row), `UserManager.DeleteAsync(user)`, commit.
+**Account deletion** (`IdentityService.DeleteUserAndDataAsync`) and **list deletion** (`DeleteTaskListHandler`) run in `IAppDbContext.ExecuteInTransactionAsync`: one transaction inside the execution strategy. If it loses a race with another write by the same user, it is rolled back and run once more with a fresh load, then fails with `ConflictException` (ADR-029). Steps: read the ids of the tasks and delete them with `DeleteTasksByIdAsync` (key-only stubs, one `DELETE ... WHERE Id = @p` per row, batched), then delete the list(s) by primary key; account deletion then calls `UserManager.DeleteAsync(user)`. Don't use set-based deletes here: they can be planned as scans that wait for other users' rows.
 
-**List deletion** (`DeleteTaskListHandler`): load the list's tasks, remove them and the list, one `SaveChangesAsync` (one transaction).
+Read committed snapshot is assumed to be on (Azure SQL default; EF enables it on databases it creates elsewhere), so reads take no row locks.
 
 ### 10.5 Database migrations (ADR-018)
 | Option | Problem |

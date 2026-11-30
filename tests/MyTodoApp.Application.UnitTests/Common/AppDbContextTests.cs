@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using MyTodoApp.Domain.Common;
 using MyTodoApp.Domain.TaskLists;
 using MyTodoApp.Domain.Tasks;
 using MyTodoApp.Infrastructure.Common;
@@ -184,6 +185,131 @@ public sealed class AppDbContextTests : IDisposable
             () => scope.ServiceProvider.GetRequiredService<AppDbContext>());
 
         Assert.Contains("ConnectionStrings:AppDb", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ExecuteInTransactionAsync_LosesRaceOnce_RollsBackRetriesWithEmptyTrackerAndCommits()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var userId = await _database.AddUserAsync(ct);
+        var attempts = 0;
+        var trackedAtStart = new List<int>();
+
+        await using (var context = _database.CreateContext())
+        {
+            await context.ExecuteInTransactionAsync(
+                async token =>
+                {
+                    attempts++;
+                    trackedAtStart.Add(context.ChangeTracker.Entries().Count());
+                    context.TaskLists.Add(TaskList.Create(userId, $"Attempt {attempts}", _database.Time.GetUtcNow()));
+                    await context.SaveChangesAsync(token);
+                    if (attempts == 1)
+                    {
+                        throw new DbUpdateConcurrencyException("Lost race.");
+                    }
+                },
+                ct);
+        }
+
+        Assert.Equal(2, attempts);
+        Assert.Equal([0, 0], trackedAtStart);
+        await using var fresh = _database.CreateContext();
+        Assert.Equal(
+            ["Attempt 2"],
+            await fresh.TaskLists.Where(l => l.UserId == userId && !l.IsDefault).Select(l => l.Name).ToListAsync(ct));
+    }
+
+    [Fact]
+    public async Task ExecuteInTransactionAsync_LosesRaceOnEveryAttempt_ThrowsConflictAndKeepsNothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var userId = await _database.AddUserAsync(ct);
+        var attempts = 0;
+
+        await using (var context = _database.CreateContext())
+        {
+            var exception = await Assert.ThrowsAsync<ConflictException>(() => context.ExecuteInTransactionAsync(
+                async token =>
+                {
+                    attempts++;
+                    context.TaskLists.Add(TaskList.Create(userId, $"Attempt {attempts}", _database.Time.GetUtcNow()));
+                    await context.SaveChangesAsync(token);
+                    throw new DbUpdateConcurrencyException("Lost race.");
+                },
+                ct));
+
+            Assert.Equal(AppDbContext.ConcurrentChangeMessage, exception.Message);
+        }
+
+        Assert.Equal(2, attempts);
+        await using var fresh = _database.CreateContext();
+        Assert.False(await fresh.TaskLists.AnyAsync(l => l.UserId == userId && !l.IsDefault, ct));
+    }
+
+    [Fact]
+    public async Task ExecuteInTransactionAsync_OtherException_PropagatesWithoutRetryAndRollsBack()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var userId = await _database.AddUserAsync(ct);
+        var attempts = 0;
+
+        await using (var context = _database.CreateContext())
+        {
+            await Assert.ThrowsAsync<TaskListNotFoundException>(() => context.ExecuteInTransactionAsync(
+                async token =>
+                {
+                    attempts++;
+                    context.TaskLists.Add(TaskList.Create(userId, "Partial", _database.Time.GetUtcNow()));
+                    await context.SaveChangesAsync(token);
+                    throw new TaskListNotFoundException();
+                },
+                ct));
+        }
+
+        Assert.Equal(1, attempts);
+        await using var fresh = _database.CreateContext();
+        Assert.False(await fresh.TaskLists.AnyAsync(l => l.UserId == userId && !l.IsDefault, ct));
+    }
+
+    [Fact]
+    public async Task DeleteTasksByIdAsync_MoreThanOneChunk_DeletesExactlyThoseTasksAndTracksNothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var userId = await _database.AddUserAsync(ct);
+        var ids = await AddInboxTasksAsync(userId, 1_002, ct);
+
+        await using (var context = _database.CreateContext())
+        {
+            await context.DeleteTasksByIdAsync(ids.Skip(1).ToList(), ct);
+            Assert.Empty(context.ChangeTracker.Entries());
+        }
+
+        await using var fresh = _database.CreateContext();
+        Assert.Equal([ids[0]], await fresh.Tasks.Select(t => t.Id).ToListAsync(ct));
+    }
+
+    [Fact]
+    public async Task DeleteTasksByIdAsync_TaskAlreadyDeleted_ThrowsConcurrencyException()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = _database.CreateContext();
+
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(
+            () => context.DeleteTasksByIdAsync([Guid.CreateVersion7()], ct));
+    }
+
+    private async Task<List<Guid>> AddInboxTasksAsync(Guid userId, int count, CancellationToken ct)
+    {
+        await using var context = _database.CreateContext();
+        var inbox = await context.TaskLists.SingleAsync(l => l.UserId == userId && l.IsDefault, ct);
+        var now = _database.Time.GetUtcNow();
+        var tasks = Enumerable.Range(0, count)
+            .Select(i => TodoTask.Create(userId, inbox.Id, $"Task {i}", null, null, TaskPriority.Medium, now))
+            .ToList();
+        context.Tasks.AddRange(tasks);
+        await context.SaveChangesAsync(ct);
+        return tasks.ConvertAll(t => t.Id);
     }
 
     private static User NewUser(string email) => new()

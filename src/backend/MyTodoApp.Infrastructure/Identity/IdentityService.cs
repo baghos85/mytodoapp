@@ -11,6 +11,9 @@ namespace MyTodoApp.Infrastructure.Identity;
 /// </summary>
 internal sealed class IdentityService(UserManager<User> userManager, AppDbContext context) : IIdentityService
 {
+    /// <summary>Identity's error code when the user row's <c>ConcurrencyStamp</c> changed since it was loaded.</summary>
+    internal const string ConcurrencyFailureCode = nameof(IdentityErrorDescriber.ConcurrencyFailure);
+
     public async Task<string?> FindEmailAsync(Guid userId, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -32,43 +35,42 @@ internal sealed class IdentityService(UserManager<User> userManager, AppDbContex
     }
 
     /// <summary>
-    /// Inside the execution strategy (retry on transient SQL errors, SPEC 10.4), one transaction: delete the user's
-    /// tasks, their lists, then the Identity user (its claims, logins and tokens cascade; unused in v1).
-    /// Tasks and lists have no database cascade and are deleted by primary key (ADR-029), so every <c>DELETE</c> is a
-    /// clustered index seek that locks only this user's rows: no key-range locks from cascades and no table scans
-    /// that lock other users' rows (#70). Reading them first holds no locks until commit.
+    /// One transaction (<see cref="AppDbContext.ExecuteInTransactionAsync"/>: execution strategy, one retry after a
+    /// lost race, then <c>409</c>): delete the user's tasks, their lists, then the Identity user (its claims, logins
+    /// and tokens cascade; unused in v1). Tasks and lists are deleted explicitly, row by row by
+    /// primary key (ADR-029), so no statement scans and locks other users' rows (#70).
+    /// If the user row changed meanwhile (e.g. a sign-in on another device), Identity reports a concurrency failure,
+    /// which counts as a lost race.
     /// </summary>
-    public async Task DeleteUserAndDataAsync(Guid userId, CancellationToken ct)
-    {
-        var strategy = context.Database.CreateExecutionStrategy();
-        await strategy.ExecuteAsync(
-            userId,
-            async (_, id, token) =>
+    public Task DeleteUserAndDataAsync(Guid userId, CancellationToken ct) =>
+        context.ExecuteInTransactionAsync(
+            async token =>
             {
-                // A retried attempt must not see entities tracked by the failed one.
-                context.ChangeTracker.Clear();
-                await using var transaction = await context.Database.BeginTransactionAsync(token);
-
-                context.Tasks.RemoveRange(await context.Tasks.Where(t => t.UserId == id).ToListAsync(token));
-                context.TaskLists.RemoveRange(await context.TaskLists.Where(l => l.UserId == id).ToListAsync(token));
+                var taskIds = await context.Tasks.Where(t => t.UserId == userId).Select(t => t.Id).ToListAsync(token);
+                await context.DeleteTasksByIdAsync(taskIds, token);
+                // At most ~100 small rows (SPEC 3.4), so the lists are simply loaded.
+                context.TaskLists.RemoveRange(
+                    await context.TaskLists.Where(l => l.UserId == userId).ToListAsync(token));
                 await context.SaveChangesAsync(token);
 
-                var user = await userManager.FindByIdAsync(id.ToString());
-                if (user is not null)
+                var user = await userManager.FindByIdAsync(userId.ToString());
+                if (user is null)
                 {
-                    var result = await userManager.DeleteAsync(user);
-                    if (!result.Succeeded)
-                    {
-                        // Error codes only: descriptions may contain user data.
-                        throw new InvalidOperationException(
-                            "Deleting the user failed: " + string.Join(", ", result.Errors.Select(e => e.Code)));
-                    }
+                    return;
                 }
 
-                await transaction.CommitAsync(token);
-                return true;
+                var result = await userManager.DeleteAsync(user);
+                if (result.Errors.Any(e => e.Code == ConcurrencyFailureCode))
+                {
+                    throw new DbUpdateConcurrencyException("The user changed while it was being deleted.");
+                }
+
+                if (!result.Succeeded)
+                {
+                    // Error codes only: descriptions may contain user data.
+                    throw new InvalidOperationException(
+                        "Deleting the user failed: " + string.Join(", ", result.Errors.Select(e => e.Code)));
+                }
             },
-            verifySucceeded: null,
             ct);
-    }
 }

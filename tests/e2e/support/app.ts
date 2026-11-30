@@ -61,3 +61,64 @@ export async function signOutFromAccountPage(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/login$/);
   await expect(pageHeading(page, 'Sign in')).toBeVisible();
 }
+
+/**
+ * Goes to `/lists` the way a user does: the bottom navigation's "Lists" on mobile (SPEC 6.2). The
+ * desktop sidebar has no link to `/lists` (its Lists section links each list), so desktop opens the URL.
+ */
+export async function openListsPage(page: Page, isMobile: boolean): Promise<void> {
+  if (isMobile) {
+    // A fresh test page is still `about:blank`: open the app first so the navigation exists.
+    if (!page.url().startsWith('http')) {
+      await page.goto('/today');
+      await expect(pageHeading(page, 'Today')).toBeVisible();
+    }
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Lists' }).click();
+  } else {
+    await page.goto('/lists');
+  }
+  await expect(page).toHaveURL(/\/lists$/);
+  await expect(pageHeading(page, 'Lists')).toBeVisible();
+}
+
+/** The desktop sidebar's "Lists" section (also in the tablet drawer; not on mobile). */
+export function sidebarLists(page: Page): Locator {
+  return page.getByRole('navigation', { name: 'Lists' });
+}
+
+/**
+ * A list's link with its open-task count, on `/lists` (`scope` = `main`) or in the sidebar. The
+ * accessible name is "<name>, <n> open task(s)" (SPEC 6.2 Counts, always a number incl. `0`).
+ */
+export function listLink(scope: Locator, name: string, openTasks: number): Locator {
+  const count = `${openTasks} open ${openTasks === 1 ? 'task' : 'tasks'}`;
+  return scope.getByRole('link', { name: `${name}, ${count}`, exact: true });
+}
+
+/** Any link to the list `name`, whatever its count (to assert that a list is gone). */
+export function anyListLink(scope: Locator, name: string): Locator {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return scope.getByRole('link', { name: new RegExp(`^${escaped}, \\d+ open tasks?$`) });
+}
+
+/** The list page's inline quick add (SPEC 6.3: no due date, Medium priority). */
+export function listQuickAddField(page: Page, listName: string): Locator {
+  return page.getByRole('textbox', { name: `Add a task to ${listName}`, exact: true });
+}
+
+/** Adds a task with the list page's quick add and waits until its row is shown. */
+export async function quickAddToList(page: Page, listName: string, title: string): Promise<void> {
+  const field = listQuickAddField(page, listName);
+  await field.fill(title);
+  await field.press('Enter');
+  await expect(taskCheckbox(page, title)).toBeVisible();
+  await expect(field).toHaveValue('');
+}
+
+/**
+ * Today's date (`YYYY-MM-DD`) in the browser's time zone (pinned in `playwright.config.ts`): the same
+ * date the app sends as "today" (SPEC 5.1), for the one journey that types a due date into the dialog.
+ */
+export function browserToday(page: Page): Promise<string> {
+  return page.evaluate(() => new Intl.DateTimeFormat('en-CA').format(new Date()));
+}

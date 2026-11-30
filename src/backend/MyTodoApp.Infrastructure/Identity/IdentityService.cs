@@ -18,6 +18,12 @@ internal sealed class IdentityService(UserManager<User> userManager, AppDbContex
         return user?.Email;
     }
 
+    public async Task<bool> UserExistsAsync(Guid userId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return await userManager.FindByIdAsync(userId.ToString()) is not null;
+    }
+
     public async Task<bool> CheckPasswordAsync(Guid userId, string password, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

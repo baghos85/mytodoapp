@@ -14,18 +14,70 @@ public sealed class GetTaskListHandlerTests : IDisposable
     public void Dispose() => _database.Dispose();
 
     [Fact]
-    public async Task HandleAsync_OwnList_ReturnsDtoWithOpenTaskCount()
+    public async Task HandleAsync_OwnList_ReturnsDtoWithOpenAndCompletedTaskCounts()
     {
         var userId = await _database.AddUserAsync(Ct);
         var list = await _database.AddListAsync(userId, "Work", Ct);
         await _database.AddTaskAsync(userId, list.Id, completed: false, Ct);
         await _database.AddTaskAsync(userId, list.Id, completed: true, Ct);
+        await _database.AddTaskAsync(userId, list.Id, completed: true, Ct);
 
         var result = await HandleAsync(userId, list.Id);
 
         Assert.Equal(
-            new TaskListDto(list.Id, "Work", false, 1, list.CreatedAt, list.UpdatedAt),
+            new TaskListDto(list.Id, "Work", false, 1, 2, list.CreatedAt, list.UpdatedAt),
             result);
+    }
+
+    [Fact]
+    public async Task HandleAsync_ListWithoutTasks_ReturnsZeroCounts()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var list = await _database.AddListAsync(userId, "Empty", Ct);
+
+        var result = await HandleAsync(userId, list.Id);
+
+        Assert.Equal(0, result.OpenTaskCount);
+        Assert.Equal(0, result.CompletedTaskCount);
+    }
+
+    [Fact]
+    public async Task HandleAsync_TasksMovedInAndOut_CountsOnlyTasksCurrentlyInTheList()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var inbox = await _database.GetInboxAsync(userId, Ct);
+        var work = await _database.AddListAsync(userId, "Work", Ct);
+        var movedIn = await _database.AddTaskAsync(userId, inbox.Id, completed: true, Ct);
+        var movedOut = await _database.AddTaskAsync(userId, work.Id, completed: true, Ct);
+        await using (var context = _database.CreateContext())
+        {
+            context.Tasks.AttachRange(movedIn, movedOut);
+            movedIn.MoveTo(work.Id, _database.Time.GetUtcNow());
+            movedOut.MoveTo(inbox.Id, _database.Time.GetUtcNow());
+            await context.SaveChangesAsync(Ct);
+        }
+
+        var result = await HandleAsync(userId, work.Id);
+
+        Assert.Equal(0, result.OpenTaskCount);
+        Assert.Equal(1, result.CompletedTaskCount);
+    }
+
+    [Fact]
+    public async Task HandleAsync_AnotherUserHasTasks_TheyAreNotCounted()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var otherId = await _database.AddUserAsync(Ct);
+        var list = await _database.AddListAsync(userId, "Work", Ct);
+        var otherList = await _database.AddListAsync(otherId, "Work", Ct);
+        await _database.AddTaskAsync(userId, list.Id, completed: true, Ct);
+        await _database.AddTaskAsync(otherId, otherList.Id, completed: true, Ct);
+        await _database.AddTaskAsync(otherId, otherList.Id, completed: false, Ct);
+
+        var result = await HandleAsync(userId, list.Id);
+
+        Assert.Equal(0, result.OpenTaskCount);
+        Assert.Equal(1, result.CompletedTaskCount);
     }
 
     [Fact]

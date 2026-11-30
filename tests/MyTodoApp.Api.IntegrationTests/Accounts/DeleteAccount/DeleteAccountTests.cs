@@ -97,6 +97,64 @@ public sealed class DeleteAccountTests(ApiFactory factory) : IClassFixture<ApiFa
         await AssertUserExistsAsync(user.Id);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeleteMe_NoBody_Returns400PasswordRequiredAndDeletesNothing(bool withJsonContentType)
+    {
+        using var client = factory.CreateCookieClient();
+        var user = await client.RegisterAndLoginAsync(factory);
+        using var request = new HttpRequestMessage(HttpMethod.Delete, AuthApi.MePath);
+        if (withJsonContentType)
+        {
+            request.Content = new StringContent(string.Empty, System.Text.Encoding.UTF8, "application/json");
+        }
+
+        using var response = await client.Http.SendAsync(request, Ct);
+
+        var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal(["password"], problem.GetProperty("errors").EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["Password is required."], AuthApi.Errors(problem, "password"));
+        await AssertUserExistsAsync(user.Id);
+    }
+
+    [Fact]
+    public async Task DeleteMe_JsonNullBody_Returns400PasswordRequiredAndDeletesNothing()
+    {
+        using var client = factory.CreateCookieClient();
+        var user = await client.RegisterAndLoginAsync(factory);
+
+        using var response = await client.Http.DeleteMeAsync("null");
+
+        var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal(["Password is required."], AuthApi.Errors(problem, "password"));
+        await AssertUserExistsAsync(user.Id);
+    }
+
+    [Fact]
+    public async Task DeleteMe_UserAlreadyDeletedWithCookieStillValid_Returns401()
+    {
+        using var client = factory.CreateCookieClient();
+        var user = await client.RegisterAndLoginAsync(factory);
+        var oldCookie = AuthApi.CookieName + "=" + client.Cookies.Cookies[AuthApi.CookieName];
+        using (var deleted = await client.Http.DeleteMeWithPasswordAsync(user.Password))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Delete, AuthApi.MePath)
+        {
+            Content = new StringContent(
+                System.Text.Json.JsonSerializer.Serialize(new { password = user.Password }),
+                System.Text.Encoding.UTF8,
+                "application/json"),
+        };
+        request.Headers.Add(HeaderNames.Cookie, oldCookie);
+        using var response = await client.Http.SendAsync(request, Ct);
+
+        await AuthApi.ReadProblemAsync(response, HttpStatusCode.Unauthorized);
+    }
+
     [Fact]
     public async Task DeleteMe_WrongPassword_Returns400IncorrectPasswordAndDeletesNothing()
     {

@@ -27,6 +27,7 @@ public sealed class CreateTaskListHandlerTests : IDisposable
         Assert.Equal("Groceries", result.Name);
         Assert.False(result.IsDefault);
         Assert.Equal(0, result.OpenTaskCount);
+        Assert.Equal(0, result.CompletedTaskCount);
         Assert.Equal(now, result.CreatedAt);
         Assert.Equal(now, result.UpdatedAt);
         Assert.Equal(7, result.Id.Version);

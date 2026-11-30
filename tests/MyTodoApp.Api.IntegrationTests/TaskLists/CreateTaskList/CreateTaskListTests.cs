@@ -1,8 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Net.Http.Headers;
+using MyTodoApp.Api.Common;
 using MyTodoApp.Api.IntegrationTests.Common;
 using MyTodoApp.Domain.TaskLists;
 using MyTodoApp.Infrastructure.Persistence;
@@ -151,6 +155,128 @@ public sealed class CreateTaskListTests(ApiFactory factory) : IClassFixture<ApiF
         using var response = await client.Http.CreateListAsync("Work");
 
         await AuthApi.ReadProblemAsync(response, HttpStatusCode.Unauthorized);
+    }
+
+    // The other device's cookie outlives the account by up to 5 minutes (SPEC 7.2); #83.
+    [Fact]
+    public async Task CreateList_AccountAlreadyDeletedOnAnotherDevice_Returns401AndSavesNothing()
+    {
+        using var other = factory.CreateCookieClient();
+        var user = await other.RegisterAndLoginAsync(factory);
+        using var client = factory.CreateCookieClient();
+        using (var login = await client.Http.LoginAsync(user.Email))
+        {
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        }
+
+        using (var deleted = await other.Http.DeleteMeWithPasswordAsync(user.Password))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        }
+
+        using var response = await client.Http.CreateListAsync("Work");
+
+        await AssertSameAsAnonymousAsync(response);
+        Assert.Equal(0, await CountListsAsync(user.Id));
+    }
+
+    [Fact]
+    public async Task CreateList_AccountDeletedOnAnotherDeviceMeanwhile_Returns401AndSavesNothing()
+    {
+        const string privateName = "Very private name";
+        var logs = new CapturingLoggerProvider();
+        var inserts = 0;
+        var race = new ConcurrentWriteInterceptor(
+            factory.ConnectionString,
+            sql =>
+            {
+                var matches = sql.StartsWith("INSERT INTO [TaskLists]", StringComparison.Ordinal);
+                inserts += matches ? 1 : 0;
+                return matches;
+            });
+        await using var raceHost = race.CreateHost(factory);
+        await using var host = raceHost.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services => services.AddSingleton<ILoggerProvider>(logs)));
+        using var client = host.CreateCookieClient(factory.Time);
+        var user = await client.RegisterAndLoginAsync(host);
+        race.Sql = $"DELETE FROM TaskLists WHERE UserId = '{user.Id}'; DELETE FROM AspNetUsers WHERE Id = '{user.Id}';";
+
+        using var response = await client.Http.CreateListAsync(privateName);
+
+        Assert.Equal(1, race.Fired);
+        await AssertSameAsAnonymousAsync(response);
+        Assert.Equal(0, await CountListsAsync(user.Id));
+        // Not retried.
+        Assert.Equal(1, inserts);
+        // The cause is logged (it could also be a bug that looks like this), without user data.
+        var entry = Assert.Single(logs.Entries, e => e.Category == typeof(ExceptionHandler).FullName);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("FK_TaskLists_AspNetUsers_UserId", entry.Exception?.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            logs.Entries,
+            e => $"{e.Message} {e.Exception}".Contains(privateName, StringComparison.Ordinal));
+    }
+
+    // Error 547 too, but not a deleted account: must stay an unexpected error.
+    [Fact]
+    public async Task CreateList_OtherConstraintViolated_Returns500AndLogsError()
+    {
+        await ExecuteSqlAsync("ALTER TABLE TaskLists ADD CONSTRAINT CK_Test CHECK (Name <> N'Violates CK_Test')", Ct);
+        try
+        {
+            var logs = new CapturingLoggerProvider();
+            await using var host = factory.WithWebHostBuilder(builder =>
+                builder.ConfigureServices(services => services.AddSingleton<ILoggerProvider>(logs)));
+            using var client = host.CreateCookieClient(factory.Time);
+            var user = await client.RegisterAndLoginAsync(host);
+
+            using var response = await client.Http.CreateListAsync("Violates CK_Test");
+
+            await AuthApi.ReadProblemAsync(response, HttpStatusCode.InternalServerError);
+            var entry = Assert.Single(logs.Entries, e => e.Category == typeof(ExceptionHandler).FullName);
+            Assert.Equal(LogLevel.Error, entry.Level);
+            Assert.Equal(1, await CountListsAsync(user.Id));
+        }
+        finally
+        {
+            // The database is shared by the class. Also when the test was cancelled.
+            await ExecuteSqlAsync("ALTER TABLE TaskLists DROP CONSTRAINT CK_Test", CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// The same <c>401</c> ProblemDetails as an anonymous request, and no <c>Set-Cookie</c> (like <c>GET</c> and
+    /// <c>DELETE /auth/me</c> for a deleted user, which don't sign out).
+    /// </summary>
+    private async Task AssertSameAsAnonymousAsync(HttpResponseMessage response)
+    {
+        using var anonymous = factory.CreateCookieClient();
+        using var expectedResponse = await anonymous.Http.CreateListAsync("Work");
+        var expected = await AuthApi.ReadProblemAsync(expectedResponse, HttpStatusCode.Unauthorized);
+
+        var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.Unauthorized);
+
+        Assert.Equal(WithoutTraceId(expected), WithoutTraceId(problem));
+        Assert.False(response.Headers.Contains(HeaderNames.SetCookie));
+    }
+
+    private static IEnumerable<string> WithoutTraceId(JsonElement problem) =>
+        problem.EnumerateObject().Where(p => p.Name != "traceId").Select(p => p.ToString()).Order();
+
+    private async Task<int> CountListsAsync(Guid userId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await context.TaskLists.CountAsync(l => l.UserId == userId, Ct);
+    }
+
+    private async Task ExecuteSqlAsync(string sql, CancellationToken ct)
+    {
+        await using var connection = new SqlConnection(factory.ConnectionString);
+        await connection.OpenAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(ct);
     }
 
     private async Task AddListsAsync(Guid userId, int count)

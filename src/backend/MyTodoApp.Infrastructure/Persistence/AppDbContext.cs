@@ -20,7 +20,8 @@ namespace MyTodoApp.Infrastructure.Persistence;
 /// <item>Saving a newly added <see cref="User"/> also adds its Inbox, in the same <c>SaveChanges</c> (ADR-012).</item>
 /// <item>A unique index violation (SQL errors 2601/2627) becomes a <see cref="ConflictException"/>.</item>
 /// <item>Outside a transaction, saving a task or list that was deleted meanwhile becomes a
-/// <see cref="NotFoundException"/> (#80).</item>
+/// <see cref="NotFoundException"/> (#80), adding a list to a deleted account an <see cref="AccountNotFoundException"/>
+/// (#83).</item>
 /// <item><see cref="ExecuteInTransactionAsync"/>: one transaction; a lost race is a <c>409</c>.</item>
 /// </list>
 /// </summary>
@@ -70,9 +71,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         {
             throw ToConflict(sqlException);
         }
-        catch (DbUpdateException exception) when (ToNotFound(exception) is { } notFound)
+        catch (DbUpdateException exception) when (ToDeletedMeanwhile(exception) is { } deletedMeanwhile)
         {
-            throw notFound;
+            throw deletedMeanwhile;
         }
     }
 
@@ -185,13 +186,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     /// <summary>
     /// The save lost against a delete on another device: the row of the failing command, a task or list, is gone (0 rows
     /// affected; neither has a concurrency token), or the list a task is saved to is gone (SQL error 547; the owner's
-    /// foreign key too, because an account is deleted together with its lists). Not inside a transaction: there it is a
-    /// lost race (<see cref="ExecuteInTransactionAsync"/>). The cause is logged by the API's exception handler.
+    /// foreign key too, because an account is deleted together with its lists), or the account a list is added to is gone
+    /// (547; a new list's only foreign key is its owner). Not inside a transaction: there it is a lost race
+    /// (<see cref="ExecuteInTransactionAsync"/>). The cause is logged by the API's exception handler.
     /// <c>Entries</c> holds the failing command's rows, not all rows of the save: a bulk update or delete can have one
     /// entry too. Every save outside a transaction has one row today; a multi-row write belongs in
     /// <see cref="ExecuteInTransactionAsync"/> (<c>409</c>).
     /// </summary>
-    private NotFoundException? ToNotFound(DbUpdateException exception)
+    private DomainException? ToDeletedMeanwhile(DbUpdateException exception)
     {
         if (Database.CurrentTransaction is not null || exception.Entries is not [var entry])
         {
@@ -203,6 +205,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
             (DbUpdateConcurrencyException, TodoTask) => new TaskNotFoundException(exception),
             (DbUpdateConcurrencyException, TaskList) => new TaskListNotFoundException(exception),
             (_, TodoTask) when ViolatesOurForeignKey(exception) => new TaskListNotFoundException(exception),
+            // Added only: deleting a list that still has tasks is a 547 too.
+            (_, TaskList) when entry.State == EntityState.Added && ViolatesOurForeignKey(exception) =>
+                new AccountNotFoundException(exception),
             _ => null,
         };
     }

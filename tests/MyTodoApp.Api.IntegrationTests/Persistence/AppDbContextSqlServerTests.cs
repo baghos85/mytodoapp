@@ -109,6 +109,22 @@ public sealed class AppDbContextSqlServerTests(ApiFactory factory) : IClassFixtu
         Assert.Equal(1, await context.Tasks.CountAsync(t => t.ListId == list.Id, Ct));
     }
 
+    // A list row and 547 on one of our foreign keys too, but the account exists: not an AccountNotFoundException (#83).
+    [Fact]
+    public async Task SaveChangesAsync_DeletedListStillHasTasks_IsNotTranslated()
+    {
+        var user = await AddUserAsync();
+        var list = await AddListAsync(user.Id, "Groceries");
+        await TaskListsApi.AddTasksAsync(factory, user.Id, list.Id, open: 1, completed: 0);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        context.TaskLists.Remove(await context.TaskLists.SingleAsync(l => l.Id == list.Id, Ct));
+
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync(Ct));
+
+        Assert.Equal(ForeignKeyViolation, Assert.IsType<SqlException>(exception.InnerException).Number);
+    }
+
     [Fact]
     public async Task ExecuteInTransactionAsync_OtherForeignKeyViolation_IsNotAConflict()
     {

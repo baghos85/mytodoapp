@@ -9,6 +9,9 @@ public interface IIdentityService
     /// <summary>The user's email, or <c>null</c> if the user doesn't exist (e.g. deleted on another device).</summary>
     Task<string?> FindEmailAsync(Guid userId, CancellationToken ct);
 
+    /// <summary>Whether the user exists (<c>false</c> e.g. after the account was deleted on another device).</summary>
+    Task<bool> UserExistsAsync(Guid userId, CancellationToken ct);
+
     /// <summary>
     /// Whether <paramref name="password"/> is the user's current password. <c>false</c> if the user doesn't exist.
     /// Does not count towards lockout.

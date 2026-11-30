@@ -466,6 +466,7 @@ Where validation lives: format/length rules are DataAnnotations (plus `IValidata
 - Task notes are rendered as plain text (React escaping), never as HTML.
 - On sign out, account deletion and `401`, the client clears the TanStack Query cache and the service worker's API cache, so the next user on a shared device sees nothing.
 - Known v1 limitation: registration reveals whether an email is already registered (Identity `DuplicateUserName`). Accepted for v1 because there is no email confirmation.
+- Known v1 limitation (owner decision 2026-11-28, ADR-010): auth cookies are stateless (no server-side session store). Sign-out deletes the cookie on that device only; a copy of the cookie made earlier stays valid until it expires (14-day sliding expiry, 7.1). The cookie is re-checked against the user's security stamp every **5 minutes** (`SecurityStampValidatorOptions.ValidationInterval`), so a deleted account's cookie stops working within 5 minutes (`GET`/`DELETE /auth/me` already answer `401` for a deleted user).
 
 ### 7.3 Accessibility
 - Target **WCAG 2.2 level AA**.

@@ -27,6 +27,20 @@ public sealed class AuthEndpointFilterTests(ApiFactory factory) : IClassFixture<
         { "POST", "/manage/info", """{"newEmail": "b@example.com"}""" },
         { "POST", "/manage/2fa", """{"enable": true}""" },
         { "POST", "/manage/2fa", null },
+        // Methods other than the one MapIdentityApi maps: 404 too, never 405 (SPEC 4.4).
+        { "GET", "/refresh", null },
+        { "GET", "/resendConfirmationEmail", null },
+        { "GET", "/forgotPassword", null },
+        { "GET", "/resetPassword", null },
+        { "GET", "/manage/2fa", null },
+        { "POST", "/confirmEmail", """{"userId": "x"}""" },
+        { "DELETE", "/confirmEmail", null },
+        { "PUT", "/refresh", """{"refreshToken": "x"}""" },
+        { "PATCH", "/forgotPassword", """{"email": "a@example.com"}""" },
+        { "DELETE", "/manage/info", null },
+        { "PUT", "/manage/info", """{"newEmail": "b@example.com"}""" },
+        { "DELETE", "/manage/2fa", null },
+        { "OPTIONS", "/manage/info", null },
     };
 
     [Theory]
@@ -39,6 +53,21 @@ public sealed class AuthEndpointFilterTests(ApiFactory factory) : IClassFixture<
 
         var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.NotFound);
         Assert.Equal("Not Found", problem.GetProperty("title").GetString());
+        Assert.Empty(response.Content.Headers.Allow);
+    }
+
+    [Theory]
+    [InlineData("/refresh")]
+    [InlineData("/confirmEmail")]
+    [InlineData("/manage/info")]
+    public async Task UnsupportedIdentityEndpoint_Head_Returns404(string path)
+    {
+        using var client = factory.CreateCookieClient();
+
+        using var response = await client.Http.SendAsync(Request("HEAD", path, null), Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Empty(response.Content.Headers.Allow);
     }
 
     [Theory]

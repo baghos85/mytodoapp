@@ -65,7 +65,7 @@ Stop and remove the stack (and the database volume) with `docker compose down -v
 | `pwa.spec.ts` | Service worker controls the app → load Today + a list → offline **reload**: app shell, banner, the task and the list from the cache (#60) |
 | `pwa.spec.ts` | Offline, a page never loaded (Completed) → "This page isn't available offline." |
 | `pwa.spec.ts` | Sign out → `api-v1` cache has no entries → offline `/today` shows nothing of the previous user |
-| `pwa.spec.ts` | `test.fixme` (bug #66): a response still on its way during sign out must not be cached afterwards (desktop project only) |
+| `pwa.spec.ts` | A response still on its way during sign out is not cached afterwards (#66, ADR-028; desktop project only) |
 | `pwa.spec.ts` | `GET /manifest.webmanifest`: `application/manifest+json`, name, short name, `start_url`, `scope`, `display`, 192 / 512 / maskable icons, every icon `200`; the 180×180 apple-touch-icon from `index.html` |
 | `pwa.spec.ts` | Signed out, offline reload of `/login` and `/register` → "You need a connection to sign in.", submit disabled |
 | `isolation.spec.ts` | A second user (own browser context) never sees the first user's tasks, not even by id |

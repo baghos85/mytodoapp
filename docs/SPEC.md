@@ -81,7 +81,7 @@ Identity's user entity with **`Guid` keys** (`IdentityUser<Guid>`), stored in th
 | Field | Type | Required | Constraints / default |
 |---|---|---|---|
 | Id | Guid | yes | PK |
-| UserId | Guid | yes | FK → User. **Cascade delete.** |
+| UserId | Guid | yes | FK → User, **no cascade** (`NoAction`, ADR-029); account deletion deletes the lists explicitly. |
 | Name | string(100) | yes | 1–100 chars after trim. Unique per user (case-insensitive): unique index on `(UserId, Name)`. |
 | IsDefault | bool | yes | `true` only for the Inbox. Exactly one default list per user. |
 | CreatedAt | DateTime (UTC) | yes | Set on create. |
@@ -91,8 +91,8 @@ Identity's user entity with **`Guid` keys** (`IdentityUser<Guid>`), stored in th
 | Field | Type | Required | Constraints / default |
 |---|---|---|---|
 | Id | Guid | yes | PK |
-| UserId | Guid | yes | FK → User, **no cascade** (`NoAction`; avoids SQL Server multiple cascade paths). Denormalised owner, always equal to the list's `UserId`. |
-| ListId | Guid | yes | FK → TaskList. **Cascade delete** (deleting a list deletes its tasks). |
+| UserId | Guid | yes | FK → User, **no cascade** (`NoAction`, ADR-029). Denormalised owner, always equal to the list's `UserId`. |
+| ListId | Guid | yes | FK → TaskList, **no cascade** (`NoAction`, ADR-029); deleting a list deletes its tasks explicitly. |
 | Title | string(200) | yes | 1–200 chars after trim. |
 | Notes | string(2000) | no | Max 2000 chars; `null` when empty. Plain text (no Markdown/HTML rendering). |
 | DueDate | DateOnly | no | `null` = no due date. Allowed range 2000-01-01 to 2099-12-31 (past dates allowed). |
@@ -107,10 +107,10 @@ Suggested indexes: `TodoTask (UserId, IsCompleted, DueDate)`, `TodoTask (ListId,
 ### 3.4 Relationships and decisions
 - User 1 → * TaskList, TaskList 1 → * TodoTask, User 1 → * TodoTask (denormalised).
 - **Every task belongs to a list.** Each user gets an **Inbox** list (`IsDefault = true`, `Name = "Inbox"`) created **atomically with the user at registration** (same transaction; e.g. the Infrastructure `DbContext` adds the Inbox when a new user is added, since `MapIdentityApi`'s register endpoint can't be extended directly. Mechanism: see 10.4). Why: one simple invariant (no "list-less" tasks, no nullable `ListId`), every task is visible in exactly one list view, and quick-add from Today has an obvious home.
-- Deleting a list deletes all its tasks (database cascade). The Inbox cannot be deleted, so the user always has at least one list.
+- Deleting a list deletes all its tasks, in the same transaction (explicitly by primary key, not by a database cascade; ADR-029). The Inbox cannot be deleted, so the user always has at least one list.
 - Limits (to keep v1 free of pagination): **max 100 lists per user** (Inbox included). Task count is not capped, but collection endpoints return at most **500 tasks** (see 4.1).
 - No soft delete, no audit history, no optimistic concurrency in v1 (last write wins).
-- **Account deletion** (endpoint 21) removes the user's tasks, then lists, then the Identity user, in **one transaction**. Tasks are deleted explicitly because `TodoTask.UserId` has no cascade. Nothing is kept in the live database; backups are deleted automatically within about 14 days (section 7.8).
+- **Account deletion** (endpoint 21) removes the user's tasks, then lists, then the Identity user, in **one transaction**. There are no database cascades (ADR-029): tasks and lists are deleted explicitly, by primary key. Nothing is kept in the live database; backups are deleted automatically within about 14 days (section 7.8).
 
 ## 4. API contract
 
@@ -712,14 +712,18 @@ Indexes and delete behaviour:
 |---|---|---|
 | TaskLists | unique `(UserId, Name)` | name uniqueness (case-insensitive via collation); list queries by user |
 | TaskLists | unique filtered `(UserId) WHERE IsDefault = 1` | at most one Inbox per user |
-| TaskLists | FK `UserId` → AspNetUsers, **Cascade** | |
+| TaskLists | FK `UserId` → AspNetUsers, **NoAction** | account deletion deletes lists explicitly (ADR-029) |
 | Tasks | `(UserId, IsCompleted, DueDate)` | Today / Upcoming |
 | Tasks | `(UserId, IsCompleted, CompletedAt)` | Completed view |
 | Tasks | `(ListId, IsCompleted)` | list view, `openTaskCount`, `completedTaskCount` |
-| Tasks | FK `ListId` → TaskLists, **Cascade** | deleting a list deletes its tasks |
-| Tasks | FK `UserId` → AspNetUsers, **NoAction** | avoids multiple cascade paths |
+| Tasks | FK `ListId` → TaskLists, **NoAction** | list and account deletion delete tasks explicitly (ADR-029) |
+| Tasks | FK `UserId` → AspNetUsers, **NoAction** | account deletion deletes tasks explicitly |
 
-**Account deletion** (`IdentityService.DeleteUserAndDataAsync`): inside the execution strategy, one transaction: `Tasks.Where(UserId).ExecuteDeleteAsync()`, `TaskLists.Where(UserId).ExecuteDeleteAsync()`, `UserManager.DeleteAsync(user)`, commit.
+**No database cascades between our tables (ADR-029).** SQL Server runs `ON DELETE CASCADE` as a serializable range scan: its key-range locks reach the next key (another user's row) and blocked or deadlocked other users' writes (#70). Deletes go by primary key (clustered index seeks), so only the deleted rows are locked. Identity's own claims/logins/tokens cascades stay (tables unused in v1).
+
+**Account deletion** (`IdentityService.DeleteUserAndDataAsync`): inside the execution strategy, one transaction: load the user's tasks and lists, `RemoveRange` both and `SaveChangesAsync` (EF deletes tasks before lists, one `DELETE ... WHERE Id = @p` per row), `UserManager.DeleteAsync(user)`, commit.
+
+**List deletion** (`DeleteTaskListHandler`): load the list's tasks, remove them and the list, one `SaveChangesAsync` (one transaction).
 
 ### 10.5 Database migrations (ADR-018)
 | Option | Problem |
@@ -884,7 +888,7 @@ Migration image: `src/backend/Migrate.Dockerfile`, build context = **repository 
 | Level | Project / tool | What | Notes |
 |---|---|---|---|
 | Domain unit | `MyTodoApp.Domain.UnitTests` (xUnit v3) | entity rules: Inbox guards, complete/uncomplete, trimming, ranges | pure, no I/O |
-| Handler unit | `MyTodoApp.Application.UnitTests` | every handler: happy path, not found / not owned, conflicts, sorting, `truncated`, today boundaries | real `AppDbContext` on **SQLite in-memory** (one open connection per test, `EnsureCreated`); fast, relational, no Docker. SQL Server-specific behaviour (case-insensitive uniqueness, cascades, filtered index, migrations) is **not** asserted here |
+| Handler unit | `MyTodoApp.Application.UnitTests` | every handler: happy path, not found / not owned, conflicts, sorting, `truncated`, today boundaries | real `AppDbContext` on **SQLite in-memory** (one open connection per test, `EnsureCreated`); fast, relational, no Docker. SQL Server-specific behaviour (case-insensitive uniqueness, foreign keys and locking, filtered index, migrations) is **not** asserted here |
 | API integration | `MyTodoApp.Api.IntegrationTests` (`WebApplicationFactory`) | every endpoint: happy path, main failure, other user's data invisible (404); auth, 401, 429, ProblemDetails shapes, JSON formats | **SQL Server via Testcontainers** (`mcr.microsoft.com/mssql/server:2022-latest`): one container per test assembly (assembly fixture), one fresh database per test class created with `MigrateAsync()`; each test registers its own users. Cookie-aware `HttpClient` with `BaseAddress = https://localhost` (Secure cookie). Rate limit raised via config except in the 429 test |
 | Frontend | Vitest + React Testing Library + jsdom | components, hooks, `apiFetch` error mapping, date helpers, offline state | `fetch` stubbed (`vi.stubGlobal`) or API modules mocked; `renderWithProviders` (QueryClient with `retry: false`, `MemoryRouter`); fake timers + explicit time zone |
 | E2E | Playwright (`tests/e2e`) | main journeys: register → add task → Today → complete → Completed; lists CRUD; delete account; offline banner | against `docker compose up --build` at `http://localhost:8080` (real nginx proxy); Chromium desktop + mobile viewport; unique user per test; accessibility checks with axe |

@@ -1,10 +1,9 @@
 using System.Net;
 using System.Text.Json;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Net.Http.Headers;
 using MyTodoApp.Api.IntegrationTests.Common;
-using MyTodoApp.Infrastructure.Identity;
+using MyTodoApp.Application.Common;
 
 namespace MyTodoApp.Api.IntegrationTests.Accounts.GetCurrentUser;
 
@@ -79,9 +78,9 @@ public sealed class GetCurrentUserTests(ApiFactory factory) : IClassFixture<ApiF
         var user = await client.RegisterAndLoginAsync(factory);
         await using (var scope = factory.Services.CreateAsyncScope())
         {
-            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
-            var stored = await userManager.FindByIdAsync(user.Id.ToString());
-            Assert.True((await userManager.DeleteAsync(stored!)).Succeeded);
+            // The account deletion path: lists have no database cascade (ADR-029), so UserManager alone would fail.
+            var identityService = scope.ServiceProvider.GetRequiredService<IIdentityService>();
+            await identityService.DeleteUserAndDataAsync(user.Id, Ct);
         }
 
         using var response = await client.Http.GetAsync(AuthApi.MePath, Ct);

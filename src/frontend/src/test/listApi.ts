@@ -41,6 +41,7 @@ export function stubListApi(initial: TaskListDto[] = [inbox, workList], extra: S
         name: name.trim(),
         isDefault: false,
         openTaskCount: 0,
+        completedTaskCount: 0,
         createdAt: '2026-11-29T04:00:00Z',
         updatedAt: '2026-11-29T04:00:00Z',
       };

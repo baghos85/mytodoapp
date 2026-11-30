@@ -334,7 +334,7 @@ describe('Sidebar breakpoints', () => {
   it('Sidebar_TabletDrawer_ShowsCountsAndListsAndClosesWhenAListIsFollowed', async () => {
     fixClock();
     setViewportWidth(viewports.tablet);
-    stubTaskApi([makeTask()], { lists: countedLists });
+    stubTaskApi([makeTask()], { lists: countedLists, counts: 'asGiven' });
     const { user, router } = await renderShell('/upcoming');
     await screen.findByRole('heading', { level: 1, name: 'Upcoming' });
 

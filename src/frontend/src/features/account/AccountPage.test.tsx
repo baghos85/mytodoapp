@@ -91,7 +91,7 @@ describe('AccountPage', () => {
     expectNoUserDataCached(queryClient);
   });
 
-  it('AccountPage_SignOutWithRequestInFlight_CancelsItAndDeletesApiCacheAgainAfter', async () => {
+  it('AccountPage_SignOutWithRequestInFlight_CancelsItAndStartsNewApiCacheSession', async () => {
     const caches = stubCaches();
     accountApi({ 'POST /auth/logout': noContent });
     const { user, queryClient } = await renderAccount();
@@ -111,14 +111,14 @@ describe('AccountPage', () => {
     await screen.findByRole('heading', { level: 1, name: 'Sign in' });
     expect(inFlight?.aborted).toBe(true);
     await expect(pending).resolves.toBeInstanceOf(Error);
-    // Once by clearClientData, once more after the session ended (late service worker writes). The test
-    // client's staleTime 0 can add a third, from the sign-in page asking me again (401).
-    await waitFor(() => expect(caches.delete.mock.calls.length).toBeGreaterThanOrEqual(2));
+    // A new API cache session first, so a late service worker write can't land in api-v1 (#66, ADR-028).
+    await waitFor(() => expect(caches.delete).toHaveBeenCalledWith('api-v1'));
     expect(caches.delete.mock.calls.every(([name]) => name === 'api-v1')).toBe(true);
+    expect(caches.open).toHaveBeenCalledWith('api-v1-session');
     expectNoUserDataCached(queryClient);
   });
 
-  it('DeleteAccount_204WithRequestInFlight_CancelsItAndDeletesApiCacheAgainAfter', async () => {
+  it('DeleteAccount_204WithRequestInFlight_CancelsItAndStartsNewApiCacheSession', async () => {
     const caches = stubCaches();
     accountApi({ 'DELETE /auth/me': noContent });
     const { user, queryClient } = await renderAccount();
@@ -139,7 +139,8 @@ describe('AccountPage', () => {
 
     await screen.findByRole('heading', { level: 1, name: 'Sign in' });
     expect(inFlight?.aborted).toBe(true);
-    await waitFor(() => expect(caches.delete.mock.calls.length).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(caches.delete).toHaveBeenCalledWith('api-v1'));
+    expect(caches.open).toHaveBeenCalledWith('api-v1-session');
     expectNoUserDataCached(queryClient);
   });
 

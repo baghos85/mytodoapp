@@ -7,7 +7,7 @@ namespace MyTodoApp.Api.Common;
 
 /// <summary>
 /// The single global exception handler (SPEC 4.1, 10.3). Maps domain exceptions to ProblemDetails
-/// (404 / 409 / 403 / 400 with <c>errors[field]</c>) and request binding errors (<see cref="BadHttpRequestException"/>)
+/// (404 / 409 / 403 / 401 / 400 with <c>errors[field]</c>) and request binding errors (<see cref="BadHttpRequestException"/>)
 /// to their own status (400) without the framework's message. Anything else becomes a generic 500 that never
 /// contains the exception message or stack trace, and is logged at Error with the trace id returned to the client.
 /// A domain exception with a technical cause (a lost race, or a bug that looks like one) is logged at Warning with that
@@ -34,6 +34,8 @@ public sealed partial class ExceptionHandler(
             NotFoundException e => Create(StatusCodes.Status404NotFound, e.Message),
             ConflictException e => Create(StatusCodes.Status409Conflict, e.Message),
             ForbiddenException e => Create(StatusCodes.Status403Forbidden, e.Message),
+            // No detail: the same body as every other 401. The cookie is left alone, like GET and DELETE /auth/me do.
+            AccountNotFoundException => Create(StatusCodes.Status401Unauthorized, detail: null),
             // Malformed JSON, wrong JSON types, missing body (thrown because ThrowOnBadRequest is on, see Program.cs).
             // The framework message names parameters and types, so it is not returned. Client error: no Error log.
             BadHttpRequestException e => Create(e.StatusCode, detail: null),

@@ -320,8 +320,8 @@ describe('ListPage', () => {
     await user.click(screen.getByRole('button', { name: 'List actions' }));
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete list' });
-    // One completed task, none open: counted from the list (SPEC 6.3).
-    expect(dialog).toHaveTextContent("Delete list 'Work' and its 1 tasks? This can't be undone.");
+    // One completed task, none open: counted from the list, singular (SPEC 6.3).
+    expect(dialog).toHaveTextContent("Delete list 'Work' and its 1 task? This can't be undone.");
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Lists' })).toBeInTheDocument();

@@ -58,6 +58,16 @@ describe('DeleteListDialog', () => {
     expect(dialog).toHaveTextContent("Delete list 'Work' and its 0 tasks? This can't be undone.");
   });
 
+  it('DeleteListDialog_OneTask_UsesSingular', async () => {
+    const list = { ...workList, openTaskCount: 1, completedTaskCount: 0 };
+    stubListApi([inbox, list]);
+    const { dialog } = await openDialog(list);
+
+    expect(
+      within(dialog).getByText("Delete list 'Work' and its 1 task? This can't be undone."),
+    ).toBeVisible();
+  });
+
   it('DeleteListDialog_OnlyCompletedTasks_CountsThem', async () => {
     const list = { ...workList, openTaskCount: 0, completedTaskCount: 4 };
     stubListApi([inbox, list]);

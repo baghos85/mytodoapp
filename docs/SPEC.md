@@ -428,7 +428,7 @@ Where validation lives: format/length rules are DataAnnotations (plus `IValidata
 
 **New / rename list dialog**: name field (required, max 100). `409` shown at the field ("A list with this name already exists."). After creation, navigate to the new list. After deleting a list, navigate to `/lists` (§9 Q2).
 
-**Delete confirmations**: task: "Delete this task?"; list: "Delete list '<name>' and its <n> tasks? This can't be undone.", where `<n>` = `openTaskCount + completedTaskCount` (all tasks are deleted, not only open ones; §9 Q1). `n` is shown as a number including `0`.
+**Delete confirmations**: task: "Delete this task?"; list: "Delete list '<name>' and its <n> tasks? This can't be undone.", where `<n>` = `openTaskCount + completedTaskCount` (all tasks are deleted, not only open ones; §9 Q1). `n` is shown as a number including `0`. For `n = 1` the wording is singular: "Delete list '<name>' and its 1 task? This can't be undone." (owner decision 2026-11-30); every other `n`, including `0`, uses "tasks".
 
 ### 6.4 Interactions
 - **Complete / uncomplete** is optimistic: the row updates immediately; in Today/Upcoming/list (open) views the task leaves the view and a toast "Task completed. Undo" is shown for 5 seconds (Undo calls `uncomplete`). On failure the change is rolled back and an error toast is shown.

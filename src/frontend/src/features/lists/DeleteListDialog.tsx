@@ -56,11 +56,12 @@ export function DeleteListDialog({ open, onClose, list }: DeleteListDialogProps)
 
 /**
  * SPEC 6.3: `<n>` is every task the delete removes, `openTaskCount + completedTaskCount`, as a number
- * including `0`. The SPEC fixes the wording ("its <n> tasks") for every `n`.
+ * including `0`; singular "task" only for exactly one (owner decision 2026-11-30).
  */
 function deleteListQuestion(list: TaskListDto): string {
   const total = list.openTaskCount + list.completedTaskCount;
-  return `Delete list '${list.name}' and its ${total} tasks? This can't be undone.`;
+  const noun = total === 1 ? 'task' : 'tasks';
+  return `Delete list '${list.name}' and its ${total} ${noun}? This can't be undone.`;
 }
 
 interface DeleteListConfirmationProps {

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { createList, createTaskInList } from '../support/api';
 import { openView, pageHeading, quickAdd, taskCheckbox } from '../support/app';
 import {
+  cachedApiBodies,
   cachedApiPaths,
   expectApiPathsCached,
   trackPendingApiRequests,
@@ -42,10 +43,15 @@ test('offline reload: the app shell and the last loaded tasks and list come from
     await quickAdd(page, 'Water the plants');
     await expectApiPathsCached(page, [
       '/api/v1/auth/me',
-      '/api/v1/tasks/today',
       `/api/v1/task-lists/${listId}`,
       `/api/v1/task-lists/${listId}/tasks`,
     ]);
+    // Today was cached (empty) on the first controlled load: wait for the refetch after the quick add.
+    await expect
+      .poll(async () => (await cachedApiBodies(page, '/api/v1/tasks/today')).join('\n'), {
+        message: 'cached Today response includes the new task',
+      })
+      .toContain('Water the plants');
   });
 
   await test.step('offline reload of Today: banner and the saved task, its checkbox disabled', async () => {
@@ -91,8 +97,9 @@ test('offline, a page not loaded before shows "This page isn\'t available offlin
 test('signing out empties the api-v1 cache; offline, Today shows nothing of the previous user', async ({
   page,
   context,
+  isMobile,
 }) => {
-  await registerAndSignIn(page);
+  const user = await registerAndSignIn(page);
   await page.goto('/today');
   await expect(pageHeading(page, 'Today')).toBeVisible();
   await waitForServiceWorkerControl(page);
@@ -105,6 +112,14 @@ test('signing out empties the api-v1 cache; offline, Today shows nothing of the 
     const pendingApiRequests = trackPendingApiRequests(page);
     await page.goto('/account');
     await expect(pageHeading(page, 'Account')).toBeVisible();
+    // First the content those requests produce (so they have started), then none still running.
+    await expect(page.getByRole('main')).toContainText(user.email); // GET /auth/me
+    if (!isMobile) {
+      // The desktop sidebar: the Today count (GET /tasks/today) and the lists (GET /task-lists).
+      const sidebar = page.getByRole('complementary');
+      await expect(sidebar.getByRole('link', { name: 'Today, 1 open task', exact: true })).toBeVisible();
+      await expect(sidebar.getByRole('link', { name: /^Inbox, / })).toBeVisible();
+    }
     await expect.poll(pendingApiRequests, { message: 'API requests still running' }).toBe(0);
     await page.getByRole('main').getByRole('button', { name: 'Sign out' }).click();
     await expect(page).toHaveURL(/\/login$/);
@@ -194,6 +209,7 @@ test('the web app manifest is served with its content type, start URL, display m
     name: 'MyTodoApp',
     short_name: 'Todo',
     start_url: '/today',
+    scope: '/',
     display: 'standalone',
   });
 
@@ -207,6 +223,14 @@ test('the web app manifest is served with its content type, start URL, display m
     expect(iconResponse.status(), icon.src).toBe(200);
     expect(iconResponse.headers()['content-type'], icon.src).toBe(icon.type ?? 'image/png');
   }
+
+  // iOS doesn't read manifest icons: the 180×180 apple-touch-icon is linked from index.html (SPEC 7.5).
+  const html = await (await request.get('/')).text();
+  const appleTouchIcon = /<link rel="apple-touch-icon" href="([^"]+)" sizes="180x180"/.exec(html)?.[1];
+  expect(appleTouchIcon, 'apple-touch-icon 180x180 in index.html').toBeDefined();
+  const appleTouchIconResponse = await request.get(appleTouchIcon ?? '');
+  expect(appleTouchIconResponse.status(), appleTouchIcon).toBe(200);
+  expect(appleTouchIconResponse.headers()['content-type'], appleTouchIcon).toBe('image/png');
 });
 
 // Journey 5: SPEC 6.5. Signed out and offline, Sign in and Create account load from the precache and say

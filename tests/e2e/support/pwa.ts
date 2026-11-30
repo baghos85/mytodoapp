@@ -46,8 +46,22 @@ export function cachedApiPaths(page: Page): Promise<string[]> {
   }, API_CACHE_NAME);
 }
 
+/** The bodies of the `api-v1` responses for this API path (any query string), read with `caches` in the page. */
+export function cachedApiBodies(page: Page, path: string): Promise<string[]> {
+  return page.evaluate(
+    async ({ cacheName, path }) => {
+      if (!(await caches.has(cacheName))) return [];
+      const cache = await caches.open(cacheName);
+      const requests = (await cache.keys()).filter((request) => new URL(request.url).pathname === path);
+      return Promise.all(requests.map(async (request) => (await cache.match(request))?.text() ?? ''));
+    },
+    { cacheName: API_CACHE_NAME, path },
+  );
+}
+
 /**
- * Waits until the `api-v1` cache holds a response for each of these API paths. The service worker stores
+ * Waits until the `api-v1` cache holds a response for each of these API paths. Presence only: when a path
+ * was cached before, use `cachedApiBodies` to wait for the newer response. The service worker stores
  * a response after handing it to the page, so a test waits for this before it goes offline.
  */
 export async function expectApiPathsCached(page: Page, paths: readonly string[]): Promise<void> {

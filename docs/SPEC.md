@@ -862,7 +862,7 @@ Migration image: `src/backend/Migrate.Dockerfile`, build context = **repository 
 | `infra` | `infra/` changed | `az bicep build` + `az bicep lint` for each entry file (no Azure login) |
 | `images` | Dockerfiles or app code changed | `docker build` of api, web, migrate (no push) |
 | `e2e` | app or `tests/e2e` changed, once `tests/e2e` exists | `docker compose up --build -d`, Playwright, upload report on failure |
-| `ci-ok` | always (`needs:` all, `if: always()`) | fails if any needed job failed/cancelled; skipped is OK. **This is the single required status check.** |
+| `ci-ok` | always (`needs:` all, `if: always()`) | fails if any needed job failed/cancelled; skipped is OK. **This is the single required CI check**; `main` also requires the reviewer's `agent-review` commit status (ADR-030). |
 
 **`deploy.yml`** (push to `main`, `paths-ignore: docs/**, **/*.md`; plus `workflow_dispatch`; `permissions: id-token: write, contents: read`; `concurrency: deploy-production`, no cancel-in-progress):
 1. `azure/login` (OIDC).

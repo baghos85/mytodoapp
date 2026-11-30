@@ -60,3 +60,16 @@ export async function createList(request: APIRequestContext, name: string): Prom
   expect(response.status(), `POST /task-lists (${name})`).toBe(201);
   return (await response.json()) as { id: string };
 }
+
+/** Test setup only: creates an undated task in the list `listId` through the API. */
+export async function createTaskInList(
+  request: APIRequestContext,
+  listId: string,
+  title: string,
+): Promise<TaskSummary> {
+  const response = await request.post(`/api/v1/task-lists/${listId}/tasks`, {
+    data: { title, dueDate: null, priority: 'medium' },
+  });
+  expect(response.status(), 'POST /task-lists/{id}/tasks').toBe(201);
+  return (await response.json()) as TaskSummary;
+}

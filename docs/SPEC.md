@@ -1,6 +1,6 @@
 # MyTodoApp: Specification
 
-> **Status:** v1, written by the architect agent (setup step 4.1); owner answers to the open questions applied 2026-11-27. Architecture (section 10) added in step 4.2. **Approved by the owner (step 4.3, 2026-11-27)**; second-round answers applied (section 9). Updated 2026-11-29 where the implementation is the better truth (4.1 enum casing, 5.4 tie-breaker, 10.3), with new open questions in section 9.
+> **Status:** v1, written by the architect agent (setup step 4.1); owner answers to the open questions applied 2026-11-27. Architecture (section 10) added in step 4.2. **Approved by the owner (step 4.3, 2026-11-27)**; second-round answers applied (section 9). Updated 2026-11-29 where the implementation is the better truth (4.1 enum casing, 5.4 tie-breaker, 10.3), with new open questions in section 9. Owner answers of 2026-11-30 applied (section 9: `completedTaskCount` in 4.2, 6.3; navigation after deleting a list) and v2 candidates noted in section 8.
 > This file is the single source of truth for *what* we build. Frontend and backend agents build against the API contract below, so keep it precise.
 
 ## 1. Overview
@@ -142,6 +142,7 @@ Suggested indexes: `TodoTask (UserId, IsCompleted, DueDate)`, `TodoTask (ListId,
 | name | string | |
 | isDefault | boolean | `true` for Inbox |
 | openTaskCount | integer | Number of tasks in the list with `isCompleted = false` |
+| completedTaskCount | integer | Number of tasks in the list with `isCompleted = true` (exact, not capped at 500). Added 2026-11-30 (§9 Q1, ADR-027) |
 | createdAt | string (ISO 8601 UTC) | |
 | updatedAt | string (ISO 8601 UTC) | |
 
@@ -240,7 +241,7 @@ The other endpoints that `MapIdentityApi` maps (`/refresh`, `/confirmEmail`, `/r
 | | |
 |---|---|
 | Request | `{ "name": string }`: required, 1–100 chars after trim. |
-| Success | `201 Created`, `Location: /api/v1/task-lists/{id}`, body `TaskListDto` (`isDefault: false`, `openTaskCount: 0`). |
+| Success | `201 Created`, `Location: /api/v1/task-lists/{id}`, body `TaskListDto` (`isDefault: false`, `openTaskCount: 0`, `completedTaskCount: 0`). |
 | Errors | `400` validation. `409` name already used by one of my lists (case-insensitive, after trim): `detail: "A list with this name already exists."`. `409` limit reached: `detail: "You can have at most 100 lists."` |
 
 **8. PUT `/api/v1/task-lists/{listId}`** (rename)
@@ -421,13 +422,13 @@ Where validation lives: format/length rules are DataAnnotations (plus `IValidata
 
 **Lists (`/lists`)**: all lists with open-task counts (shown as in 6.2, including `0`), "+ New list". Tapping a list opens `/lists/:listId`. Mainly used on mobile; works on desktop too.
 
-**List (`/lists/:listId`)**: list name as the heading; menu with "Rename" and "Delete" (both hidden for the Inbox). Inline quick add (title + Enter, no due date, Medium priority). Open tasks sorted per 5.4, then a collapsed "Completed (n)" section (see §9 Q1) that loads `status=completed` when expanded; if that response is `truncated`, `n` is shown as "500+". Empty state: "No tasks in this list. Add one above." `404` → "This list doesn't exist." with a link to `/today`.
+**List (`/lists/:listId`)**: list name as the heading; menu with "Rename" and "Delete" (both hidden for the Inbox). Inline quick add (title + Enter, no due date, Medium priority). Open tasks sorted per 5.4, then a collapsed "Completed (n)" section that loads `status=completed` when expanded. `n` is the list's `completedTaskCount` (4.2), so it is known before expanding and always exact (also `0`); when the expanded response is `truncated`, the section shows the first 500 tasks and "Showing the 500 most recently completed tasks." (§9 Q1). Empty state: "No tasks in this list. Add one above." `404` → "This list doesn't exist." with a link to `/today`.
 
 **Task dialog (create/edit)**: fields: title (required), notes (multi-line), due date (native date input, can be cleared), priority (Low/Medium/High, default Medium), list (select, default current list or Inbox). Edit mode also has "Delete" (with confirmation). Save is disabled while submitting. Server `400` errors are shown at the field. Opened by clicking a task row or "Add task"; closes with Esc or Cancel, and returns focus to the element that opened it.
 
-**New / rename list dialog**: name field (required, max 100). `409` shown at the field ("A list with this name already exists."). After creation, navigate to the new list.
+**New / rename list dialog**: name field (required, max 100). `409` shown at the field ("A list with this name already exists."). After creation, navigate to the new list. After deleting a list, navigate to `/lists` (§9 Q2).
 
-**Delete confirmations**: task: "Delete this task?"; list: "Delete list '<name>' and its <n> tasks? This can't be undone." (see §9 Q1)
+**Delete confirmations**: task: "Delete this task?"; list: "Delete list '<name>' and its <n> tasks? This can't be undone.", where `<n>` = `openTaskCount + completedTaskCount` (all tasks are deleted, not only open ones; §9 Q1). `n` is shown as a number including `0`.
 
 ### 6.4 Interactions
 - **Complete / uncomplete** is optimistic: the row updates immediately; in Today/Upcoming/list (open) views the task leaves the view and a toast "Task completed. Undo" is shown for 5 seconds (Undo calls `uncomplete`). On failure the change is rolled back and an error toast is shown.
@@ -519,6 +520,9 @@ Latest two major versions of Chrome, Edge, Firefox and Safari (macOS and iOS/iPa
 - Public API for third parties, bearer-token auth (the API stays scheme-agnostic so it can be added later, see 7.1), native mobile apps.
 - Admin UI, analytics, usage tracking.
 
+**Candidates for v2** (owner-requested on 2026-11-30 for after v1; not planned or specified yet, no issues until the owner starts v2):
+- **AI assistant:** a chat in the app that creates and lists tasks through tool use against the existing API; a hands-free conversation mode while the app is open, started by an in-app wake phrase; push reminders and a daily brief. Siri / Google Assistant integration would need a native app (out of scope above), so it is not part of this candidate.
+
 ## 9. Open questions
 
 The owner answered the first round on 2026-11-27 (same origin: yes; open registration: yes; account deletion + privacy page: in v1, data export out; limits: kept; Upcoming: no horizon).
@@ -547,9 +551,9 @@ The owner answered the first round on 2026-11-27 (same origin: yes; open registr
 **Open questions: none** (as of step 4.3).
 
 **Raised while planning the lists UI batch (2026-11-29), waiting for the owner**
-1. **"Completed (n)" and the list delete confirmation need a completed-task count.** 6.3 says the list page shows a collapsed "Completed (n)" section that loads `status=completed` only when expanded, and the delete confirmation says "its <n> tasks" (all tasks are deleted, not only open ones). `TaskListDto` only has `openTaskCount`, so `n` is unknown before expanding. Options: (a) add `completedTaskCount: integer` to `TaskListDto` (additive, non-breaking; one more subquery in the list projection); (b) load `status=completed` together with the open tasks when the page opens; (c) show "Completed" without a count until expanded, and word the confirmation "Delete list '<name>' and all its tasks? This can't be undone." **Architect recommendation: (a).** Until answered, the frontend issues implement (c).
-2. **Where to go after deleting a list** (6.3 only says where to go after creating one). Proposed: navigate to `/lists`.
-3. **Custom domain** for the web app (GoDaddy): which host name (a subdomain such as `todo.<your-domain>` is recommended; the apex needs an A record to the environment's static IP because DNS doesn't allow a CNAME at the apex), whether the default `ca-mytodoapp-web.<env-default-domain>` URL should keep working or redirect to the custom domain (cookies and PWA installs are per origin, so users on the old URL would sign in and install again), and who adds the DNS records (the owner, at GoDaddy; DNS is outside Azure and Bicep).
+1. **Answered by the owner (2026-11-30): option (a).** `TaskListDto` gets `completedTaskCount: integer` (4.2, ADR-027); "Completed (n)" and the delete confirmation use it (6.3); the interim (c) behaviour in the frontend is replaced. Original question: **"Completed (n)" and the list delete confirmation need a completed-task count.** 6.3 says the list page shows a collapsed "Completed (n)" section that loads `status=completed` only when expanded, and the delete confirmation says "its <n> tasks" (all tasks are deleted, not only open ones). `TaskListDto` only has `openTaskCount`, so `n` is unknown before expanding. Options: (a) add `completedTaskCount: integer` to `TaskListDto` (additive, non-breaking; one more subquery in the list projection); (b) load `status=completed` together with the open tasks when the page opens; (c) show "Completed" without a count until expanded, and word the confirmation "Delete list '<name>' and all its tasks? This can't be undone." **Architect recommendation: (a).** Until answered, the frontend issues implement (c).
+2. **Answered by the owner (2026-11-30): keep it.** After deleting a list the app navigates to `/lists` (6.3). Original question: **where to go after deleting a list** (6.3 only said where to go after creating one).
+3. **Parked by the owner** (issue #46, after v1). **Custom domain** for the web app (GoDaddy): which host name (a subdomain such as `todo.<your-domain>` is recommended; the apex needs an A record to the environment's static IP because DNS doesn't allow a CNAME at the apex), whether the default `ca-mytodoapp-web.<env-default-domain>` URL should keep working or redirect to the custom domain (cookies and PWA installs are per origin, so users on the old URL would sign in and install again), and who adds the DNS records (the owner, at GoDaddy; DNS is outside Azure and Bicep).
 
 ## 10. Architecture
 
@@ -699,7 +703,7 @@ Feature and action folder names (use exactly these):
 - **Inbox at registration:** `AppDbContext.SaveChangesAsync` override: for every `User` entry in state `Added`, add `TaskList.CreateInbox(user.Id, now)` before calling `base.SaveChangesAsync`. `UserManager.CreateAsync` saves once, so user + Inbox are one transaction. `AppDbContext` gets `TimeProvider` by constructor injection; `DesignTimeDbContextFactory` supplies `TimeProvider.System` for `dotnet ef`.
 - **Unique-index race:** `SaveChangesAsync` translates `DbUpdateException` with SQL error 2601/2627 into `ConflictException` (handlers pre-check names; this only catches races).
 - **Ownership:** explicit `Where(x => x.UserId == currentUser.UserId)` in every query. No global query filters (visible in review, no hidden coupling to `ICurrentUser`).
-- **Queries:** `AsNoTracking()`, `Select` straight to DTO (`openTaskCount` and `listName` as subqueries/joins in the projection). Task collections `Take(501)`; `truncated = count > 500`, return the first 500.
+- **Queries:** `AsNoTracking()`, `Select` straight to DTO (`openTaskCount`, `completedTaskCount` and `listName` as subqueries/joins in the projection). Task collections `Take(501)`; `truncated = count > 500`, return the first 500.
 - **Resilience:** `UseSqlServer(cs, o => o.EnableRetryOnFailure(maxRetryCount: 6, maxRetryDelay: 30 s))`, `Connect Timeout=60` (serverless resume). Explicit transactions (account deletion) run inside `Database.CreateExecutionStrategy().ExecuteAsync(...)`.
 
 Indexes and delete behaviour:
@@ -710,7 +714,7 @@ Indexes and delete behaviour:
 | TaskLists | FK `UserId` → AspNetUsers, **Cascade** | |
 | Tasks | `(UserId, IsCompleted, DueDate)` | Today / Upcoming |
 | Tasks | `(UserId, IsCompleted, CompletedAt)` | Completed view |
-| Tasks | `(ListId, IsCompleted)` | list view, `openTaskCount` |
+| Tasks | `(ListId, IsCompleted)` | list view, `openTaskCount`, `completedTaskCount` |
 | Tasks | FK `ListId` → TaskLists, **Cascade** | deleting a list deletes its tasks |
 | Tasks | FK `UserId` → AspNetUsers, **NoAction** | avoids multiple cascade paths |
 

@@ -17,12 +17,21 @@ type WorkboxPlugin = NonNullable<NonNullable<RuntimeCaching['options']>['plugins
  *   so either the page's delete or this check sees the write).
  * If the marker can't be read, nothing is stored (privacy over offline data).
  *
+ * Up to three marker reads per request. The read in `handlerWillStart` is awaited before the network fetch
+ * on purpose; keep it there (don't run it in parallel with the fetch to save latency): a request sent with
+ * the old cookie must record the old session, or its response could be stored under the new one.
+ *
+ * Workbox's `ExpirationPlugin.cacheDidUpdate` runs before ours and opens `api-v1` unconditionally, so after
+ * a sign-out during the write an **empty** `api-v1` can come back. It holds no user data; this plugin only
+ * makes sure the late entry isn't in it.
+ *
  * Workbox writes plugins into sw.js by their source: each callback must be self-contained (only globals
  * and literals, no imports, no helpers). The literals match `API_SESSION_CACHE_NAME` and
  * `API_SESSION_MARKER_URL` in `clearClientData.ts` (checked by the tests).
  */
 export const apiCacheSessionPlugin = {
   handlerWillStart: async ({ state }) => {
+    // Must finish before the fetch starts (Workbox awaits this callback): see the comment above.
     if (!state) return;
     state.session = await caches
       .match('/__api-v1-session', { cacheName: 'api-v1-session' })
@@ -47,7 +56,7 @@ export const apiCacheSessionPlugin = {
       state !== undefined && typeof state.session === 'string' && current === state.session;
     if (sameSession) return;
     try {
-      // `has` first: `open` would create an empty `api-v1` again if the page deleted it.
+      // `has` first, so this callback doesn't create an empty `api-v1` itself (ExpirationPlugin may).
       if (!(await caches.has(cacheName))) return;
       await (await caches.open(cacheName)).delete(request);
     } catch {

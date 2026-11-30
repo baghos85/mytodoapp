@@ -1,3 +1,4 @@
+using System.Data.SqlTypes;
 using System.Net;
 using MyTodoApp.Api.IntegrationTests.Common;
 
@@ -32,6 +33,33 @@ public sealed class GetListTasksTests(ApiFactory factory) : IClassFixture<ApiFac
             result.Items.Select(t => t.Id));
         Assert.All(result.Items, t => Assert.Equal("Work", t.ListName));
         Assert.False(result.Truncated);
+    }
+
+    /// <summary>The final tie-breaker is SQL Server's <c>uniqueidentifier</c> order (SPEC 5.4); the clock is fixed.</summary>
+    [Fact]
+    public async Task GetListTasks_TasksTyingOnEveryOtherKey_SortedByIdInDatabaseOrder()
+    {
+        using var client = factory.CreateCookieClient();
+        await client.RegisterAndLoginAsync(factory);
+        var inbox = await client.Http.GetInboxAsync();
+        var ids = new List<Guid>();
+        for (var i = 0; i < 5; i++)
+        {
+            ids.Add((await client.Http.CreateTaskOkAsync(inbox.Id)).Id);
+        }
+
+        Guid[] expected = [.. ids.OrderBy(id => new SqlGuid(id))];
+
+        var open = await client.Http.GetListTasksOkAsync(inbox.Id, "open");
+        foreach (var id in ids)
+        {
+            (await client.Http.CompleteTaskAsync(id)).Dispose();
+        }
+
+        var completed = await client.Http.GetListTasksOkAsync(inbox.Id, "completed");
+
+        Assert.Equal(expected, open.Items.Select(t => t.Id));
+        Assert.Equal(expected, completed.Items.Select(t => t.Id));
     }
 
     [Fact]

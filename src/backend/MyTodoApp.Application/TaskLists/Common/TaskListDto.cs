@@ -1,4 +1,4 @@
-namespace MyTodoApp.Application.TaskLists.GetTaskLists;
+namespace MyTodoApp.Application.TaskLists.Common;
 
 /// <summary>
 /// A list as returned by the task-list endpoints (SPEC 4.2 <c>TaskListDto</c>). <see cref="OpenTaskCount"/> counts the

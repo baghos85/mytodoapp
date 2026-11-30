@@ -1,6 +1,5 @@
-using MyTodoApp.Application.Tasks.GetTask;
 
-namespace MyTodoApp.Application.Tasks.GetListTasks;
+namespace MyTodoApp.Application.Tasks.Common;
 
 /// <summary>
 /// A task collection (SPEC 4.2 <c>TaskCollectionDto</c>): <c>{ "items": [...], "truncated": bool }</c>. At most

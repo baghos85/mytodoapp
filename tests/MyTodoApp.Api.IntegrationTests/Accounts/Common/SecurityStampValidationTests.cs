@@ -9,7 +9,7 @@ using Microsoft.Net.Http.Headers;
 using MyTodoApp.Api.IntegrationTests.Common;
 using MyTodoApp.Infrastructure.Identity;
 
-namespace MyTodoApp.Api.IntegrationTests.Accounts;
+namespace MyTodoApp.Api.IntegrationTests.Accounts.Common;
 
 /// <summary>
 /// Cookies stay stateless in v1, but are re-checked against the user's security stamp every 5 minutes (SPEC 7.2,

@@ -93,6 +93,8 @@ public sealed class CreateTaskTests(ApiFactory factory) : IClassFixture<ApiFacto
     [InlineData("""{"title": "Ok", "dueDate": ""}""", "dueDate", "The due date must be a date (YYYY-MM-DD) between 2000-01-01 and 2099-12-31.")]
     [InlineData("""{"title": "Ok", "priority": "urgent"}""", "priority", "The priority must be low, medium or high.")]
     [InlineData("""{"title": "Ok", "priority": "2"}""", "priority", "The priority must be low, medium or high.")]
+    [InlineData("""{"title": "Ok", "priority": "High"}""", "priority", "The priority must be low, medium or high.")]
+    [InlineData("""{"title": "Ok", "priority": "MEDIUM"}""", "priority", "The priority must be low, medium or high.")]
     [InlineData("""{"title": "Ok", "priority": ""}""", "priority", "The priority must be low, medium or high.")]
     public async Task CreateTask_InvalidField_Returns400KeyedByField(string body, string field, string message)
     {
@@ -105,6 +107,22 @@ public sealed class CreateTaskTests(ApiFactory factory) : IClassFixture<ApiFacto
         var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.BadRequest);
         Assert.Equal([field], problem.GetProperty("errors").EnumerateObject().Select(p => p.Name));
         Assert.Equal([message], AuthApi.Errors(problem, field));
+        Assert.Empty((await client.Http.GetListTasksOkAsync(inbox.Id, "all")).Items);
+    }
+
+    /// <summary>A JSON number fails request binding, so there is no field key (SPEC 4.1, 10.3 Errors; ADR-026).</summary>
+    [Fact]
+    public async Task CreateTask_PriorityJsonNumber_Returns400WithoutFieldErrors()
+    {
+        using var client = factory.CreateCookieClient();
+        await client.RegisterAndLoginAsync(factory);
+        var inbox = await client.Http.GetInboxAsync();
+
+        using var response = await client.Http.SendJsonAsync(
+            HttpMethod.Post, TasksApi.ListTasksPath(inbox.Id), """{"title": "Ok", "priority": 2}""");
+
+        var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.BadRequest);
+        Assert.False(problem.TryGetProperty("errors", out _));
         Assert.Empty((await client.Http.GetListTasksOkAsync(inbox.Id, "all")).Items);
     }
 

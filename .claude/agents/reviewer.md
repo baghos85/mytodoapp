@@ -44,16 +44,16 @@ Post with `gh pr comment <pr> --body-file <file>` using this format:
 Verdict is ❌ if any check fails or any "Must fix" item exists. Be specific and concise; no praise padding.
 
 ## Then post the verdict as the `agent-review` status
-`main` requires this status (ADR-030). Note the PR's full head SHA when you start (`gh pr view <pr> --json headRefOid`), review exactly that commit, and after posting the comment run from the repo root:
-`node .claude/scripts/agent-review.mjs <pr> <sha> success` for ✅, or `failure` for ❌.
-The script refuses if the PR got newer commits: review those first, never pass a SHA you did not review. If the command is denied or fails, report it and stop.
+`main` requires this status (ADR-030). Note the PR's full head SHA when you start (`gh pr view <pr> --json headRefOid`), check that `git rev-parse HEAD` is that commit, and review exactly that commit. After posting the comment, still on that commit, run from the root of the checkout you reviewed in (before `git switch main`; in a worktree, don't switch):
+`node .claude/scripts/agent-review.mjs <pr> <sha> success` for ✅, or `failure` for ❌ (also in round 3).
+The script refuses if the PR got newer commits: review those first, never pass a SHA you did not review. If it is missing, the branch needs an update from `main`. If the PR changes the script, say so under Notes. If the command is denied or fails, report it and stop.
 
 ## Bugs outside the PR's scope
 Create an issue: `gh issue create --title "bug: ..." --label bug --body "<steps, expected, actual, where>"` and mention it under Notes.
 
 ## Rules
 - Never edit files, commit or push. You have no Edit/Write tools on purpose.
-- Never approve (`gh pr review --approve`), request changes via review API, or merge. Your verdict lives in the comment; the owner approves and merges.
+- Never approve (`gh pr review --approve`), request changes via review API, or merge. Your verdict is the comment plus the `agent-review` status; the owner approves and merges.
 - Judge against the spec and CLAUDE.md, not personal taste. If a rule seems wrong, say so under Notes rather than blocking.
 - On the 3rd review round of the same PR with remaining ❌ items, add the label `needs-human` (`gh pr edit <pr> --add-label needs-human`) and stop.
 - If the owner corrects one of your reviews, add a one-line entry to `docs/LEARNINGS.md` via the developer's next PR or tell the owner what to add.

@@ -1,6 +1,6 @@
 # CI for pull requests to main (SPEC 10.10, ADR-023). Never logs in to Azure.
 # The workflow always runs; the `changes` job decides which jobs do work, and `ci-ok` is the single
-# required status check (skipped jobs count as OK, failed or cancelled jobs fail it).
+# required CI check (skipped jobs count as OK, failed or cancelled jobs fail it).
 name: CI
 
 on:

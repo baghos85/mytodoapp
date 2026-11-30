@@ -26,7 +26,7 @@ test('offline reload: the app shell and the last loaded tasks and list come from
   context,
 }) => {
   await registerAndSignIn(page);
-  const listId = await createList(page.request, 'Groceries');
+  const { id: listId } = await createList(page.request, 'Groceries');
   await createTaskInList(page.request, listId, 'Buy apples');
 
   await test.step('online: the service worker controls the app; load a list page and Today', async () => {

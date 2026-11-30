@@ -54,11 +54,11 @@ export async function createLists(request: APIRequestContext, names: readonly st
   }
 }
 
-/** Test setup only: creates a list through the API and returns its id. */
-export async function createList(request: APIRequestContext, name: string): Promise<string> {
+/** Test setup only: creates one list through the API and returns its id. */
+export async function createList(request: APIRequestContext, name: string): Promise<{ id: string }> {
   const response = await request.post('/api/v1/task-lists', { data: { name } });
   expect(response.status(), `POST /task-lists (${name})`).toBe(201);
-  return ((await response.json()) as TaskListSummary).id;
+  return (await response.json()) as { id: string };
 }
 
 /** Test setup only: creates an undated task in the list `listId` through the API. */

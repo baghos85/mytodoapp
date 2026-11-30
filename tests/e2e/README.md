@@ -67,11 +67,19 @@ Stop and remove the stack (and the database volume) with `docker compose down -v
 | `pwa.spec.ts` | Offline, a page never loaded (Completed) → "This page isn't available offline." |
 | `pwa.spec.ts` | Sign out → `api-v1` cache has no entries → offline `/today` shows nothing of the previous user |
 | `pwa.spec.ts` | `test.fixme` (bug #66): a response still on its way during sign out must not be cached afterwards (desktop project only) |
-| `pwa.spec.ts` | `GET /manifest.webmanifest`: `application/manifest+json`, name, short name, `start_url`, `display`, 192 / 512 / maskable icons, every icon `200` |
+| `pwa.spec.ts` | `GET /manifest.webmanifest`: `application/manifest+json`, name, short name, `start_url`, `scope`, `display`, 192 / 512 / maskable icons, every icon `200`; the 180×180 apple-touch-icon from `index.html` |
 | `pwa.spec.ts` | Signed out, offline reload of `/login` and `/register` → "You need a connection to sign in.", submit disabled |
 | `isolation.spec.ts` | A second user (own browser context) never sees the first user's tasks, not even by id |
 | `sidebar-layout.spec.ts` | 100 lists (seeded via API): desktop sidebar and tablet drawer don't scroll as a whole; only the Lists section does, Privacy / Close stay in view (desktop project only) |
 | `drawer-focus.spec.ts` | Tablet drawer → "+ New list" → Save: the new list's heading has focus, not "Open navigation" (#54, desktop project only) |
 | `accessibility.spec.ts` | axe on `/login`, `/register`, `/privacy`, `/today`, `/upcoming` (+ task dialog), `/completed`, `/account` |
-
-Lists journeys follow in #42.
+| `lists.spec.ts` (1) | `/lists` "+ New list" → opens the new list; listed in `/lists` and (desktop) the sidebar with count "0" |
+| `lists.spec.ts` (2) | Quick add two tasks in a list, date one for today → counts in `/lists` / sidebar; the undated one only in the list view, not in Today / Upcoming |
+| `lists.spec.ts` (3) | Complete a task in a list → leaves the open tasks; expand "Completed" → there; uncomplete → back |
+| `lists.spec.ts` (4) | Duplicate name in any casing (create, and rename to "INBOX") → "A list with this name already exists." at the field |
+| `lists.spec.ts` (5) | Rename → heading, page title, `/lists` and sidebar show the new name |
+| `lists.spec.ts` (6) | Delete with confirmation (Cancel first) → `/lists`; list gone, its tasks gone from Today / Completed, its URL is not found |
+| `lists.spec.ts` (7) | The Inbox page has no "List actions" menu (no Rename / Delete) |
+| `lists.spec.ts` (8) | `/lists/<random uuid>` and user B on user A's list URL → "This list doesn't exist." with a link to `/today` |
+| `lists.spec.ts` (9) | Sidebar Today count matches the Today view while adding / completing tasks; undated list tasks don't count (desktop project only) |
+| `lists.spec.ts` (10) | axe on `/lists` (+ New list dialog with an error), `/lists/:listId` (+ Completed expanded, menu, Rename and Delete dialogs), not-found list |

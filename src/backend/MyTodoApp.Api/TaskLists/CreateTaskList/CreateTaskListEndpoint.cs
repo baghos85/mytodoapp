@@ -7,7 +7,8 @@ namespace MyTodoApp.Api.TaskLists.CreateTaskList;
 
 /// <summary>
 /// Endpoint 7, <c>POST /api/v1/task-lists</c>: <c>201</c> with <c>Location</c> and the new list;
-/// <c>400 errors.name</c>; <c>409</c> duplicate name or 100-list limit reached.
+/// <c>400 errors.name</c>; <c>401</c> if not signed in or if the account no longer exists (like <c>GET /auth/me</c>);
+/// <c>409</c> duplicate name or 100-list limit reached.
 /// </summary>
 public static class CreateTaskListEndpoint
 {
@@ -15,6 +16,7 @@ public static class CreateTaskListEndpoint
         group.MapPost("/", HandleAsync)
             .WithName("CreateTaskList")
             .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
     internal static async Task<Created<TaskListDto>> HandleAsync(

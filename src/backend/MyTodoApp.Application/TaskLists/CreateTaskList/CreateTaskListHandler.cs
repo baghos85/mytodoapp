@@ -17,6 +17,7 @@ public sealed class CreateTaskListHandler(IAppDbContext db, ICurrentUser current
 {
     /// <exception cref="DomainValidationException">The name is blank or too long after trimming.</exception>
     /// <exception cref="ConflictException">The user already has 100 lists, or a list with this name.</exception>
+    /// <exception cref="AccountNotFoundException">The account was deleted on another device; nothing is saved.</exception>
     public async Task<TaskListDto> HandleAsync(CreateTaskListCommand command, CancellationToken ct)
     {
         var userId = currentUser.UserId;

@@ -1,7 +1,5 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { ApiError } from '../../shared/api/errors';
-import { queryKeys } from '../../shared/api/queryKeys';
 import type { DateOnly } from '../../shared/lib/dates';
 import { Button } from '../../shared/ui/Button';
 import { TextField } from '../../shared/ui/TextField';
@@ -37,7 +35,6 @@ export function QuickAdd({
   list,
 }: QuickAddProps) {
   const createTask = useCreateTask();
-  const queryClient = useQueryClient();
   const { showToast } = useToast();
   const [title, setTitle] = useState('');
   const [error, setError] = useState<string>();
@@ -62,9 +59,8 @@ export function QuickAdd({
         },
         onError: (failure) => {
           if (list && isListGone(failure)) {
-            // The list was deleted elsewhere: refetching it shows the list page's not-found state.
+            // The list was deleted elsewhere: the hook's refetch shows the page's not-found state.
             showToast({ message: LIST_GONE_MESSAGE, tone: 'error' });
-            void queryClient.invalidateQueries({ queryKey: queryKeys.lists.detail(list.id) });
             return;
           }
           const fieldError =

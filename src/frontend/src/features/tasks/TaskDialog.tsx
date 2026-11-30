@@ -129,6 +129,8 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
   const listItems = lists.data?.items ?? [];
   // Until the user picks one: the task's list, the given default, else the Inbox.
   const selectedListId = listId || findInbox(listItems)?.id || '';
+  // `false` once a refetch shows that the chosen list was deleted on another device.
+  const selectedListExists = listItems.some((list) => list.id === selectedListId);
   const saving = createTask.isPending || updateTask.isPending;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -254,11 +256,19 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
           error={listError}
         >
           {lists.data ? (
-            listItems.map((list) => (
-              <option key={list.id} value={list.id}>
-                {list.name}
-              </option>
-            ))
+            <>
+              {/* Without it the select would show the first list as chosen although it isn't. */}
+              {!selectedListExists && (
+                <option value={selectedListId} disabled>
+                  Unavailable
+                </option>
+              )}
+              {listItems.map((list) => (
+                <option key={list.id} value={list.id}>
+                  {list.name}
+                </option>
+              ))}
+            </>
           ) : (
             <option value="">{lists.isError ? 'Unavailable' : 'Loading lists…'}</option>
           )}

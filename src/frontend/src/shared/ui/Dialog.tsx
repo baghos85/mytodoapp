@@ -54,6 +54,8 @@ export function Dialog({
     // still inside the dialog or nowhere (on `body`).
     const active = document.activeElement;
     if (!active || active === document.body || event.currentTarget.contains(active)) {
+      // First take focus out of the closing dialog, so it isn't left there if the opener is gone.
+      if (active instanceof HTMLElement) active.blur();
       opener.current?.focus();
     }
     opener.current = null;

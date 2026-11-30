@@ -5,6 +5,9 @@ import { problem } from '../../test/fetchStub';
 import { renderRoute } from '../../test/renderWithProviders';
 import { fixClock, inbox, makeTask, stubTaskApi, workList } from '../../test/taskApi';
 
+const TASK_GONE =
+  'This task or its list no longer exists. Close the dialog to see the current tasks.';
+
 async function renderUpcoming() {
   const result = renderRoute('/upcoming');
   await screen.findByRole('heading', { level: 1, name: 'Upcoming' });
@@ -274,6 +277,133 @@ describe('TaskDialog', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'This task or its list no longer exists. Close the dialog to see the current tasks.',
     );
+  });
+
+  it.each(['Cancel', 'Close'])(
+    'TaskDialog_Save404Then%s_KeepsDialogThenShowsCurrentTasksAndFocusesHeading',
+    async (closeButton) => {
+      const task = makeTask({ title: 'Dentist', dueDate: '2026-11-30' });
+      const other = makeTask({ title: 'Groceries', dueDate: '2026-12-01' });
+      const api = stubTaskApi([task, other]);
+      const { user } = await renderUpcoming();
+      await user.click(await screen.findByRole('button', { name: 'Dentist' }));
+      const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+      await waitFor(() => expect(within(dialog).getByLabelText('List')).toBeEnabled());
+      await user.type(within(dialog).getByLabelText('Title'), ' at 9');
+      api.tasks.splice(api.tasks.indexOf(task), 1); // deleted on another device
+
+      await user.keyboard('{Enter}');
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(TASK_GONE);
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: 'Dentist' })).not.toBeInTheDocument(),
+      );
+      // The refetch leaves the dialog alone: message, typed text and focus.
+      expect(dialog).toHaveAttribute('open');
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(TASK_GONE);
+      expect(within(dialog).getByLabelText('Title')).toHaveValue('Dentist at 9');
+      expect(within(dialog).getByLabelText('Title')).toHaveFocus();
+
+      await user.click(within(dialog).getByRole('button', { name: closeButton }));
+
+      expect(screen.getByRole('button', { name: 'Groceries' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: 'Upcoming' })).toHaveFocus();
+      expect(api.callsTo(`PUT /tasks/${task.id}`)).toHaveLength(1);
+    },
+  );
+
+  it('TaskDialog_Delete404_KeepsMessageThenShowsCurrentTasksAndFocusesHeading', async () => {
+    const task = makeTask({ title: 'Dentist', dueDate: '2026-11-30' });
+    const api = stubTaskApi([task]);
+    const { user } = await renderUpcoming();
+    await user.click(await screen.findByRole('button', { name: 'Dentist' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    const confirm = screen.getByRole('dialog', { name: 'Delete this task?' });
+    api.tasks.splice(0, 1); // deleted on another device
+
+    await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+
+    expect(await within(confirm).findByRole('alert')).toHaveTextContent(TASK_GONE);
+    expect(await screen.findByText('No upcoming tasks.')).toBeInTheDocument();
+    expect(confirm).toHaveAttribute('open');
+    expect(within(confirm).getByRole('alert')).toHaveTextContent(TASK_GONE);
+
+    await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Upcoming' })).toHaveFocus();
+    expect(api.callsTo(`DELETE /tasks/${task.id}`)).toHaveLength(1);
+  });
+
+  it('TaskDialog_SaveTargetListGone_SelectDropsItAndUserPicksAnother', async () => {
+    const task = makeTask({ title: 'Dentist', dueDate: '2026-11-30' });
+    const lists = [inbox, workList];
+    const api = stubTaskApi([task], { lists });
+    const { user } = await renderUpcoming();
+    await user.click(await screen.findByRole('button', { name: 'Dentist' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    const select = within(dialog).getByLabelText('List');
+    await waitFor(() => expect(select).toBeEnabled());
+    await user.selectOptions(select, workList.id);
+    lists.pop(); // deleted on another device
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(TASK_GONE);
+    await waitFor(() =>
+      expect(within(select).queryByRole('option', { name: 'Work' })).not.toBeInTheDocument(),
+    );
+    // Never shown as (or silently switched to) another list: the user chooses.
+    expect(select).toHaveDisplayValue('Unavailable');
+    expect(within(select).getByRole('option', { name: 'Unavailable' })).toBeDisabled();
+    expect(api.callsTo(`PUT /tasks/${task.id}`)).toHaveLength(1);
+
+    await user.selectOptions(select, inbox.id);
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.callsTo(`PUT /tasks/${task.id}`)[1]?.body).toMatchObject({ listId: inbox.id });
+    expect(screen.getByRole('button', { name: 'Dentist' })).toHaveFocus();
+  });
+
+  it('TaskDialog_Create404_KeepsDialogAndTextAndRefetchesListsAndTasks', async () => {
+    const api = stubTaskApi([]);
+    const { user } = await renderUpcoming();
+    const dialog = await openAddTask(user);
+    api.routes[`POST /task-lists/${inbox.id}/tasks`] = () => problem(404);
+    const before = {
+      lists: api.callsTo('GET /task-lists').length,
+      tasks: api.callsTo(api.upcomingPath).length,
+    };
+
+    await user.type(within(dialog).getByLabelText('Title'), 'Dentist');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(TASK_GONE);
+    await waitFor(() => {
+      expect(api.callsTo('GET /task-lists')).toHaveLength(before.lists + 1);
+      expect(api.callsTo(api.upcomingPath)).toHaveLength(before.tasks + 1);
+    });
+    expect(dialog).toHaveAttribute('open');
+    expect(within(dialog).getByLabelText('Title')).toHaveValue('Dentist');
+    expect(api.callsTo(`POST /task-lists/${inbox.id}/tasks`)).toHaveLength(1);
+  });
+
+  it('TaskDialog_Save500_DoesNotRefetch', async () => {
+    const task = makeTask({ title: 'Dentist', dueDate: '2026-11-30' });
+    stubTaskApi([task], { extra: { [`PUT /tasks/${task.id}`]: () => problem(500) } });
+    const { user, queryClient } = await renderUpcoming();
+    await user.click(await screen.findByRole('button', { name: 'Dentist' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    await waitFor(() => expect(within(dialog).getByLabelText('List')).toBeEnabled());
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+    expect(invalidate).not.toHaveBeenCalled();
   });
 
   it('TaskDialog_Cancel_ReturnsFocusToTheRow', async () => {

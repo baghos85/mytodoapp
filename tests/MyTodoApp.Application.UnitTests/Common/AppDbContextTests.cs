@@ -266,6 +266,87 @@ public sealed class AppDbContextTests : IDisposable
         Assert.False(await fresh.TaskLists.AnyAsync(l => l.UserId == userId && !l.IsDefault, ct));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SaveChangesAsync_TaskDeletedMeanwhile_ThrowsTaskNotFoundWithCause(bool delete)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var userId = await _database.AddUserAsync(ct);
+        await AddInboxTasksAsync(userId, 1, ct);
+        await using var context = _database.CreateContext();
+        var task = await context.Tasks.SingleAsync(ct);
+        await DeleteAllTasksElsewhereAsync(ct);
+        if (delete)
+        {
+            context.Tasks.Remove(task);
+        }
+        else
+        {
+            task.Complete(_database.Time.GetUtcNow());
+        }
+
+        var exception = await Assert.ThrowsAsync<TaskNotFoundException>(() => context.SaveChangesAsync(ct));
+
+        Assert.IsType<DbUpdateConcurrencyException>(exception.InnerException);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_ListDeletedMeanwhile_ThrowsTaskListNotFoundWithCause()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var userId = await _database.AddUserAsync(ct);
+        await using var context = _database.CreateContext();
+        var list = TaskList.Create(userId, "Work", _database.Time.GetUtcNow());
+        context.TaskLists.Add(list);
+        await context.SaveChangesAsync(ct);
+        await using (var other = _database.CreateContext())
+        {
+            await other.TaskLists.Where(l => l.Id == list.Id).ExecuteDeleteAsync(ct);
+        }
+
+        list.Rename("Office", _database.Time.GetUtcNow());
+        var exception = await Assert.ThrowsAsync<TaskListNotFoundException>(() => context.SaveChangesAsync(ct));
+
+        Assert.IsType<DbUpdateConcurrencyException>(exception.InnerException);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_UserChangedMeanwhile_IsNotTranslated()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var userId = await _database.AddUserAsync(ct);
+        await using var context = _database.CreateContext();
+        var user = await context.Users.SingleAsync(u => u.Id == userId, ct);
+        await using (var other = _database.CreateContext())
+        {
+            await other.Users.ExecuteUpdateAsync(s => s.SetProperty(u => u.ConcurrencyStamp, "changed"), ct);
+        }
+
+        // Identity handles this one itself.
+        user.PhoneNumber = "+33123456789";
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => context.SaveChangesAsync(ct));
+    }
+
+    [Fact]
+    public async Task ExecuteInTransactionAsync_TaskDeletedMeanwhile_ThrowsConflictNotNotFound()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var userId = await _database.AddUserAsync(ct);
+        await AddInboxTasksAsync(userId, 1, ct);
+        await using var context = _database.CreateContext();
+
+        await Assert.ThrowsAsync<ConflictException>(() => context.ExecuteInTransactionAsync(
+            async token =>
+            {
+                context.Tasks.Remove(await context.Tasks.SingleAsync(token));
+                // Same connection, so inside this transaction; what matters is that the row is gone.
+                await context.Database.ExecuteSqlRawAsync("DELETE FROM Tasks", token);
+                await context.SaveChangesAsync(token);
+            },
+            ct));
+    }
+
     [Fact]
     public async Task DeleteTasksAsync_MoreThanOneChunk_DeletesOnlyMatchingTasksOfThatUser()
     {
@@ -304,6 +385,12 @@ public sealed class AppDbContextTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => context.DeleteTasksAsync(userId, _ => true, ct));
 
         Assert.Equal(1, await context.Tasks.CountAsync(ct));
+    }
+
+    private async Task DeleteAllTasksElsewhereAsync(CancellationToken ct)
+    {
+        await using var other = _database.CreateContext();
+        await other.Tasks.ExecuteDeleteAsync(ct);
     }
 
     private async Task<List<Guid>> AddInboxTasksAsync(Guid userId, int count, CancellationToken ct)

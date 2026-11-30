@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 
 namespace MyTodoApp.Api.IntegrationTests.Common;
@@ -13,6 +14,26 @@ public sealed class OpenApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         using var response = await client.GetAsync("/openapi/v1.json", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetOpenApiDocument_TaskListDto_DescribesBothTaskCounts()
+    {
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/openapi/v1.json", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        using var document = JsonDocument.Parse(json);
+        var properties = document.RootElement
+            .GetProperty("components").GetProperty("schemas").GetProperty("TaskListDto").GetProperty("properties");
+        Assert.Equal(
+            ["id", "name", "isDefault", "openTaskCount", "completedTaskCount", "createdAt", "updatedAt"],
+            properties.EnumerateObject().Select(p => p.Name));
+        var completed = properties.GetProperty("completedTaskCount");
+        Assert.Equal("int32", completed.GetProperty("format").GetString());
+        Assert.Equal(properties.GetProperty("openTaskCount").ToString(), completed.ToString());
     }
 
     [Fact]

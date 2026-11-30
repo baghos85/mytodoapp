@@ -11,8 +11,9 @@ namespace MyTodoApp.Api.Accounts;
 /// scheme is never reached.
 /// <para>
 /// Two parts: <see cref="ConfigureIdentityEndpoint"/> (a convention on the <c>MapIdentityApi</c> endpoints) replaces
-/// each unsupported endpoint's handler with a plain <c>404</c> and makes it anonymous, because an endpoint filter
-/// runs only after authorization and parameter binding (it would answer <c>401</c> or <c>400</c> instead); it also
+/// each unsupported endpoint's handler with a plain <c>404</c> for every HTTP method (no <c>405</c>) and makes it
+/// anonymous, because an endpoint filter runs only after authorization and parameter binding (it would answer
+/// <c>401</c> or <c>400</c> instead); it also
 /// puts register and login under the <see cref="RateLimitingSetup.AuthPolicy"/> rate limit. The filter itself
 /// (<see cref="InvokeAsync"/>) re-checks the allow-list for every endpoint of the group and enforces cookie login.
 /// </para>
@@ -33,6 +34,9 @@ internal sealed class AuthEndpointFilter : IEndpointFilter
         (HttpMethods.Get, Prefix + "/me"),
         (HttpMethods.Delete, Prefix + "/me"),
     ];
+
+    private static readonly string[] MethodOrder =
+        [HttpMethods.Get, HttpMethods.Post, HttpMethods.Put, HttpMethods.Patch, HttpMethods.Delete];
 
     public static bool IsAllowed(string method, string? route) =>
         route is not null && Allowed.Contains((method.ToUpperInvariant(), route.TrimEnd('/')));
@@ -65,6 +69,30 @@ internal sealed class AuthEndpointFilter : IEndpointFilter
         endpoint.Metadata.Add(new AllowAnonymousAttribute());
         endpoint.Metadata.Add(new ExcludeFromDescriptionAttribute());
         endpoint.RequestDelegate = NotFoundAsync;
+
+        // Match every HTTP method, so other methods get 404 too instead of 405 with an Allow header.
+        RemoveHttpMethodMetadata(endpoint);
+
+        // MapIdentityApi maps GET and POST /manage/info as two endpoints: without their methods they would tie
+        // (AmbiguousMatchException, 500). The original method is unique per route, so it orders them.
+        endpoint.Order = UnsupportedEndpointOrder(methods);
+    }
+
+    private static void RemoveHttpMethodMetadata(RouteEndpointBuilder endpoint)
+    {
+        for (var i = endpoint.Metadata.Count - 1; i >= 0; i--)
+        {
+            if (endpoint.Metadata[i] is IHttpMethodMetadata)
+            {
+                endpoint.Metadata.RemoveAt(i);
+            }
+        }
+    }
+
+    private static int UnsupportedEndpointOrder(IReadOnlyList<string> methods)
+    {
+        var index = methods.Count == 0 ? -1 : Array.IndexOf(MethodOrder, methods[0].ToUpperInvariant());
+        return index < 0 ? MethodOrder.Length : index;
     }
 
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)

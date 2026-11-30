@@ -18,6 +18,14 @@ public static class AuthSetup
 
     public static readonly TimeSpan CookieLifetime = TimeSpan.FromDays(14);
 
+    /// <summary>
+    /// How often a cookie is re-checked against the user's security stamp (SPEC 7.2, ADR-010 update 2026-11-30):
+    /// a deleted account's cookie (or one issued before a stamp change) stops working within this time. Cookies stay
+    /// stateless in v1, so sign-out only deletes the cookie on that device; a copy made earlier stays valid until it
+    /// expires.
+    /// </summary>
+    public static readonly TimeSpan SecurityStampValidationInterval = TimeSpan.FromMinutes(5);
+
     public static IServiceCollection AddApiAuth(this IServiceCollection services)
     {
         services.AddIdentityCore<User>(ConfigureIdentity)
@@ -28,6 +36,8 @@ public static class AuthSetup
 
         services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
         services.ConfigureApplicationCookie(ConfigureCookie);
+        services.Configure<SecurityStampValidatorOptions>(
+            options => options.ValidationInterval = SecurityStampValidationInterval);
         services.AddAuthorization();
 
         services.AddHttpContextAccessor();

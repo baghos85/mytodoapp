@@ -67,7 +67,7 @@ public sealed class TaskList
         UpdatedAt = now.UtcDateTime;
     }
 
-    /// <summary>Call before deleting the list (its tasks are deleted by the database cascade).</summary>
+    /// <summary>Call before deleting the list and its tasks (deleted explicitly, no database cascade; ADR-029).</summary>
     /// <exception cref="ConflictException">The list is the Inbox.</exception>
     public void EnsureCanBeDeleted()
     {

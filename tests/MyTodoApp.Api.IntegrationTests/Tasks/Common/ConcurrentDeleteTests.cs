@@ -116,27 +116,37 @@ public sealed class ConcurrentDeleteTests(ApiFactory factory) : IClassFixture<Ap
     [Fact]
     public async Task CreateTask_OtherConstraintViolated_Returns500AndLogsError()
     {
-        await using (var connection = new SqlConnection(factory.ConnectionString))
+        await ExecuteSqlAsync("ALTER TABLE Tasks ADD CONSTRAINT CK_Test CHECK (Title <> N'Violates CK_Test')", Ct);
+        try
         {
-            await connection.OpenAsync(Ct);
-            await using var command = connection.CreateCommand();
-            command.CommandText = "ALTER TABLE Tasks ADD CONSTRAINT CK_Test CHECK (Title <> N'Violates CK_Test')";
-            await command.ExecuteNonQueryAsync(Ct);
+            var logs = new CapturingLoggerProvider();
+            await using var host = factory.WithWebHostBuilder(builder =>
+                builder.ConfigureServices(services => services.AddSingleton<ILoggerProvider>(logs)));
+            using var client = host.CreateCookieClient(factory.Time);
+            await client.RegisterAndLoginAsync(host);
+            var inbox = await client.Http.GetInboxAsync();
+
+            using var response = await client.Http.CreateTaskAsync(inbox.Id, new { title = "Violates CK_Test" });
+
+            await AuthApi.ReadProblemAsync(response, HttpStatusCode.InternalServerError);
+            var entry = Assert.Single(logs.Entries, e => e.Category == typeof(ExceptionHandler).FullName);
+            Assert.Equal(LogLevel.Error, entry.Level);
+            Assert.Equal(0, await TaskListsApi.CountTasksAsync(factory, inbox.Id));
         }
+        finally
+        {
+            // The database is shared by the class. Also when the test was cancelled.
+            await ExecuteSqlAsync("ALTER TABLE Tasks DROP CONSTRAINT CK_Test", CancellationToken.None);
+        }
+    }
 
-        var logs = new CapturingLoggerProvider();
-        await using var host = factory.WithWebHostBuilder(builder =>
-            builder.ConfigureServices(services => services.AddSingleton<ILoggerProvider>(logs)));
-        using var client = host.CreateCookieClient(factory.Time);
-        await client.RegisterAndLoginAsync(host);
-        var inbox = await client.Http.GetInboxAsync();
-
-        using var response = await client.Http.CreateTaskAsync(inbox.Id, new { title = "Violates CK_Test" });
-
-        await AuthApi.ReadProblemAsync(response, HttpStatusCode.InternalServerError);
-        var entry = Assert.Single(logs.Entries, e => e.Category == typeof(ExceptionHandler).FullName);
-        Assert.Equal(LogLevel.Error, entry.Level);
-        Assert.Equal(0, await TaskListsApi.CountTasksAsync(factory, inbox.Id));
+    private async Task ExecuteSqlAsync(string sql, CancellationToken ct)
+    {
+        await using var connection = new SqlConnection(factory.ConnectionString);
+        await connection.OpenAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(ct);
     }
 
     private static bool WritesTask(string sql) =>

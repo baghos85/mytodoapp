@@ -19,7 +19,8 @@ namespace MyTodoApp.Infrastructure.Persistence;
 /// <list type="bullet">
 /// <item>Saving a newly added <see cref="User"/> also adds its Inbox, in the same <c>SaveChanges</c> (ADR-012).</item>
 /// <item>A unique index violation (SQL errors 2601/2627) becomes a <see cref="ConflictException"/>.</item>
-/// <item>Saving one task or list that was deleted meanwhile becomes a <see cref="NotFoundException"/> (#80).</item>
+/// <item>Outside a transaction, saving a task or list that was deleted meanwhile becomes a
+/// <see cref="NotFoundException"/> (#80).</item>
 /// <item><see cref="ExecuteInTransactionAsync"/>: one transaction; a lost race is a <c>409</c>.</item>
 /// </list>
 /// </summary>
@@ -182,10 +183,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         exception is DbUpdateConcurrencyException || ViolatesOurForeignKey(exception);
 
     /// <summary>
-    /// The save of a single task or list lost against a delete on another device: its row is gone (0 rows affected;
-    /// neither has a concurrency token), or the list a task is saved to is gone (SQL error 547; the owner's foreign
-    /// key too, because an account is deleted together with its lists). Not inside a transaction: there it is a lost race
-    /// (<see cref="ExecuteInTransactionAsync"/>). The cause is logged by the API's exception handler.
+    /// The save lost against a delete on another device: the row of the failing command, a task or list, is gone (0 rows
+    /// affected; neither has a concurrency token), or the list a task is saved to is gone (SQL error 547; the owner's
+    /// foreign key too, because an account is deleted together with its lists). Not inside a transaction: there it is a
+    /// lost race (<see cref="ExecuteInTransactionAsync"/>). The cause is logged by the API's exception handler.
+    /// <c>Entries</c> holds the failing command's rows, not all rows of the save: a bulk update or delete can have one
+    /// entry too. Every save outside a transaction has one row today; a multi-row write belongs in
+    /// <see cref="ExecuteInTransactionAsync"/> (<c>409</c>).
     /// </summary>
     private NotFoundException? ToNotFound(DbUpdateException exception)
     {

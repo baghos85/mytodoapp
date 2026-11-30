@@ -18,9 +18,10 @@ public interface IAppDbContext
 
     /// <summary>
     /// Saves all changes in one transaction. A unique index violation (e.g. a concurrent duplicate list name)
-    /// throws <see cref="Domain.Common.ConflictException"/>. Outside <see cref="ExecuteInTransactionAsync"/>, saving one
-    /// task or list that was deleted meanwhile, or a task whose (target) list was, throws
-    /// <see cref="TaskNotFoundException"/> or <see cref="TaskListNotFoundException"/> (<c>404</c>, #80).
+    /// throws <see cref="Domain.Common.ConflictException"/>. Outside <see cref="ExecuteInTransactionAsync"/>, if the row
+    /// that fails is a task or list that was deleted meanwhile, or a task whose (target) list was, it throws
+    /// <see cref="TaskNotFoundException"/> or <see cref="TaskListNotFoundException"/> (<c>404</c>, #80). Meant for
+    /// single-row writes; a write of several tasks or lists belongs in <see cref="ExecuteInTransactionAsync"/>.
     /// </summary>
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 

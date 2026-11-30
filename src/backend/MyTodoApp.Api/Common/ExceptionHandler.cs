@@ -10,7 +10,8 @@ namespace MyTodoApp.Api.Common;
 /// (404 / 409 / 403 / 400 with <c>errors[field]</c>) and request binding errors (<see cref="BadHttpRequestException"/>)
 /// to their own status (400) without the framework's message. Anything else becomes a generic 500 that never
 /// contains the exception message or stack trace, and is logged at Error with the trace id returned to the client.
-/// A conflict with a technical cause (a lost race, or a bug that looks like one) is logged at Warning with that cause.
+/// A domain exception with a technical cause (a lost race, or a bug that looks like one) is logged at Warning with that
+/// cause.
 /// </summary>
 public sealed partial class ExceptionHandler(
     IProblemDetailsService problemDetailsService,
@@ -39,7 +40,7 @@ public sealed partial class ExceptionHandler(
             _ => CreateUnexpectedErrorProblem(httpContext, exception),
         };
 
-        if (exception is ConflictException { InnerException: { } cause })
+        if (exception is DomainException { InnerException: { } cause })
         {
             LogConflictCause(
                 cause,

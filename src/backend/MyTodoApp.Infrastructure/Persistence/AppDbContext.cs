@@ -19,6 +19,7 @@ namespace MyTodoApp.Infrastructure.Persistence;
 /// <list type="bullet">
 /// <item>Saving a newly added <see cref="User"/> also adds its Inbox, in the same <c>SaveChanges</c> (ADR-012).</item>
 /// <item>A unique index violation (SQL errors 2601/2627) becomes a <see cref="ConflictException"/>.</item>
+/// <item>Saving one task or list that was deleted meanwhile becomes a <see cref="NotFoundException"/> (#80).</item>
 /// <item><see cref="ExecuteInTransactionAsync"/>: one transaction; a lost race is a <c>409</c>.</item>
 /// </list>
 /// </summary>
@@ -67,6 +68,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         catch (DbUpdateException exception) when (IsUniqueIndexViolation(exception, out var sqlException))
         {
             throw ToConflict(sqlException);
+        }
+        catch (DbUpdateException exception) when (ToNotFound(exception) is { } notFound)
+        {
+            throw notFound;
         }
     }
 
@@ -169,18 +174,44 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     }
 
     /// <summary>
-    /// A row to delete was changed or deleted meanwhile (0 rows affected), or is still referenced through one of our
-    /// foreign keys without cascade (SQL error 547), e.g. by a task added meanwhile. Any other 547 is a bug (<c>500</c>).
+    /// A row to delete was deleted meanwhile (0 rows affected; for the user, also changed: only users have a concurrency
+    /// token), or is still referenced through one of our foreign keys (SQL error 547), e.g. by a task added meanwhile.
+    /// Not detected: a changed list or task, including a task moved to another list. Any other 547 is a bug (<c>500</c>).
     /// </summary>
     private bool IsLostRace(DbUpdateException exception) =>
-        exception is DbUpdateConcurrencyException
-        || (exception.InnerException is SqlException { Number: ConstraintViolation } sqlException
-            && Model.GetEntityTypes()
-                .SelectMany(entityType => entityType.GetForeignKeys())
-                .Where(foreignKey => foreignKey.DeleteBehavior == DeleteBehavior.NoAction)
-                .Any(foreignKey => sqlException.Message.Contains(
-                    $"\"{foreignKey.GetConstraintName()}\"",
-                    StringComparison.Ordinal)));
+        exception is DbUpdateConcurrencyException || ViolatesOurForeignKey(exception);
+
+    /// <summary>
+    /// The save of a single task or list lost against a delete on another device: its row is gone (0 rows affected;
+    /// neither has a concurrency token), or the list a task is saved to is gone (SQL error 547; the owner's foreign
+    /// key too, because an account is deleted together with its lists). Not inside a transaction: there it is a lost race
+    /// (<see cref="ExecuteInTransactionAsync"/>). The cause is logged by the API's exception handler.
+    /// </summary>
+    private NotFoundException? ToNotFound(DbUpdateException exception)
+    {
+        if (Database.CurrentTransaction is not null || exception.Entries is not [var entry])
+        {
+            return null;
+        }
+
+        return (exception, entry.Entity) switch
+        {
+            (DbUpdateConcurrencyException, TodoTask) => new TaskNotFoundException(exception),
+            (DbUpdateConcurrencyException, TaskList) => new TaskListNotFoundException(exception),
+            (_, TodoTask) when ViolatesOurForeignKey(exception) => new TaskListNotFoundException(exception),
+            _ => null,
+        };
+    }
+
+    /// <summary>SQL error 547 on one of our foreign keys (those without cascade, ADR-029).</summary>
+    private bool ViolatesOurForeignKey(DbUpdateException exception) =>
+        exception.InnerException is SqlException { Number: ConstraintViolation } sqlException
+        && Model.GetEntityTypes()
+            .SelectMany(entityType => entityType.GetForeignKeys())
+            .Where(foreignKey => foreignKey.DeleteBehavior == DeleteBehavior.NoAction)
+            .Any(foreignKey => sqlException.Message.Contains(
+                $"\"{foreignKey.GetConstraintName()}\"",
+                StringComparison.Ordinal));
 
     private static bool IsUniqueIndexViolation(
         DbUpdateException exception,

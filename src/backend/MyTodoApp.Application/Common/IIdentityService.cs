@@ -23,7 +23,8 @@ public interface IIdentityService
     /// (SPEC 10.4). Does nothing if the user doesn't exist.
     /// </summary>
     /// <exception cref="Domain.Common.ConflictException">
-    /// The user's data changed on another device meanwhile; nothing is deleted.
+    /// After the rows were read (task ids, then lists, then the user), another device added or deleted a task or list, or
+    /// changed the user row; nothing is deleted. Task edits and moves and list renames are not detected (SPEC 4.4).
     /// </exception>
     Task DeleteUserAndDataAsync(Guid userId, CancellationToken ct);
 }

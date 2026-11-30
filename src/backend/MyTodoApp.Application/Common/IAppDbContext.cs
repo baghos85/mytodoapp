@@ -18,17 +18,20 @@ public interface IAppDbContext
 
     /// <summary>
     /// Saves all changes in one transaction. A unique index violation (e.g. a concurrent duplicate list name)
-    /// throws <see cref="Domain.Common.ConflictException"/>.
+    /// throws <see cref="Domain.Common.ConflictException"/>. Outside <see cref="ExecuteInTransactionAsync"/>, saving one
+    /// task or list that was deleted meanwhile, or a task whose (target) list was, throws
+    /// <see cref="TaskNotFoundException"/> or <see cref="TaskListNotFoundException"/> (<c>404</c>, #80).
     /// </summary>
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Runs <paramref name="operation"/> in one transaction, inside the execution strategy (transient SQL errors
     /// retry the whole operation, with an empty change tracker, so it must load what it needs itself).
-    /// If it loses a race with a concurrent write (a row it loaded was changed or deleted, or a row was added that still
-    /// references what it deletes), everything is rolled back and it throws
-    /// <see cref="Domain.Common.ConflictException"/> (<c>409</c>). It is deliberately not retried: the user confirmed
-    /// deleting what they saw, not what another device added since (ADR-029).
+    /// If it loses a race with a concurrent write (after it read the rows, one was deleted, a row was added that still
+    /// references what it deletes, or the user row was changed), everything is rolled back and it throws
+    /// <see cref="Domain.Common.ConflictException"/> (<c>409</c>). It is deliberately not retried (ADR-029).
+    /// Not detected, because lists and tasks have no concurrency token: a task edited or moved to another list, a list
+    /// renamed. Those rows are still deleted.
     /// </summary>
     Task ExecuteInTransactionAsync(Func<CancellationToken, Task> operation, CancellationToken cancellationToken);
 

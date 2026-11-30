@@ -39,6 +39,26 @@ public sealed class RenameTaskListTests(ApiFactory factory) : IClassFixture<ApiF
         Assert.Equal("WORK", (await TaskListsApi.FindListAsync(factory, list.Id))?.Name);
     }
 
+    [Fact]
+    public async Task RenameList_ListDeletedOnAnotherDeviceMeanwhile_Returns404()
+    {
+        var race = new ConcurrentWriteInterceptor(
+            factory.ConnectionString,
+            sql => sql.StartsWith("UPDATE [TaskLists]", StringComparison.Ordinal));
+        await using var host = race.CreateHost(factory);
+        using var client = host.CreateCookieClient(factory.Time);
+        await client.RegisterAndLoginAsync(host);
+        var list = await client.Http.CreateListOkAsync("Work");
+        race.Sql = $"DELETE FROM TaskLists WHERE Id = '{list.Id}'";
+
+        using var response = await client.Http.RenameListAsync(list.Id, "Office");
+
+        Assert.Equal(1, race.Fired);
+        var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.NotFound);
+        Assert.Equal("List not found.", problem.GetProperty("detail").GetString());
+        Assert.Null(await TaskListsApi.FindListAsync(factory, list.Id));
+    }
+
     [Theory]
     [InlineData("Groceries")]
     [InlineData("groceries")]

@@ -75,6 +75,18 @@ function ListView({ listId }: { listId: string }) {
     }
   }, [gone]);
 
+  // In both results below, with a key: if the list turns out to be gone while the dialog is open, the
+  // dialog stays with what the user typed (#82).
+  const taskDialog = (
+    <TaskDialog
+      key="task-dialog"
+      open={dialog.open}
+      task={dialog.task}
+      defaultListId={listId}
+      onClose={dialog.close}
+    />
+  );
+
   if (gone) {
     // Same `.header > h1` position as the loading / loaded page, so React keeps the heading element
     // that `RootLayout` focused after the navigation and focus isn't lost when the `404` arrives.
@@ -86,6 +98,7 @@ function ListView({ listId }: { listId: string }) {
         <p>
           <Link to="/today">Go to Today</Link>
         </p>
+        {taskDialog}
       </div>
     );
   }
@@ -157,12 +170,6 @@ function ListView({ listId }: { listId: string }) {
             onRequest={() => setCompletedRequested(true)}
             rowProps={listRowProps}
           />
-          <TaskDialog
-            open={dialog.open}
-            task={dialog.task}
-            defaultListId={listId}
-            onClose={dialog.close}
-          />
           <ListDialogs
             list={current}
             renaming={renaming}
@@ -180,6 +187,7 @@ function ListView({ listId }: { listId: string }) {
           }}
         />
       )}
+      {taskDialog}
     </div>
   );
 }

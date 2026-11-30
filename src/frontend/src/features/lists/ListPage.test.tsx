@@ -678,6 +678,56 @@ describe('Offline and task dialog on a list', () => {
     expect(api.callsTo(`POST /task-lists/${workList.id}/tasks`)).toHaveLength(1);
   });
 
+  it.each([
+    ['Create', 'Add task', 'New task'],
+    ['Save', 'Buy milk', 'Edit task'],
+  ])(
+    'TaskDialog_%s404ListDeletedElsewhere_KeepsDialogAndTextThenShowsNotFound',
+    async (action, opener, dialogName) => {
+      const task = workTask({ title: 'Buy milk' });
+      const write =
+        action === 'Create' ? `POST /task-lists/${workList.id}/tasks` : `PUT /tasks/${task.id}`;
+      const lists = [inbox, workList];
+      const api = stubTaskApi([task], { lists });
+      const { user } = await renderList();
+      await screen.findByRole('button', { name: 'Buy milk' });
+      await user.click(screen.getByRole('button', { name: opener }));
+      const dialog = await screen.findByRole('dialog', { name: dialogName });
+      await waitFor(() => expect(within(dialog).getByLabelText('List')).toHaveValue(workList.id));
+      const title = within(dialog).getByLabelText('Title');
+      await user.clear(title);
+      await user.type(title, 'Typed');
+      lists.pop(); // deleted with its tasks on another device
+      for (const key of [
+        write,
+        `GET /task-lists/${workList.id}`,
+        api.listTasksPath(workList.id, 'open'),
+      ]) {
+        api.routes[key] = () => problem(404);
+      }
+
+      await user.keyboard('{Enter}');
+
+      const heading = await screen.findByRole('heading', { level: 1, name: NOT_FOUND });
+      // The page behind it changed, the dialog didn't: same element, still open, message and text kept.
+      expect(screen.getByRole('dialog', { name: dialogName })).toBe(dialog);
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(
+        'This task or its list no longer exists. Close the dialog to see the current tasks.',
+      );
+      expect(title).toHaveValue('Typed');
+      expect(title).toHaveFocus();
+      await waitFor(() =>
+        expect(within(dialog).getByLabelText('List')).toHaveDisplayValue('Unavailable'),
+      );
+
+      await user.keyboard('{Escape}');
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(heading).toHaveFocus();
+      expect(api.callsTo(write)).toHaveLength(1);
+    },
+  );
+
   it('TaskDialog_RowClicked_OpensEditForThatTask', async () => {
     stubTaskApi([workTask({ title: 'Buy milk', notes: 'Oat' })]);
     const { user } = await renderList();

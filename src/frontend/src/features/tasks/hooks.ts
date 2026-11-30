@@ -70,6 +70,14 @@ export function invalidateTaskData(queryClient: QueryClient): Promise<unknown> {
   ]);
 }
 
+/**
+ * A create, save or delete got `404`: the task or its list is gone, so what is cached is wrong. Not
+ * awaited, so the error shows at once.
+ */
+function refetchIfGone(queryClient: QueryClient, error: Error): void {
+  if (error instanceof ApiError && error.status === 404) void invalidateTaskData(queryClient);
+}
+
 /** The Inbox could not be found in `GET /task-lists` (every user has one, so a server bug). */
 export class InboxNotFoundError extends Error {
   constructor() {
@@ -101,6 +109,7 @@ export function useCreateTask() {
       return createTask(target, request);
     },
     onSuccess: () => invalidateTaskData(queryClient),
+    onError: (error) => refetchIfGone(queryClient, error),
   });
 }
 
@@ -114,6 +123,7 @@ export function useUpdateTask() {
   return useMutation({
     mutationFn: ({ taskId, request }: UpdateTaskVariables) => updateTask(taskId, request),
     onSuccess: () => invalidateTaskData(queryClient),
+    onError: (error) => refetchIfGone(queryClient, error),
   });
 }
 
@@ -122,6 +132,7 @@ export function useDeleteTask() {
   return useMutation({
     mutationFn: (taskId: string) => deleteTask(taskId),
     onSuccess: () => invalidateTaskData(queryClient),
+    onError: (error) => refetchIfGone(queryClient, error),
   });
 }
 

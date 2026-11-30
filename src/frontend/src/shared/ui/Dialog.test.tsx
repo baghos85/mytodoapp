@@ -73,6 +73,17 @@ describe('Dialog', () => {
     expect(opener).toHaveFocus();
   });
 
+  it('Dialog_ClosedAfterOpenerWasDisabled_LeavesNoFocusInTheClosedDialog', async () => {
+    const { user, opener, dialog } = await openDialog();
+    // Can't take focus, like an opener that left the page.
+    opener.setAttribute('disabled', '');
+
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+
+    expect(dialog).not.toHaveAttribute('open');
+    expect(document.body).toHaveFocus();
+  });
+
   it('Dialog_ClosedWithFocusOnBody_ReturnsFocusToOpener', async () => {
     const { opener, dialog } = await openDialog();
     act(() => {

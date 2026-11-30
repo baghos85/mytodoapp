@@ -247,10 +247,11 @@ describe('QuickAdd on Today', () => {
   });
 
   it('QuickAdd_Server404_ShowsListGoneToastWithoutDialogWording', async () => {
-    stubTaskApi([], {
+    const api = stubTaskApi([], {
       extra: { [`POST /task-lists/${inbox.id}/tasks`]: () => problem(404) },
     });
     const { user } = await renderToday();
+    await screen.findByText(EMPTY);
     const input = screen.getByLabelText('Add a task for today');
 
     await user.type(input, 'Call mum{Enter}');
@@ -260,6 +261,10 @@ describe('QuickAdd on Today', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/dialog/i)).not.toBeInTheDocument();
     expect(input).toHaveValue('Call mum');
+    // What the page shows is out of date: refetched, without adding the task again.
+    await waitFor(() => expect(api.callsTo(api.todayPath)).toHaveLength(2));
+    expect(input).toHaveFocus();
+    expect(api.callsTo(`POST /task-lists/${inbox.id}/tasks`)).toHaveLength(1);
   });
 
   it('QuickAdd_Success_InvalidatesTaskViewsAndListCounts', async () => {

@@ -51,9 +51,14 @@ async function chooseListAction(page: Page, action: 'Rename' | 'Delete'): Promis
   await main(page).getByRole('button', { name: action, exact: true }).click();
 }
 
-/** The list page's collapsed "Completed" / "Completed (n)" section. */
+/** The list page's "Completed (n)" section (n = the list's `completedTaskCount`, SPEC 6.3). */
 function completedSection(page: Page) {
-  return main(page).getByRole('region', { name: /^Completed( \(\d+\+?\))?$/ });
+  return main(page).getByRole('region', { name: /^Completed \(\d+\)$/ });
+}
+
+/** The "Completed (n)" disclosure button with exactly this count. */
+function completedToggle(page: Page, count: number) {
+  return main(page).getByRole('button', { name: `Completed (${count})`, exact: true });
 }
 
 test.beforeEach(async ({ page }) => {
@@ -127,20 +132,19 @@ test('complete a task in a list, find it under Completed, and uncomplete it', as
   await openList(page, id, 'Chores');
   await quickAddToList(page, 'Chores', 'Water plants');
   await quickAddToList(page, 'Chores', 'Take out bins');
+  await expect(completedToggle(page, 0)).toHaveAttribute('aria-expanded', 'false');
 
-  await test.step('complete it: it leaves the open tasks', async () => {
+  await test.step('complete it: it leaves the open tasks, and "Completed (1)" before expanding', async () => {
     await taskCheckbox(page, 'Water plants').click();
     await expect(page.getByText('Task completed.', { exact: true })).toBeVisible();
     await expect(taskCheckbox(page, 'Water plants')).toHaveCount(0);
     await expect(taskCheckbox(page, 'Take out bins')).not.toBeChecked();
+    await expect(completedToggle(page, 1)).toHaveAttribute('aria-expanded', 'false');
   });
 
-  await test.step('expand "Completed": it is there, checked', async () => {
-    const toggle = main(page).getByRole('button', { name: 'Completed', exact: true });
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await toggle.click();
-    const expanded = main(page).getByRole('button', { name: 'Completed (1)', exact: true });
-    await expect(expanded).toHaveAttribute('aria-expanded', 'true');
+  await test.step('expand "Completed (1)": it is there, checked', async () => {
+    await completedToggle(page, 1).click();
+    await expect(completedToggle(page, 1)).toHaveAttribute('aria-expanded', 'true');
     await expect(completedSection(page).getByRole('checkbox', { name: 'Water plants' })).toBeChecked();
   });
 
@@ -148,6 +152,7 @@ test('complete a task in a list, find it under Completed, and uncomplete it', as
     await completedSection(page).getByRole('checkbox', { name: 'Water plants' }).click();
     await expect(page.getByText('Task marked as not done.', { exact: true })).toBeVisible();
     await expect(completedSection(page).getByText('No completed tasks in this list.')).toBeVisible();
+    await expect(completedToggle(page, 0)).toBeVisible();
     await expect(taskCheckbox(page, 'Water plants')).toHaveCount(1);
     await expect(taskCheckbox(page, 'Water plants')).not.toBeChecked();
   });
@@ -237,12 +242,14 @@ test('delete a list after confirming: it and its tasks are gone everywhere', asy
     await quickAddToList(page, 'Trip', 'Renew passport');
     await taskCheckbox(page, 'Renew passport').click();
     await expect(taskCheckbox(page, 'Renew passport')).toHaveCount(0);
+    await expect(completedToggle(page, 1)).toBeVisible();
   });
 
   await test.step('Cancel keeps the list', async () => {
     await chooseListAction(page, 'Delete');
     const dialog = page.getByRole('dialog', { name: 'Delete list' });
-    await expect(dialog.getByText("Delete list 'Trip' and all its tasks? This can't be undone.")).toBeVisible();
+    // One open + one completed task (SPEC 6.3: openTaskCount + completedTaskCount).
+    await expect(dialog.getByText("Delete list 'Trip' and its 2 tasks? This can't be undone.")).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog).toBeHidden();
     await expect(pageHeading(page, 'Trip')).toBeVisible();
@@ -390,7 +397,7 @@ test('/lists, /lists/:listId and the list dialogs have no serious accessibility 
     await quickAddToList(page, 'Errands', 'Post parcel');
     await taskCheckbox(page, 'Post parcel').click();
     await expect(taskCheckbox(page, 'Post parcel')).toHaveCount(0);
-    await main(page).getByRole('button', { name: 'Completed', exact: true }).click();
+    await completedToggle(page, 1).click();
     await expect(completedSection(page).getByRole('checkbox', { name: 'Post parcel' })).toBeChecked();
     await expectNoSeriousA11yViolations(page);
   });

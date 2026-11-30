@@ -320,7 +320,8 @@ describe('ListPage', () => {
     await user.click(screen.getByRole('button', { name: 'List actions' }));
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete list' });
-    expect(dialog).toHaveTextContent("Delete list 'Work' and all its tasks? This can't be undone.");
+    // One completed task, none open: counted from the list (SPEC 6.3).
+    expect(dialog).toHaveTextContent("Delete list 'Work' and its 1 tasks? This can't be undone.");
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Lists' })).toBeInTheDocument();
@@ -383,7 +384,7 @@ describe('QuickAdd on a list', () => {
 });
 
 describe('Completed section', () => {
-  it('Completed_Collapsed_RequestsCompletedOnlyOnFirstExpandAndShowsCount', async () => {
+  it('Completed_Collapsed_ShowsExactCountBeforeExpandingAndRequestsCompletedOnlyOnFirstExpand', async () => {
     const api = stubTaskApi([
       workTask({ title: 'Open' }),
       workTask({ title: 'Done A', isCompleted: true, completedAt: '2026-11-27T10:00:00Z' }),
@@ -393,7 +394,8 @@ describe('Completed section', () => {
     await screen.findByRole('button', { name: 'Open' });
     const completedPath = api.listTasksPath(workList.id, 'completed');
 
-    expect(openSection()).toHaveAccessibleName('Completed');
+    // The list's `completedTaskCount` (SPEC 6.3): known without loading the completed tasks.
+    expect(openSection()).toHaveAccessibleName('Completed (2)');
     expect(openSection()).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('button', { name: 'Done A' })).not.toBeInTheDocument();
     expect(api.callsTo(completedPath)).toHaveLength(0);
@@ -419,22 +421,31 @@ describe('Completed section', () => {
     expect(api.callsTo(completedPath)).toHaveLength(1);
   });
 
-  it('Completed_Truncated_ShowsFiveHundredPlus', async () => {
-    const api = stubTaskApi([]);
+  it('Completed_Truncated_ShowsExactCountAndFirst500Note', async () => {
+    const api = stubTaskApi([], {
+      lists: [inbox, { ...workList, completedTaskCount: 1234 }],
+      counts: 'asGiven',
+    });
     const done = workTask({ title: 'Done', isCompleted: true, completedAt: NOW.toISOString() });
     api.routes[api.listTasksPath(workList.id, 'completed')] = () =>
       json({ items: [done], truncated: true });
     const { user } = await renderList();
+    expect(openSection()).toHaveAccessibleName('Completed (1234)');
 
     await user.click(openSection());
 
-    await waitFor(() => expect(openSection()).toHaveAccessibleName('Completed (500+)'));
+    expect(await screen.findByRole('checkbox', { name: 'Done' })).toBeChecked();
     expect(screen.getByText('Showing the 500 most recently completed tasks.')).toBeInTheDocument();
+    expect(openSection()).toHaveAccessibleName('Completed (1234)');
   });
 
-  it('Completed_NoneInList_ShowsZeroAndMessage', async () => {
-    stubTaskApi([]);
+  it('Completed_NoneInList_ShowsZeroBeforeExpandingAndMessage', async () => {
+    const api = stubTaskApi([]);
     const { user } = await renderList();
+
+    expect(openSection()).toHaveAccessibleName('Completed (0)');
+    expect(openSection()).toHaveAttribute('aria-expanded', 'false');
+    expect(api.callsTo(api.listTasksPath(workList.id, 'completed'))).toHaveLength(0);
 
     await user.click(openSection());
 
@@ -447,6 +458,7 @@ describe('Completed section', () => {
     const api = stubTaskApi([done]);
     const { user } = await renderList();
     await screen.findByText(EMPTY);
+    expect(openSection()).toHaveAccessibleName('Completed (1)');
     await user.click(openSection());
 
     await user.click(await screen.findByRole('checkbox', { name: 'Done' }));
@@ -454,6 +466,61 @@ describe('Completed section', () => {
     await waitFor(() => expect(api.callsTo(`POST /tasks/${done.id}/uncomplete`)).toHaveLength(1));
     expect(await screen.findByRole('checkbox', { name: 'Done' })).not.toBeChecked();
     expect(screen.queryByText(EMPTY)).not.toBeInTheDocument();
+    await waitFor(() => expect(openSection()).toHaveAccessibleName('Completed (0)'));
+  });
+
+  it('Completed_TaskCompletedWhileCollapsed_CountGrowsByOneAfterListRefetch', async () => {
+    const task = workTask({ title: 'Buy milk' });
+    const api = stubTaskApi([
+      task,
+      workTask({ title: 'Done', isCompleted: true, completedAt: NOW.toISOString() }),
+    ]);
+    const { user } = await renderList();
+    expect(openSection()).toHaveAccessibleName('Completed (1)');
+    const listCalls = api.callsTo(`GET /task-lists/${workList.id}`).length;
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Buy milk' }));
+
+    await waitFor(() => expect(openSection()).toHaveAccessibleName('Completed (2)'));
+    expect(api.callsTo(`GET /task-lists/${workList.id}`).length).toBeGreaterThan(listCalls);
+    expect(openSection()).toHaveAttribute('aria-expanded', 'false');
+    // Still collapsed: the count needed no completed tasks.
+    expect(api.callsTo(api.listTasksPath(workList.id, 'completed'))).toHaveLength(0);
+  });
+
+  it('Completed_CompletedTaskMovedToAnotherList_CountDrops', async () => {
+    const done = workTask({ title: 'Done', isCompleted: true, completedAt: NOW.toISOString() });
+    stubTaskApi([
+      done,
+      workTask({ title: 'Also done', isCompleted: true, completedAt: NOW.toISOString() }),
+    ]);
+    const { user } = await renderList();
+    expect(openSection()).toHaveAccessibleName('Completed (2)');
+    await user.click(openSection());
+
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    await user.selectOptions(within(dialog).getByLabelText('List'), 'Inbox');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(openSection()).toHaveAccessibleName('Completed (1)'));
+    expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+  });
+
+  it('Completed_CompletedTaskDeleted_CountDrops', async () => {
+    const done = workTask({ title: 'Done', isCompleted: true, completedAt: NOW.toISOString() });
+    stubTaskApi([done]);
+    const { user } = await renderList();
+    expect(openSection()).toHaveAccessibleName('Completed (1)');
+    await user.click(openSection());
+
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    const confirm = screen.getByRole('dialog', { name: 'Delete this task?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText('Task deleted.')).toBeInTheDocument();
     await waitFor(() => expect(openSection()).toHaveAccessibleName('Completed (0)'));
   });
 });
@@ -464,15 +531,15 @@ describe('Complete on a list', () => {
     const api = stubTaskApi([task, workTask({ title: 'Walk dog' })]);
     const { user } = await renderList();
     await user.click(openSection());
-    await waitFor(() => expect(openSection()).toHaveAccessibleName('Completed (0)'));
+    await screen.findByText('No completed tasks in this list.');
+    expect(openSection()).toHaveAccessibleName('Completed (0)');
     const release = holdRoute(api, `POST /tasks/${task.id}/complete`);
 
     await user.click(screen.getByRole('checkbox', { name: 'Buy milk' }));
 
-    // Before the server answered: optimistic.
+    // Before the server answered: optimistic rows; the count is the server's and follows the refetch.
     expect(screen.getByRole('checkbox', { name: 'Buy milk' })).toBeChecked();
-    expect(openSection()).toHaveAccessibleName('Completed (1)');
-    const region = screen.getByRole('region', { name: 'Completed (1)' });
+    const region = screen.getByRole('region', { name: /^Completed/ });
     expect(within(region).getByRole('button', { name: 'Buy milk' })).toBeInTheDocument();
     expect(screen.getByText('Task completed.')).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Walk dog' })).toHaveFocus();
@@ -481,6 +548,7 @@ describe('Complete on a list', () => {
     await waitFor(() =>
       expect(api.callsTo(api.listTasksPath(workList.id, 'open')).length).toBeGreaterThan(1),
     );
+    await waitFor(() => expect(openSection()).toHaveAccessibleName('Completed (1)'));
     expect(screen.getByRole('checkbox', { name: 'Buy milk' })).toBeChecked();
   });
 

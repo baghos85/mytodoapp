@@ -31,8 +31,6 @@ import type { TaskListDto } from './types';
 
 export const LIST_EMPTY_MESSAGE = 'No tasks in this list. Add one above.';
 export const LIST_NOT_FOUND_MESSAGE = "This list doesn't exist.";
-/** Shown in "Completed (n)" when `status=completed` was `truncated` (SPEC 6.3, max 500 per response). */
-const TRUNCATED_COUNT = '500+';
 
 /**
  * One list (`/lists/:listId`, SPEC 6.3). Keyed by the id, so moving to another list starts fresh (the
@@ -154,8 +152,8 @@ function ListView({ listId }: { listId: string }) {
             }
           </TaskQueryState>
           <CompletedSection
+            count={current.completedTaskCount}
             query={completedTasks}
-            requested={completedRequested}
             onRequest={() => setCompletedRequested(true)}
             rowProps={listRowProps}
           />
@@ -209,27 +207,26 @@ function ListLoadState({ list, onRetry }: ListLoadStateProps) {
 }
 
 interface CompletedSectionProps {
-  /** `status=completed` of this list, enabled once `requested`. */
+  /** The list's `completedTaskCount` (SPEC 4.2): exact and known before expanding. */
+  count: number;
+  /** `status=completed` of this list, enabled after the first expand. */
   query: ReturnType<typeof useListTasks>;
-  requested: boolean;
   /** Called on every expand / collapse; enables `query` the first time. */
   onRequest: () => void;
   rowProps: RowProps;
 }
 
 /**
- * "Completed", collapsed by default (SPEC 6.3). `status=completed` is requested only on the first expand;
- * from then on the label shows the loaded count, or "500+" when the response was `truncated` (SPEC §9 Q1,
- * interim option (c): no count before that).
+ * "Completed (n)", collapsed by default (SPEC 6.3). `n` is the list's `completedTaskCount` (SPEC §9 Q1,
+ * ADR-027): shown before expanding, including `0`. It comes from the list query, which every task change
+ * invalidates (`['lists']`), so it follows completes, uncompletes, deletes and moves once that refetched.
+ * `status=completed` is requested only on the first expand; a `truncated` response shows the first 500
+ * tasks with a note.
  */
-function CompletedSection({ query, requested, onRequest, rowProps }: CompletedSectionProps) {
+function CompletedSection({ count, query, onRequest, rowProps }: CompletedSectionProps) {
   const [expanded, setExpanded] = useState(false);
   const headingId = useId();
   const panelId = useId();
-
-  // Only data loaded since this page opened: older cached data could be out of date.
-  const data = requested ? query.data : undefined;
-  const count = data && (data.truncated ? TRUNCATED_COUNT : String(data.items.length));
 
   return (
     <section className={styles.section} aria-labelledby={headingId}>
@@ -245,7 +242,7 @@ function CompletedSection({ query, requested, onRequest, rowProps }: CompletedSe
           }}
         >
           <span className={styles.chevron} aria-hidden="true" />
-          {count === undefined ? 'Completed' : `Completed (${count})`}
+          {`Completed (${count})`}
         </button>
       </h2>
       <div id={panelId} className={styles.section} hidden={!expanded}>

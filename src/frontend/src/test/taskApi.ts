@@ -24,6 +24,7 @@ export const inbox: TaskListDto = {
   name: 'Inbox',
   isDefault: true,
   openTaskCount: 0,
+  completedTaskCount: 0,
   createdAt: '2026-11-01T09:00:00Z',
   updatedAt: '2026-11-01T09:00:00Z',
 };
@@ -33,6 +34,7 @@ export const workList: TaskListDto = {
   name: 'Work',
   isDefault: false,
   openTaskCount: 0,
+  completedTaskCount: 0,
   createdAt: '2026-11-02T09:00:00Z',
   updatedAt: '2026-11-02T09:00:00Z',
 };
@@ -60,6 +62,11 @@ export function makeTask(overrides: Partial<TaskDto> = {}): TaskDto {
 
 interface TaskApiOptions {
   lists?: TaskListDto[];
+  /**
+   * `'fromTasks'` (default): like the server, each list's `openTaskCount` / `completedTaskCount` are
+   * computed from `tasks` on every request, so they follow mutations. `'asGiven'`: the lists' own counts.
+   */
+  counts?: 'fromTasks' | 'asGiven';
   /** The server's "today" (it is the authority, SPEC 5.1). Change it to simulate midnight. */
   today?: () => string;
   truncated?: boolean;
@@ -79,9 +86,18 @@ export function stubTaskApi(initial: TaskDto[], options: TaskApiOptions = {}) {
   const zone = encodeURIComponent(TIME_ZONE);
 
   const collection = (items: TaskDto[]) => json({ items, truncated });
+  const withCounts = (list: TaskListDto): TaskListDto => {
+    if (options.counts === 'asGiven') return list;
+    const own = tasks.filter((t) => t.listId === list.id);
+    return {
+      ...list,
+      openTaskCount: own.filter((t) => !t.isCompleted).length,
+      completedTaskCount: own.filter((t) => t.isCompleted).length,
+    };
+  };
   const routes: StubRoutes = {
     'GET /auth/me': meHandler(),
-    'GET /task-lists': () => json({ items: lists }),
+    'GET /task-lists': () => json({ items: lists.map(withCounts) }),
     [`GET /tasks/today?timeZone=${zone}`]: () =>
       collection(
         tasks
@@ -132,7 +148,7 @@ export function stubTaskApi(initial: TaskDto[], options: TaskApiOptions = {}) {
   for (const task of tasks) addTaskRoutes(task.id);
 
   for (const list of lists) {
-    routes[`GET /task-lists/${list.id}`] = () => json(list);
+    routes[`GET /task-lists/${list.id}`] = () => json(withCounts(list));
     // List view (SPEC 4.6, endpoint 10; 5.4 orders).
     routes[`GET /task-lists/${list.id}/tasks?status=open`] = () =>
       collection(

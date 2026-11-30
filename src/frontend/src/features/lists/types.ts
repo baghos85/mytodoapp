@@ -5,6 +5,8 @@ export interface TaskListDto {
   /** `true` for the Inbox. */
   isDefault: boolean;
   openTaskCount: number;
+  /** Tasks with `isCompleted = true`; exact, not capped at 500 (SPEC 4.2, ADR-027). */
+  completedTaskCount: number;
   createdAt: string;
   updatedAt: string;
 }

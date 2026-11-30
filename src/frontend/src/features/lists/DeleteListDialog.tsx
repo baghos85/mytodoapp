@@ -19,8 +19,8 @@ export interface DeleteListDialogProps {
 }
 
 /**
- * Confirms deleting a list and all its tasks (SPEC 6.3). No task count in the wording until SPEC §9 Q1 is
- * answered (option (c)). After deleting it goes to `/lists` (§9 Q2). The Inbox can't be deleted
+ * Confirms deleting a list and all its tasks (SPEC 6.3); the wording counts open and completed tasks
+ * (SPEC §9 Q1, ADR-027). After deleting it goes to `/lists` (§9 Q2). The Inbox can't be deleted
  * (SPEC 5.5), so the dialog refuses it. A `404` (list gone or not owned) closes it with an error toast.
  */
 export function DeleteListDialog({ open, onClose, list }: DeleteListDialogProps) {
@@ -52,6 +52,15 @@ export function DeleteListDialog({ open, onClose, list }: DeleteListDialogProps)
       {open && <DeleteListConfirmation list={list} deleteList={deleteList} onDone={onClose} />}
     </Dialog>
   );
+}
+
+/**
+ * SPEC 6.3: `<n>` is every task the delete removes, `openTaskCount + completedTaskCount`, as a number
+ * including `0`. The SPEC fixes the wording ("its <n> tasks") for every `n`.
+ */
+function deleteListQuestion(list: TaskListDto): string {
+  const total = list.openTaskCount + list.completedTaskCount;
+  return `Delete list '${list.name}' and its ${total} tasks? This can't be undone.`;
 }
 
 interface DeleteListConfirmationProps {
@@ -95,7 +104,7 @@ function DeleteListConfirmation({ list, deleteList, onDone }: DeleteListConfirma
 
   return (
     <div className={formStyles.form}>
-      <p>{`Delete list '${list.name}' and all its tasks? This can't be undone.`}</p>
+      <p>{deleteListQuestion(list)}</p>
       {!online && (
         <p id={offlineId} className={formStyles.note}>
           {OFFLINE_LISTS_MESSAGE}

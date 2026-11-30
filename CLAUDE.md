@@ -56,7 +56,8 @@ MyTodoApp.Domain/Tasks/
 MyTodoApp.Application/Tasks/
   CreateTask/   CreateTaskCommand.cs   CreateTaskHandler.cs
   CompleteTask/ CompleteTaskCommand.cs CompleteTaskHandler.cs
-  GetTasks/     GetTasksQuery.cs       GetTasksHandler.cs   TaskDto.cs
+  GetTasks/     GetTasksQuery.cs       GetTasksHandler.cs
+  Common/       TaskDto.cs             TaskMappings.cs
 MyTodoApp.Infrastructure/Tasks/
   TodoTaskConfiguration.cs
 MyTodoApp.Api/Tasks/
@@ -66,7 +67,8 @@ MyTodoApp.Api/Tasks/
 tests/MyTodoApp.Application.UnitTests/Tasks/
   CreateTask/   CreateTaskHandlerTests.cs
 ```
-Cross-cutting code goes in a `Common/` folder in each project (e.g. `Application/Common/ICommandHandler.cs`, `Api/Common/ExceptionHandler.cs`).
+Code shared by several actions of one feature (DTOs, mappings, shared validation, test data) goes in `<Feature>/Common/` of that project; the feature root keeps only `<Feature>Endpoints.cs` and what it applies (SPEC §10.3).
+Cross-cutting code for the whole project goes in a `Common/` folder in each project (e.g. `Application/Common/ICommandHandler.cs`, `Api/Common/ExceptionHandler.cs`).
 
 ### Light CQRS (no MediatR)
 - Our own interfaces, in `Application/Common/`:

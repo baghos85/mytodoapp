@@ -11,7 +11,6 @@ From the repo root:
 
 ```sh
 cp .env.example .env              # then set a local throwaway MSSQL_SA_PASSWORD
-                                  # (no .env.example yet? create .env with MSSQL_SA_PASSWORD=<8+ chars, upper, lower, digit>)
 docker compose up --build -d --wait web
 ```
 

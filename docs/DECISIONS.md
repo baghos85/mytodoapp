@@ -377,3 +377,16 @@ Format: `## ADR-NNN: Title` → **Status** (Proposed / Accepted / Superseded by 
 **Alternatives:** Case-insensitive for both (more forgiving, but a second accepted spelling becomes part of the contract forever and every new client and test has to cover it).
 
 **Consequences:** The backend drops the case-insensitive priority parsing (a small, technically breaking change; the only client, our frontend, already sends lower case). Integration tests assert that `"High"` and `OPEN` are rejected.
+
+---
+
+## ADR-027: Task lists carry a completed-task count
+**Status:** Accepted (2026-11-30, owner decision on SPEC §9 Q1)
+
+**Context:** The list page shows a collapsed "Completed (n)" section that loads `status=completed` only when expanded, and the list delete confirmation says "its <n> tasks" (deleting a list deletes open and completed tasks). `TaskListDto` only had `openTaskCount`, so `n` was unknown until the section was expanded. Interim frontend behaviour (option (c)): no count before expanding, and "all its tasks" in the confirmation.
+
+**Decision:** Add `completedTaskCount: integer` to `TaskListDto` (SPEC 4.2): the exact number of tasks in the list with `isCompleted = true`, computed as a subquery in the list projection like `openTaskCount`, and `0` for a newly created list. The frontend shows it in "Completed (n)" and uses `openTaskCount + completedTaskCount` in the delete confirmation (SPEC 6.3).
+
+**Alternatives:** (b) load `status=completed` together with the open tasks when the list page opens (one more request per page view, and the count would cap at "500+"); (c) keep no count (vaguer UI, the confirmation can't say how much is deleted).
+
+**Consequences:** Additive, non-breaking contract change; no migration (the `(ListId, IsCompleted)` index serves both counts). One more subquery per list in `GET /task-lists` and `GET /task-lists/{id}`. Task mutations already invalidate `['lists']`, so the count stays fresh without new cache rules.

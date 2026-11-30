@@ -43,6 +43,11 @@ Post with `gh pr comment <pr> --body-file <file>` using this format:
 ```
 Verdict is ❌ if any check fails or any "Must fix" item exists. Be specific and concise; no praise padding.
 
+## Then post the verdict as the `agent-review` status
+`main` requires this status (ADR-030). Note the PR's full head SHA when you start (`gh pr view <pr> --json headRefOid`), review exactly that commit, and after posting the comment run from the repo root:
+`node .claude/scripts/agent-review.mjs <pr> <sha> success` for ✅, or `failure` for ❌.
+The script refuses if the PR got newer commits: review those first, never pass a SHA you did not review. If the command is denied or fails, report it and stop.
+
 ## Bugs outside the PR's scope
 Create an issue: `gh issue create --title "bug: ..." --label bug --body "<steps, expected, actual, where>"` and mention it under Notes.
 

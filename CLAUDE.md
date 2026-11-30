@@ -128,7 +128,7 @@ Cross-cutting code for the whole project goes in a `Common/` folder in each proj
 - One issue → one branch → one PR. Keep PRs small and focused on that issue.
 - PR description: what changed, how it was tested, and `Closes #<issue>`.
 - Before opening a PR, run locally: `dotnet build`, `dotnet test`, `dotnet format --verify-no-changes`, and in `src/frontend`: `npm run lint`, `npm run typecheck`, `npm test`.
-- Merging to `main` requires passing CI and the owner's approval. Agents never merge their own PRs.
+- Merging to `main` requires passing CI (`ci-ok`), the reviewer's `agent-review` status on the latest commit (ADR-030) and the owner's approval. Agents never merge their own PRs. Only the reviewer sets `agent-review`; the coordinator may set it again after a clean update from `main` that changes nothing else.
 
 ## Deployment & Azure
 - **Never deploy manually.** Deployments happen only through `deploy.yml` on merge to `main`.

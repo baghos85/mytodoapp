@@ -22,6 +22,7 @@ public sealed class GetTaskListsHandlerTests : IDisposable
         Assert.Equal("Inbox", inbox.Name);
         Assert.True(inbox.IsDefault);
         Assert.Equal(0, inbox.OpenTaskCount);
+        Assert.Equal(0, inbox.CompletedTaskCount);
         Assert.Equal(_database.Time.GetUtcNow().UtcDateTime, inbox.CreatedAt);
         Assert.Equal(inbox.CreatedAt, inbox.UpdatedAt);
     }
@@ -60,12 +61,62 @@ public sealed class GetTaskListsHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task HandleAsync_ListsWithTasks_CountsOnlyCompletedTasksPerList()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var inbox = await _database.GetInboxAsync(userId, Ct);
+        var work = await _database.AddListAsync(userId, "Work", Ct);
+        var openOnly = await _database.AddListAsync(userId, "Open only", Ct);
+        await _database.AddListAsync(userId, "Empty", Ct);
+        await _database.AddTaskAsync(userId, inbox.Id, completed: true, Ct);
+        await _database.AddTaskAsync(userId, work.Id, completed: false, Ct);
+        await _database.AddTaskAsync(userId, work.Id, completed: true, Ct);
+        await _database.AddTaskAsync(userId, work.Id, completed: true, Ct);
+        await _database.AddTaskAsync(userId, work.Id, completed: true, Ct);
+        await _database.AddTaskAsync(userId, openOnly.Id, completed: false, Ct);
+
+        var result = await HandleAsync(userId);
+
+        var counts = result.Items.ToDictionary(l => l.Name, l => (l.OpenTaskCount, l.CompletedTaskCount));
+        Assert.Equal(
+            new Dictionary<string, (int, int)>
+            {
+                ["Inbox"] = (0, 1),
+                ["Empty"] = (0, 0),
+                ["Open only"] = (1, 0),
+                ["Work"] = (1, 3),
+            },
+            counts);
+    }
+
+    [Fact]
+    public async Task HandleAsync_CompletedTaskMovedToAnotherList_CountsItInTheNewList()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var inbox = await _database.GetInboxAsync(userId, Ct);
+        var work = await _database.AddListAsync(userId, "Work", Ct);
+        var task = await _database.AddTaskAsync(userId, inbox.Id, completed: true, Ct);
+        await using (var context = _database.CreateContext())
+        {
+            context.Tasks.Attach(task);
+            task.MoveTo(work.Id, _database.Time.GetUtcNow());
+            await context.SaveChangesAsync(Ct);
+        }
+
+        var result = await HandleAsync(userId);
+
+        var counts = result.Items.ToDictionary(l => l.Name, l => l.CompletedTaskCount);
+        Assert.Equal(new Dictionary<string, int> { ["Inbox"] = 0, ["Work"] = 1 }, counts);
+    }
+
+    [Fact]
     public async Task HandleAsync_AnotherUsersLists_AreNotReturned()
     {
         var userId = await _database.AddUserAsync(Ct);
         var otherId = await _database.AddUserAsync(Ct);
         var otherList = await _database.AddListAsync(otherId, "Secret", Ct);
         await _database.AddTaskAsync(otherId, otherList.Id, completed: false, Ct);
+        await _database.AddTaskAsync(otherId, otherList.Id, completed: true, Ct);
         var ownInbox = await _database.GetInboxAsync(userId, Ct);
 
         var result = await HandleAsync(userId);
@@ -73,6 +124,7 @@ public sealed class GetTaskListsHandlerTests : IDisposable
         var only = Assert.Single(result.Items);
         Assert.Equal(ownInbox.Id, only.Id);
         Assert.Equal(0, only.OpenTaskCount);
+        Assert.Equal(0, only.CompletedTaskCount);
     }
 
     private async Task<TaskListCollectionDto> HandleAsync(Guid userId)

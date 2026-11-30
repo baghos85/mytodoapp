@@ -5,7 +5,7 @@ using MyTodoApp.Domain.TaskLists;
 
 namespace MyTodoApp.Application.TaskLists.GetTaskList;
 
-/// <summary>One of the current user's lists with its open-task count.</summary>
+/// <summary>One of the current user's lists with its open and completed task counts.</summary>
 public sealed class GetTaskListHandler(IAppDbContext db, ICurrentUser currentUser)
     : IQueryHandler<GetTaskListQuery, TaskListDto>
 {

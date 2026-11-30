@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MyTodoApp.Api.IntegrationTests.Common;
@@ -28,10 +29,27 @@ public sealed class CreateTaskListTests(ApiFactory factory) : IClassFixture<ApiF
         Assert.NotNull(list);
         Assert.Equal($"/api/v1/task-lists/{list.Id}", response.Headers.Location?.OriginalString);
         var now = factory.Time.GetUtcNow().UtcDateTime;
-        Assert.Equal(new TaskListJson(list.Id, "Groceries", false, 0, now, now), list);
+        Assert.Equal(new TaskListJson(list.Id, "Groceries", false, 0, 0, now, now), list);
 
         using var get = await client.Http.GetAsync(response.Headers.Location, Ct);
         Assert.Equal(list, await get.Content.ReadFromJsonAsync<TaskListJson>(Ct));
+    }
+
+    [Fact]
+    public async Task CreateList_ValidName_ReturnsZeroCountsUnderContractFieldNames()
+    {
+        using var client = factory.CreateCookieClient();
+        await client.RegisterAndLoginAsync(factory);
+
+        using var response = await client.Http.CreateListAsync("Groceries");
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(
+            ["id", "name", "isDefault", "openTaskCount", "completedTaskCount", "createdAt", "updatedAt"],
+            body.RootElement.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(0, body.RootElement.GetProperty("openTaskCount").GetInt32());
+        Assert.Equal(0, body.RootElement.GetProperty("completedTaskCount").GetInt32());
     }
 
     [Theory]

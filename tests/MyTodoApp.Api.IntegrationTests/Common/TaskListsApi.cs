@@ -94,6 +94,12 @@ public static class TaskListsApi
 
 /// <summary><c>TaskListDto</c> as the client sees it.</summary>
 public sealed record TaskListJson(
-    Guid Id, string Name, bool IsDefault, int OpenTaskCount, DateTime CreatedAt, DateTime UpdatedAt);
+    Guid Id,
+    string Name,
+    bool IsDefault,
+    int OpenTaskCount,
+    int CompletedTaskCount,
+    DateTime CreatedAt,
+    DateTime UpdatedAt);
 
 public sealed record TaskListCollectionJson(IReadOnlyList<TaskListJson> Items);

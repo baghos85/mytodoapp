@@ -33,8 +33,10 @@ internal sealed class IdentityService(UserManager<User> userManager, AppDbContex
 
     /// <summary>
     /// Inside the execution strategy (retry on transient SQL errors, SPEC 10.4), one transaction: delete the user's
-    /// tasks (explicitly, <c>Tasks.UserId</c> has no cascade), their lists, then the Identity user (its claims,
-    /// logins and tokens cascade).
+    /// tasks, their lists, then the Identity user (its claims, logins and tokens cascade; unused in v1).
+    /// Tasks and lists have no database cascade and are deleted by primary key (ADR-029), so every <c>DELETE</c> is a
+    /// clustered index seek that locks only this user's rows: no key-range locks from cascades and no table scans
+    /// that lock other users' rows (#70). Reading them first holds no locks until commit.
     /// </summary>
     public async Task DeleteUserAndDataAsync(Guid userId, CancellationToken ct)
     {
@@ -47,8 +49,9 @@ internal sealed class IdentityService(UserManager<User> userManager, AppDbContex
                 context.ChangeTracker.Clear();
                 await using var transaction = await context.Database.BeginTransactionAsync(token);
 
-                await context.Tasks.Where(t => t.UserId == id).ExecuteDeleteAsync(token);
-                await context.TaskLists.Where(l => l.UserId == id).ExecuteDeleteAsync(token);
+                context.Tasks.RemoveRange(await context.Tasks.Where(t => t.UserId == id).ToListAsync(token));
+                context.TaskLists.RemoveRange(await context.TaskLists.Where(l => l.UserId == id).ToListAsync(token));
+                await context.SaveChangesAsync(token);
 
                 var user = await userManager.FindByIdAsync(id.ToString());
                 if (user is not null)

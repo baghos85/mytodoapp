@@ -6,8 +6,9 @@ using MyTodoApp.Domain.TaskLists;
 namespace MyTodoApp.Application.TaskLists.DeleteTaskList;
 
 /// <summary>
-/// Deletes one of the current user's lists. Its tasks are deleted by the database cascade (<c>Tasks.ListId</c>,
-/// SPEC 10.4) in the same statement. The Inbox can't be deleted.
+/// Deletes one of the current user's lists and its tasks in one <c>SaveChanges</c> (one transaction). The tasks are
+/// deleted explicitly by primary key, not by a database cascade (SPEC 10.4, ADR-029), so only the deleted rows are
+/// locked. The Inbox can't be deleted.
 /// </summary>
 public sealed class DeleteTaskListHandler(IAppDbContext db, ICurrentUser currentUser)
     : ICommandHandler<DeleteTaskListCommand>
@@ -22,6 +23,9 @@ public sealed class DeleteTaskListHandler(IAppDbContext db, ICurrentUser current
 
         list.EnsureCanBeDeleted();
 
+        // EF deletes the tasks before the list (they depend on it).
+        db.Tasks.RemoveRange(
+            await db.Tasks.Where(t => t.ListId == list.Id && t.UserId == userId).ToListAsync(ct));
         db.TaskLists.Remove(list);
         await db.SaveChangesAsync(ct);
     }

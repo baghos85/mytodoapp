@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MyTodoApp.Api.IntegrationTests.Common;
@@ -12,10 +13,12 @@ namespace MyTodoApp.Api.IntegrationTests.Persistence;
 
 /// <summary>
 /// SQL Server-specific schema behaviour (ADR-022): migrations, case-insensitive unique names, the filtered Inbox
-/// index, cascades and the Data Protection key table. Runs against this class's migrated database.
+/// index, foreign keys without cascades and the Data Protection key table. Runs against this class's migrated database.
 /// </summary>
 public sealed class AppDbContextSqlServerTests(ApiFactory factory) : IClassFixture<ApiFactory>
 {
+    private const int ForeignKeyViolation = 547;
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -87,33 +90,38 @@ public sealed class AppDbContextSqlServerTests(ApiFactory factory) : IClassFixtu
         Assert.Equal(AppDbContext.DuplicateInboxMessage, exception.Message);
     }
 
+    // No database cascades (ADR-029): the handlers delete children first, so a forgotten child fails loudly.
     [Fact]
-    public async Task DeleteList_WithTasks_CascadesToItsTasksOnly()
+    public async Task DeleteList_WithTasks_IsRejectedByForeignKeyAndDeletesNothing()
     {
         var user = await AddUserAsync();
         var list = await AddListAsync(user.Id, "Groceries");
-        Guid inboxTaskId;
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var inbox = await context.TaskLists.SingleAsync(l => l.UserId == user.Id && l.IsDefault, Ct);
-            var now = factory.Time.GetUtcNow();
-            context.Tasks.AddRange(
-                TodoTask.Create(user.Id, list.Id, "Milk", null, null, TaskPriority.Medium, now),
-                TodoTask.Create(user.Id, list.Id, "Bread", null, null, TaskPriority.Medium, now));
-            var inboxTask = TodoTask.Create(user.Id, inbox.Id, "Call Bob", null, null, TaskPriority.Medium, now);
-            context.Tasks.Add(inboxTask);
-            await context.SaveChangesAsync(Ct);
-            inboxTaskId = inboxTask.Id;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        context.Tasks.Add(TodoTask.Create(user.Id, list.Id, "Milk", null, null, TaskPriority.Medium, factory.Time.GetUtcNow()));
+        await context.SaveChangesAsync(Ct);
 
-            await context.TaskLists.Where(l => l.Id == list.Id).ExecuteDeleteAsync(Ct);
-        }
+        var exception = await Assert.ThrowsAsync<SqlException>(
+            () => context.TaskLists.Where(l => l.Id == list.Id).ExecuteDeleteAsync(Ct));
 
-        await using var freshScope = factory.Services.CreateAsyncScope();
-        var fresh = freshScope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var remaining = await fresh.Tasks.Where(t => t.UserId == user.Id).Select(t => t.Id).ToListAsync(Ct);
-        Assert.Equal([inboxTaskId], remaining);
-        Assert.False(await fresh.TaskLists.AnyAsync(l => l.Id == list.Id, Ct));
+        Assert.Equal(ForeignKeyViolation, exception.Number);
+        Assert.True(await context.TaskLists.AnyAsync(l => l.Id == list.Id, Ct));
+        Assert.Equal(1, await context.Tasks.CountAsync(t => t.ListId == list.Id, Ct));
+    }
+
+    [Fact]
+    public async Task DeleteUser_WithLists_IsRejectedByForeignKeyAndDeletesNothing()
+    {
+        var user = await AddUserAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var exception = await Assert.ThrowsAsync<SqlException>(
+            () => context.Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync(Ct));
+
+        Assert.Equal(ForeignKeyViolation, exception.Number);
+        Assert.True(await context.Users.AnyAsync(u => u.Id == user.Id, Ct));
+        Assert.True(await context.TaskLists.AnyAsync(l => l.UserId == user.Id && l.IsDefault, Ct));
     }
 
     [Fact]

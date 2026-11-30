@@ -25,14 +25,15 @@ internal sealed class TodoTaskConfiguration : IEntityTypeConfiguration<TodoTask>
         // List view and openTaskCount.
         builder.HasIndex(x => new { x.ListId, x.IsCompleted });
 
-        // Deleting a list deletes its tasks.
+        // No database cascade (ADR-029): SQL Server runs cascades as serializable range scans, whose key-range
+        // locks also block other users' inserts next to the deleted keys. List and account deletion delete the
+        // tasks explicitly first.
         builder.HasOne<TaskList>()
             .WithMany()
             .HasForeignKey(x => x.ListId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.NoAction);
 
-        // Denormalised owner (ADR-015). No cascade: SQL Server rejects multiple cascade paths
-        // (AspNetUsers -> TaskLists -> Tasks already cascades). Account deletion removes tasks explicitly.
+        // Denormalised owner (ADR-015). No cascade (ADR-029): account deletion removes tasks explicitly.
         builder.HasOne<User>()
             .WithMany()
             .HasForeignKey(x => x.UserId)

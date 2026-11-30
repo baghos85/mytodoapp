@@ -1,8 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '../api/queryKeys';
 import { createTestQueryClient } from '../../test/renderWithProviders';
+import { FakeCache } from '../../test/fakeCaches';
 import { stubCaches, testUser } from '../../test/fetchStub';
-import { API_CACHE_NAME, clearClientData } from './clearClientData';
+import {
+  API_CACHE_NAME,
+  API_SESSION_CACHE_NAME,
+  API_SESSION_MARKER_URL,
+  clearClientData,
+  deleteApiCache,
+} from './clearClientData';
+
+async function sessionMarker(caches: ReturnType<typeof stubCaches>): Promise<string | undefined> {
+  return (
+    await caches.match(API_SESSION_MARKER_URL, { cacheName: API_SESSION_CACHE_NAME })
+  )?.text();
+}
 
 function clientWithUserData() {
   const queryClient = createTestQueryClient();
@@ -43,6 +56,48 @@ describe('clearClientData', () => {
     await clearClientData(createTestQueryClient());
 
     expect(API_CACHE_NAME).toBe('api-v1');
+    expect(caches.delete).toHaveBeenCalledWith('api-v1');
+  });
+
+  it('deleteApiCache_Always_StartsNewSessionBeforeDeletingApiCache', async () => {
+    const caches = stubCaches();
+    const order: string[] = [];
+    caches.open.mockImplementation(async (name) => {
+      order.push(`open ${name}`);
+      const cache = new FakeCache();
+      cache.put.mockImplementation(async () => {
+        order.push('put marker');
+      });
+      return cache;
+    });
+    caches.delete.mockImplementation(async (name) => {
+      order.push(`delete ${name}`);
+      return true;
+    });
+
+    await deleteApiCache();
+
+    expect(order).toEqual(['open api-v1-session', 'put marker', 'delete api-v1']);
+  });
+
+  it('deleteApiCache_EachCall_WritesADifferentSession', async () => {
+    const caches = stubCaches();
+
+    await deleteApiCache();
+    const first = await sessionMarker(caches);
+    await deleteApiCache();
+    const second = await sessionMarker(caches);
+
+    expect(first).toBeTruthy();
+    expect(second).toBeTruthy();
+    expect(second).not.toBe(first);
+  });
+
+  it('deleteApiCache_SessionWriteRejects_StillDeletesApiCache', async () => {
+    const caches = stubCaches();
+    caches.open.mockRejectedValue(new DOMException('Blocked', 'SecurityError'));
+
+    await expect(deleteApiCache()).resolves.toBeUndefined();
     expect(caches.delete).toHaveBeenCalledWith('api-v1');
   });
 

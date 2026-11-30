@@ -34,6 +34,8 @@ describe('global 401 handling', () => {
       `?returnUrl=${encodeURIComponent('/lists?sort=name')}`,
     );
     expect(caches.delete).toHaveBeenCalledWith('api-v1');
+    // A new API cache session, so late service worker writes of this session aren't kept (#66).
+    expect(caches.open).toHaveBeenCalledWith('api-v1-session');
     // Nothing of the previous user is left: only "signed out".
     const cached = queryClient.getQueryCache().getAll();
     expect(cached.map((q) => q.queryKey)).toEqual([queryKeys.me]);

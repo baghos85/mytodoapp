@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import type { CurrentUser } from '../features/auth/types';
+import { createFakeCaches } from './fakeCaches';
 
 /** A request as the stubbed API saw it. `path` is relative to the API base URL, incl. the query string. */
 export interface StubRequest {
@@ -95,9 +96,9 @@ export function stubFetch(routes: StubRoutes) {
   };
 }
 
-/** Stand-in for the Cache API (`caches`), which jsdom doesn't have. */
+/** Stand-in for the Cache API (`caches`), which jsdom doesn't have: in memory, every method a `vi.fn`. */
 export function stubCaches() {
-  const deleteMock = vi.fn<(cacheName: string) => Promise<boolean>>(() => Promise.resolve(true));
-  vi.stubGlobal('caches', { delete: deleteMock });
-  return { delete: deleteMock };
+  const caches = createFakeCaches();
+  vi.stubGlobal('caches', caches);
+  return caches;
 }

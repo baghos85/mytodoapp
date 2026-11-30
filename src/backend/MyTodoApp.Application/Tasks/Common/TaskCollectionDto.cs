@@ -1,4 +1,3 @@
-
 namespace MyTodoApp.Application.Tasks.Common;
 
 /// <summary>

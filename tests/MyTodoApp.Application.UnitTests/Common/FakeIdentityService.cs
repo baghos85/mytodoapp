@@ -23,6 +23,8 @@ public sealed class FakeIdentityService : IIdentityService
     public Task<string?> FindEmailAsync(Guid userId, CancellationToken ct) =>
         Task.FromResult(_users.TryGetValue(userId, out var user) ? user.Email : null);
 
+    public Task<bool> UserExistsAsync(Guid userId, CancellationToken ct) => Task.FromResult(Exists(userId));
+
     public Task<bool> CheckPasswordAsync(Guid userId, string password, CancellationToken ct) =>
         Task.FromResult(_users.TryGetValue(userId, out var user) && user.Password == password);
 

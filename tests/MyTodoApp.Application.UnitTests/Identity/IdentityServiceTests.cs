@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using MyTodoApp.Application.UnitTests.Common;
 using MyTodoApp.Domain.TaskLists;
 using MyTodoApp.Domain.Tasks;
@@ -59,6 +61,26 @@ public sealed class IdentityServiceTests : IDisposable
         var email = await InScopeAsync(service => service.FindEmailAsync(Guid.CreateVersion7(), Ct));
 
         Assert.Null(email);
+    }
+
+    [Fact]
+    public async Task UserExistsAsync_ExistingUser_ReturnsTrue()
+    {
+        var userId = await CreateUserAsync("ada@example.com");
+
+        var exists = await InScopeAsync(service => service.UserExistsAsync(userId, Ct));
+
+        Assert.True(exists);
+    }
+
+    [Fact]
+    public async Task UserExistsAsync_UnknownUser_ReturnsFalse()
+    {
+        await CreateUserAsync("ada@example.com");
+
+        var exists = await InScopeAsync(service => service.UserExistsAsync(Guid.CreateVersion7(), Ct));
+
+        Assert.False(exists);
     }
 
     [Theory]
@@ -123,6 +145,29 @@ public sealed class IdentityServiceTests : IDisposable
         Assert.True(await context.TaskLists.AnyAsync(l => l.UserId == userId, Ct));
     }
 
+    [Fact]
+    public async Task DeleteUserAndDataAsync_UserDeleteFails_ThrowsAndRollsBackListsAndTasks()
+    {
+        var userId = await CreateUserAsync("ada@example.com");
+        await AddListWithTaskAsync(userId);
+
+        await using (var scope = _provider.CreateAsyncScope())
+        {
+            // Same scoped AppDbContext for the user store and the service, as in the app.
+            var userManager = ActivatorUtilities.CreateInstance<FailingDeleteUserManager>(scope.ServiceProvider);
+            var service = new IdentityService(userManager, scope.ServiceProvider.GetRequiredService<AppDbContext>());
+
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.DeleteUserAndDataAsync(userId, Ct));
+            Assert.Equal("Deleting the user failed: " + FailingDeleteUserManager.ErrorCode, exception.Message);
+        }
+
+        await using var context = _database.CreateContext();
+        Assert.True(await context.Users.AnyAsync(u => u.Id == userId, Ct));
+        Assert.Equal(2, await context.TaskLists.CountAsync(l => l.UserId == userId, Ct));
+        Assert.Equal(2, await context.Tasks.CountAsync(t => t.UserId == userId, Ct));
+    }
+
     private async Task<T> InScopeAsync<T>(Func<IdentityService, Task<T>> action)
     {
         await using var scope = _provider.CreateAsyncScope();
@@ -151,5 +196,33 @@ public sealed class IdentityServiceTests : IDisposable
             TodoTask.Create(userId, list.Id, "Milk", null, null, TaskPriority.Medium, now),
             TodoTask.Create(userId, inbox.Id, "Call Bob", null, null, TaskPriority.Medium, now));
         await context.SaveChangesAsync(Ct);
+    }
+
+    /// <summary>A <see cref="UserManager{TUser}"/> whose <c>DeleteAsync</c> fails without touching the store.</summary>
+    private sealed class FailingDeleteUserManager(
+        IUserStore<User> store,
+        IOptions<IdentityOptions> optionsAccessor,
+        IPasswordHasher<User> passwordHasher,
+        IEnumerable<IUserValidator<User>> userValidators,
+        IEnumerable<IPasswordValidator<User>> passwordValidators,
+        ILookupNormalizer keyNormalizer,
+        IdentityErrorDescriber errors,
+        IServiceProvider services,
+        ILogger<UserManager<User>> logger)
+        : UserManager<User>(
+            store,
+            optionsAccessor,
+            passwordHasher,
+            userValidators,
+            passwordValidators,
+            keyNormalizer,
+            errors,
+            services,
+            logger)
+    {
+        public const string ErrorCode = "TestDeleteFailure";
+
+        public override Task<IdentityResult> DeleteAsync(User user) =>
+            Task.FromResult(IdentityResult.Failed(new IdentityError { Code = ErrorCode, Description = "Failed." }));
     }
 }

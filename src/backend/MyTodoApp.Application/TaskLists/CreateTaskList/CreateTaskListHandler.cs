@@ -35,6 +35,6 @@ public sealed class CreateTaskListHandler(IAppDbContext db, ICurrentUser current
 
         db.TaskLists.Add(list);
         await db.SaveChangesAsync(ct);
-        return list.ToDto(openTaskCount: 0);
+        return list.ToDto(openTaskCount: 0, completedTaskCount: 0);
     }
 }

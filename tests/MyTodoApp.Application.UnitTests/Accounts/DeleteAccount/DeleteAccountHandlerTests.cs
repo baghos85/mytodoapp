@@ -19,13 +19,14 @@ public sealed class DeleteAccountHandlerTests
     private DeleteAccountHandler Handler => new(_currentUser, _identity, _logger);
 
     [Fact]
-    public async Task HandleAsync_CorrectPassword_DeletesCurrentUserOnly()
+    public async Task HandleAsync_CorrectPassword_DeletesCurrentUserOnlyAndReturnsTrue()
     {
         var other = Guid.CreateVersion7();
         _identity.AddUser(other, "grace@example.com", Password);
 
-        await Handler.HandleAsync(new DeleteAccountCommand(Password), TestContext.Current.CancellationToken);
+        var deleted = await Handler.HandleAsync(new DeleteAccountCommand(Password), TestContext.Current.CancellationToken);
 
+        Assert.True(deleted);
         Assert.Equal([_currentUser.UserId], _identity.DeletedUserIds);
         Assert.True(_identity.Exists(other));
     }
@@ -59,15 +60,18 @@ public sealed class DeleteAccountHandlerTests
         Assert.Empty(_logger.Entries);
     }
 
-    [Fact]
-    public async Task HandleAsync_UserNoLongerExists_ThrowsValidationForPassword()
+    [Theory]
+    [InlineData(Password)]
+    [InlineData("wrong-password")]
+    public async Task HandleAsync_UserNoLongerExists_ReturnsFalseAndDeletesNothing(string password)
     {
         var handler = new DeleteAccountHandler(new FakeCurrentUser(), _identity, _logger);
 
-        var exception = await Assert.ThrowsAsync<DomainValidationException>(
-            () => handler.HandleAsync(new DeleteAccountCommand(Password), TestContext.Current.CancellationToken));
+        var deleted = await handler.HandleAsync(new DeleteAccountCommand(password), TestContext.Current.CancellationToken);
 
-        Assert.Equal("password", exception.Field);
+        Assert.False(deleted);
         Assert.Empty(_identity.DeletedUserIds);
+        Assert.True(_identity.Exists(_currentUser.UserId));
+        Assert.Empty(_logger.Entries);
     }
 }

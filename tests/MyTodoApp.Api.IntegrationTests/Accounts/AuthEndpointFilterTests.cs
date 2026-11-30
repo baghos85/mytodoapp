@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using MyTodoApp.Api.IntegrationTests.Common;
 
 namespace MyTodoApp.Api.IntegrationTests.Accounts;
@@ -27,6 +29,20 @@ public sealed class AuthEndpointFilterTests(ApiFactory factory) : IClassFixture<
         { "POST", "/manage/info", """{"newEmail": "b@example.com"}""" },
         { "POST", "/manage/2fa", """{"enable": true}""" },
         { "POST", "/manage/2fa", null },
+        // Methods other than the one MapIdentityApi maps: 404 too, never 405 (SPEC 4.4).
+        { "GET", "/refresh", null },
+        { "GET", "/resendConfirmationEmail", null },
+        { "GET", "/forgotPassword", null },
+        { "GET", "/resetPassword", null },
+        { "GET", "/manage/2fa", null },
+        { "POST", "/confirmEmail", """{"userId": "x"}""" },
+        { "DELETE", "/confirmEmail", null },
+        { "PUT", "/refresh", """{"refreshToken": "x"}""" },
+        { "PATCH", "/forgotPassword", """{"email": "a@example.com"}""" },
+        { "DELETE", "/manage/info", null },
+        { "PUT", "/manage/info", """{"newEmail": "b@example.com"}""" },
+        { "DELETE", "/manage/2fa", null },
+        { "OPTIONS", "/manage/info", null },
     };
 
     [Theory]
@@ -39,6 +55,21 @@ public sealed class AuthEndpointFilterTests(ApiFactory factory) : IClassFixture<
 
         var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.NotFound);
         Assert.Equal("Not Found", problem.GetProperty("title").GetString());
+        Assert.Empty(response.Content.Headers.Allow);
+    }
+
+    [Theory]
+    [InlineData("/refresh")]
+    [InlineData("/confirmEmail")]
+    [InlineData("/manage/info")]
+    public async Task UnsupportedIdentityEndpoint_Head_Returns404(string path)
+    {
+        using var client = factory.CreateCookieClient();
+
+        using var response = await client.Http.SendAsync(Request("HEAD", path, null), Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Empty(response.Content.Headers.Allow);
     }
 
     [Theory]
@@ -54,6 +85,36 @@ public sealed class AuthEndpointFilterTests(ApiFactory factory) : IClassFixture<
         using var me = await client.Http.GetAsync(AuthApi.MePath, Ct);
         Assert.Equal(HttpStatusCode.OK, me.StatusCode);
         Assert.Contains(user.Email, await me.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Guard for a future Identity version: unsupported endpoints match every method, so one sharing a route with a
+    /// supported endpoint, or two of them on one route with the same order, would make routing ambiguous (500).
+    /// </summary>
+    [Fact]
+    public void UnsupportedIdentityEndpoints_DoNotShareRouteWithSupportedOrTieWithEachOther()
+    {
+        var authEndpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Select(e => (Route: e.RoutePattern.RawText?.TrimEnd('/') ?? string.Empty, Endpoint: e))
+            .Where(e => e.Route.StartsWith(AuthApi.Prefix + "/", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var unsupported = authEndpoints
+            .Where(e => e.Endpoint.Metadata.GetMetadata<IHttpMethodMetadata>() is null)
+            .ToList();
+        var supportedRoutes = authEndpoints
+            .Where(e => e.Endpoint.Metadata.GetMetadata<IHttpMethodMetadata>() is not null)
+            .Select(e => e.Route)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        Assert.Contains(unsupported, e => e.Route.EndsWith("/refresh", StringComparison.Ordinal));
+        Assert.Contains(AuthApi.RegisterPath, supportedRoutes);
+        Assert.Empty(unsupported.Where(e => supportedRoutes.Contains(e.Route)).Select(e => e.Route));
+        var ties = unsupported
+            .GroupBy(e => (Route: e.Route.ToUpperInvariant(), e.Endpoint.Order))
+            .Where(g => g.Count() > 1)
+            .Select(g => g.Key);
+        Assert.Empty(ties);
     }
 
     [Fact]

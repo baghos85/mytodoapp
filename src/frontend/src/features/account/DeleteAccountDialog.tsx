@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import { ApiError, NetworkError } from '../../shared/api/errors';
 import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus';
+import { DELETE_CONFLICT_MESSAGE } from '../../shared/lib/messages';
 import { Button } from '../../shared/ui/Button';
 import { Dialog } from '../../shared/ui/Dialog';
 import formStyles from '../../shared/ui/Form.module.css';
@@ -21,6 +22,9 @@ interface DeleteErrors {
 function deleteErrors(error: unknown): DeleteErrors {
   if (error instanceof ApiError && error.status === 400) {
     return { password: error.errors?.password?.[0] ?? 'Incorrect password.' };
+  }
+  if (error instanceof ApiError && error.status === 409) {
+    return { form: DELETE_CONFLICT_MESSAGE };
   }
   if (error instanceof ApiError && error.status === 429) {
     return { form: 'Too many attempts. Please wait a minute.' };

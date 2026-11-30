@@ -155,6 +155,36 @@ describe('DeleteListDialog', () => {
     await waitFor(() => expect(api.callsTo('GET /task-lists').length).toBe(before + 1));
   });
 
+  it('DeleteListDialog_409_StaysOpenWithConflictMessageAndShowsCurrentCount', async () => {
+    let current = { ...workList, openTaskCount: 5 };
+    const api = stubListApi([inbox, current], {
+      [`GET /task-lists/${workList.id}`]: () => json(current),
+      [`DELETE /task-lists/${workList.id}`]: () => {
+        // Another device added a task meanwhile.
+        current = { ...current, openTaskCount: 6 };
+        return problem(409, { detail: 'Server text is not shown.' });
+      },
+    });
+    function CurrentList() {
+      const list = useList(workList.id).data;
+      return list ? <Harness list={list} /> : null;
+    }
+    const { user, router } = renderWithRouter(<CurrentList />);
+    await user.click(await screen.findByRole('button', { name: 'Delete…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete list' });
+    expect(dialog).toHaveTextContent("Delete list 'Work' and its 5 tasks?");
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toBe('This changed on another device. Please check and try again.');
+    await waitFor(() => expect(dialog).toHaveTextContent("Delete list 'Work' and its 6 tasks?"));
+    expect(dialog).toHaveAttribute('open');
+    expect(router.state.location.pathname).toBe('/start');
+    expect(api.callsTo(`DELETE /task-lists/${workList.id}`)).toHaveLength(1);
+    expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeEnabled();
+  });
+
   it('DeleteListDialog_ServerError_StaysOpenWithError', async () => {
     stubListApi([inbox, workList], {
       [`DELETE /task-lists/${workList.id}`]: () => problem(500),

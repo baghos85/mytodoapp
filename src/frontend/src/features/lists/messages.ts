@@ -37,6 +37,11 @@ export function listErrorMessage(error: unknown): string {
   return 'Something went wrong. Please try again.';
 }
 
+/** `409` from delete (the dialog never sends the Inbox, so it is always a concurrent change). */
+export function isDeleteConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409;
+}
+
 /** `404` from rename / delete (SPEC 4.1: missing or not owned; the `detail` text is not relied on). */
 export function isListGone(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;

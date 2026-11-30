@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
@@ -18,6 +19,7 @@ namespace MyTodoApp.Infrastructure.Persistence;
 /// <list type="bullet">
 /// <item>Saving a newly added <see cref="User"/> also adds its Inbox, in the same <c>SaveChanges</c> (ADR-012).</item>
 /// <item>A unique index violation (SQL errors 2601/2627) becomes a <see cref="ConflictException"/>.</item>
+/// <item><see cref="ExecuteInTransactionAsync"/>: one transaction; a lost race is a <c>409</c>.</item>
 /// </list>
 /// </summary>
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimeProvider timeProvider)
@@ -26,6 +28,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public const string DuplicateListNameMessage = TaskList.DuplicateNameMessage;
     public const string DuplicateInboxMessage = "This user already has an Inbox list.";
     public const string UniqueViolationMessage = "The change conflicts with existing data.";
+    public const string ConcurrentChangeMessage = "This changed on another device. Please check and try again.";
+
+    /// <summary>SQL Server error 547: a foreign key or check constraint was violated.</summary>
+    private const int ConstraintViolation = 547;
+
+    // Keeps the change tracker small; EF splits each chunk into its own command batches.
+    private const int DeleteChunkSize = 500;
 
     public DbSet<TaskList> TaskLists => Set<TaskList>();
 
@@ -58,6 +67,62 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         catch (DbUpdateException exception) when (IsUniqueIndexViolation(exception, out var sqlException))
         {
             throw ToConflict(sqlException);
+        }
+    }
+
+    public async Task ExecuteInTransactionAsync(
+        Func<CancellationToken, Task> operation,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        try
+        {
+            await Database.CreateExecutionStrategy().ExecuteAsync(
+                operation,
+                async (_, op, token) =>
+                {
+                    // An attempt after a transient error must not see entities tracked by the failed one.
+                    ChangeTracker.Clear();
+                    await using var transaction = await Database.BeginTransactionAsync(token);
+                    await op(token);
+                    await transaction.CommitAsync(token);
+                    return true;
+                },
+                verifySucceeded: null,
+                cancellationToken);
+        }
+        catch (DbUpdateException exception) when (IsLostRace(exception))
+        {
+            // Already rolled back (transaction disposed). The cause is logged by the API's exception handler.
+            throw new ConflictException(ConcurrentChangeMessage, exception);
+        }
+    }
+
+    public async Task DeleteTasksAsync(
+        Guid userId,
+        Expression<Func<TodoTask, bool>> filter,
+        CancellationToken cancellationToken)
+    {
+        if (Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException($"{nameof(DeleteTasksAsync)} needs a transaction.");
+        }
+
+        var taskIds = await Tasks.Where(t => t.UserId == userId)
+            .Where(filter)
+            .Select(t => t.Id)
+            .ToListAsync(cancellationToken);
+        foreach (var chunk in taskIds.Chunk(DeleteChunkSize))
+        {
+            foreach (var id in chunk)
+            {
+                // A stub with only the key, created through EF's private constructor: a delete needs nothing else.
+                var entry = Entry((TodoTask)Activator.CreateInstance(typeof(TodoTask), nonPublic: true)!);
+                entry.Property(t => t.Id).CurrentValue = id;
+                entry.State = EntityState.Deleted;
+            }
+
+            await SaveChangesAsync(cancellationToken);
         }
     }
 
@@ -102,6 +167,20 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
             TaskLists.Add(TaskList.CreateInbox(userId, now));
         }
     }
+
+    /// <summary>
+    /// A row to delete was changed or deleted meanwhile (0 rows affected), or is still referenced through one of our
+    /// foreign keys without cascade (SQL error 547), e.g. by a task added meanwhile. Any other 547 is a bug (<c>500</c>).
+    /// </summary>
+    private bool IsLostRace(DbUpdateException exception) =>
+        exception is DbUpdateConcurrencyException
+        || (exception.InnerException is SqlException { Number: ConstraintViolation } sqlException
+            && Model.GetEntityTypes()
+                .SelectMany(entityType => entityType.GetForeignKeys())
+                .Where(foreignKey => foreignKey.DeleteBehavior == DeleteBehavior.NoAction)
+                .Any(foreignKey => sqlException.Message.Contains(
+                    $"\"{foreignKey.GetConstraintName()}\"",
+                    StringComparison.Ordinal)));
 
     private static bool IsUniqueIndexViolation(
         DbUpdateException exception,

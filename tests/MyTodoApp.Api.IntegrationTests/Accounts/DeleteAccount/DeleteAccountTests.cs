@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Net.Http.Headers;
+using MyTodoApp.Api.Common;
 using MyTodoApp.Api.IntegrationTests.Common;
 using MyTodoApp.Application.Accounts.DeleteAccount;
 using MyTodoApp.Domain.TaskLists;
@@ -219,6 +220,87 @@ public sealed class DeleteAccountTests(ApiFactory factory) : IClassFixture<ApiFa
         Assert.Contains(user.Id.ToString(), entry.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(logs.Entries, e => e.Message.Contains(user.Email, StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(logs.Entries, e => e.Message.Contains(user.Password, StringComparison.Ordinal));
+    }
+
+    // Each write happens right before the API deletes from that table, when it has not locked the rows involved yet.
+    [Theory]
+    [InlineData("Tasks", "DELETE TOP (1) FROM Tasks WHERE UserId = @userId", 2, 2)]
+    [InlineData(
+        "TaskLists",
+        "INSERT INTO Tasks (Id, UserId, ListId, Title, Priority, IsCompleted, CreatedAt, UpdatedAt) "
+            + "SELECT NEWID(), UserId, Id, N'New', 2, 0, SYSUTCDATETIME(), SYSUTCDATETIME() "
+            + "FROM TaskLists WHERE UserId = @userId AND IsDefault = 1",
+        4,
+        2)]
+    [InlineData(
+        "AspNetUsers",
+        "INSERT INTO TaskLists (Id, UserId, Name, IsDefault, CreatedAt, UpdatedAt) "
+            + "VALUES (NEWID(), @userId, N'New', 0, SYSUTCDATETIME(), SYSUTCDATETIME())",
+        3,
+        3)]
+    [InlineData("AspNetUsers", "UPDATE AspNetUsers SET ConcurrencyStamp = NEWID() WHERE Id = @userId", 3, 2)]
+    public async Task DeleteMe_DataChangedOnAnotherDeviceMeanwhile_Returns409DeletesNothingAndKeepsSession(
+        string beforeDeleteFrom, string otherDeviceSql, int expectedTasks, int expectedLists)
+    {
+        var race = new ConcurrentWriteInterceptor(
+            factory.ConnectionString,
+            ConcurrentWriteInterceptor.DeletesFrom(beforeDeleteFrom));
+        await using var host = race.CreateHost(factory);
+        using var client = host.CreateCookieClient(factory.Time);
+        var user = await client.RegisterAndLoginAsync(host);
+        await AddListWithTasksAsync(user.Id);
+        race.Sql = otherDeviceSql.Replace("@userId", $"'{user.Id}'", StringComparison.Ordinal);
+
+        using var response = await client.Http.DeleteMeWithPasswordAsync(user.Password);
+
+        var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.Conflict);
+        Assert.Equal(
+            "This changed on another device. Please check and try again.",
+            problem.GetProperty("detail").GetString());
+        Assert.Equal(1, race.Fired);
+        // Only the other device's own write is visible.
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(expectedLists, await context.TaskLists.CountAsync(l => l.UserId == user.Id, Ct));
+        Assert.Equal(expectedTasks, await context.Tasks.CountAsync(t => t.UserId == user.Id, Ct));
+        // Still signed in.
+        Assert.Null(AuthApi.AuthSetCookie(response));
+        using var me = await client.Http.GetAsync(AuthApi.MePath, Ct);
+        Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+
+        // Trying again (the user's decision) deletes everything.
+        using var second = await client.Http.DeleteMeWithPasswordAsync(user.Password);
+        Assert.Equal(HttpStatusCode.NoContent, second.StatusCode);
+        Assert.False(await context.Users.AnyAsync(u => u.Id == user.Id, Ct));
+        Assert.False(await context.Tasks.AnyAsync(t => t.UserId == user.Id, Ct));
+    }
+
+    [Fact]
+    public async Task DeleteMe_LostRace_LogsWarningWithCauseAndNoUserData()
+    {
+        var logs = new CapturingLoggerProvider();
+        var race = new ConcurrentWriteInterceptor(
+            factory.ConnectionString,
+            ConcurrentWriteInterceptor.DeletesFrom("AspNetUsers"));
+        await using var raceHost = race.CreateHost(factory);
+        await using var host = raceHost.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services => services.AddSingleton<ILoggerProvider>(logs)));
+        using var client = host.CreateCookieClient(factory.Time);
+        var user = await client.RegisterAndLoginAsync(host);
+        race.Sql = $"UPDATE AspNetUsers SET ConcurrencyStamp = NEWID() WHERE Id = '{user.Id}'";
+
+        using var response = await client.Http.DeleteMeWithPasswordAsync(user.Password);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var entry = Assert.Single(logs.Entries, e => e.Category == typeof(ExceptionHandler).FullName);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Equal(
+            "Concurrent change conflict while handling {RequestMethod} {RequestPath} (trace id {TraceId})",
+            entry.OriginalFormat);
+        Assert.IsType<DbUpdateConcurrencyException>(entry.Exception);
+        Assert.DoesNotContain(
+            logs.Entries,
+            e => $"{e.Message} {e.Exception}".Contains(user.Email, StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task AssertUserExistsAsync(Guid userId)

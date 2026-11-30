@@ -20,6 +20,7 @@ public sealed partial class DeleteAccountHandler(
 
     /// <returns><c>true</c> if the account was deleted; <c>false</c> if the user no longer exists.</returns>
     /// <exception cref="DomainValidationException">The password is wrong (field <c>password</c>); nothing is deleted.</exception>
+    /// <exception cref="ConflictException">The user's data changed on another device meanwhile; nothing is deleted.</exception>
     public async Task<bool> HandleAsync(DeleteAccountCommand command, CancellationToken ct)
     {
         var userId = currentUser.UserId;

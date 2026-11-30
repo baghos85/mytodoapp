@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MyTodoApp.Application.UnitTests.Common;
+using MyTodoApp.Domain.Common;
 using MyTodoApp.Domain.TaskLists;
 using MyTodoApp.Domain.Tasks;
 using MyTodoApp.Infrastructure.Identity;
@@ -168,6 +169,29 @@ public sealed class IdentityServiceTests : IDisposable
         Assert.Equal(2, await context.Tasks.CountAsync(t => t.UserId == userId, Ct));
     }
 
+    [Fact]
+    public async Task DeleteUserAndDataAsync_UserChangedMeanwhile_ThrowsConflictWithoutRetryAndDeletesNothing()
+    {
+        var userId = await CreateUserAsync("ada@example.com");
+        await AddListWithTaskAsync(userId);
+        ConcurrencyFailingDeleteUserManager userManager;
+
+        await using (var scope = _provider.CreateAsyncScope())
+        {
+            userManager = ActivatorUtilities.CreateInstance<ConcurrencyFailingDeleteUserManager>(scope.ServiceProvider);
+            var service = new IdentityService(userManager, scope.ServiceProvider.GetRequiredService<AppDbContext>());
+
+            var exception = await Assert.ThrowsAsync<ConflictException>(() => service.DeleteUserAndDataAsync(userId, Ct));
+            Assert.Equal(AppDbContext.ConcurrentChangeMessage, exception.Message);
+        }
+
+        Assert.Equal(1, userManager.DeleteCalls);
+        await using var context = _database.CreateContext();
+        Assert.True(await context.Users.AnyAsync(u => u.Id == userId, Ct));
+        Assert.Equal(2, await context.TaskLists.CountAsync(l => l.UserId == userId, Ct));
+        Assert.Equal(2, await context.Tasks.CountAsync(t => t.UserId == userId, Ct));
+    }
+
     private async Task<T> InScopeAsync<T>(Func<IdentityService, Task<T>> action)
     {
         await using var scope = _provider.CreateAsyncScope();
@@ -224,5 +248,36 @@ public sealed class IdentityServiceTests : IDisposable
 
         public override Task<IdentityResult> DeleteAsync(User user) =>
             Task.FromResult(IdentityResult.Failed(new IdentityError { Code = ErrorCode, Description = "Failed." }));
+    }
+
+    /// <summary>A <see cref="UserManager{TUser}"/> whose <c>DeleteAsync</c> always reports Identity's concurrency failure.</summary>
+    private sealed class ConcurrencyFailingDeleteUserManager(
+        IUserStore<User> store,
+        IOptions<IdentityOptions> optionsAccessor,
+        IPasswordHasher<User> passwordHasher,
+        IEnumerable<IUserValidator<User>> userValidators,
+        IEnumerable<IPasswordValidator<User>> passwordValidators,
+        ILookupNormalizer keyNormalizer,
+        IdentityErrorDescriber errors,
+        IServiceProvider services,
+        ILogger<UserManager<User>> logger)
+        : UserManager<User>(
+            store,
+            optionsAccessor,
+            passwordHasher,
+            userValidators,
+            passwordValidators,
+            keyNormalizer,
+            errors,
+            services,
+            logger)
+    {
+        public int DeleteCalls { get; private set; }
+
+        public override Task<IdentityResult> DeleteAsync(User user)
+        {
+            DeleteCalls++;
+            return Task.FromResult(IdentityResult.Failed(ErrorDescriber.ConcurrencyFailure()));
+        }
     }
 }

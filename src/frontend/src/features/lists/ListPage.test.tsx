@@ -10,6 +10,7 @@ import type { TaskDto } from '../tasks/types';
 
 const EMPTY = 'No tasks in this list. Add one above.';
 const NOT_FOUND = "This list doesn't exist.";
+const DELETE_CONFLICT = 'This changed on another device. Please check and try again.';
 const OFFLINE_TASKS = "You're offline. You need a connection to change tasks.";
 const OFFLINE_LISTS = "You're offline. You need a connection to change lists.";
 
@@ -28,6 +29,12 @@ async function renderList(listId = workList.id, name = workList.name) {
 
 function openSection() {
   return screen.getByRole('button', { name: /^Completed/ });
+}
+
+async function openDeleteDialog(user: Awaited<ReturnType<typeof renderList>>['user']) {
+  await user.click(screen.getByRole('button', { name: 'List actions' }));
+  await user.click(screen.getByRole('button', { name: 'Delete' }));
+  return screen.findByRole('dialog', { name: 'Delete list' });
 }
 
 function goOffline() {
@@ -337,6 +344,48 @@ describe('ListPage', () => {
     expect(api.callsTo(`GET /task-lists/${workList.id}`)).toHaveLength(1);
     expect(api.callsTo(api.listTasksPath(workList.id, 'open'))).toHaveLength(1);
     expect(api.callsTo(api.listTasksPath(workList.id, 'completed'))).toHaveLength(1);
+  });
+
+  it('ListMenu_Delete409TaskAddedElsewhere_DialogAndPageBehindItShowTheCurrentTasks', async () => {
+    const api = stubTaskApi([workTask({ title: 'Seen before' })]);
+    api.routes[`DELETE /task-lists/${workList.id}`] = () => {
+      api.tasks.push(workTask({ title: 'Added elsewhere' }));
+      return problem(409);
+    };
+    const { user } = await renderList();
+    await screen.findByRole('button', { name: 'Seen before' });
+    const dialog = await openDeleteDialog(user);
+    expect(dialog).toHaveTextContent("Delete list 'Work' and its 1 task?");
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(DELETE_CONFLICT);
+    await waitFor(() => expect(dialog).toHaveTextContent("Delete list 'Work' and its 2 tasks?"));
+    expect(await screen.findByRole('button', { name: 'Added elsewhere' })).toBeInTheDocument();
+    expect(dialog).toHaveAttribute('open');
+  });
+
+  it('ListMenu_Delete409ListDeletedElsewhere_ShowsNotFoundWithoutDialogAndFocusesHeading', async () => {
+    const api = stubTaskApi([workTask({ title: 'Open' })]);
+    api.routes[`DELETE /task-lists/${workList.id}`] = () => {
+      const gone = () => problem(404, { detail: 'List not found.' });
+      api.routes[`GET /task-lists/${workList.id}`] = gone;
+      api.routes[api.listTasksPath(workList.id, 'open')] = gone;
+      return problem(409);
+    };
+    const { user, router } = await renderList();
+    await screen.findByRole('button', { name: 'Open' });
+    const dialog = await openDeleteDialog(user);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    const heading = await screen.findByRole('heading', { level: 1, name: NOT_FOUND });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(screen.queryByRole('dialog', { name: 'Delete list' })).not.toBeInTheDocument();
+    expect(screen.queryByText(DELETE_CONFLICT)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(`/lists/${workList.id}`);
+    expect(api.callsTo(`DELETE /task-lists/${workList.id}`)).toHaveLength(1);
   });
 });
 

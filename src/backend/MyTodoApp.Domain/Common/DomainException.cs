@@ -5,4 +5,5 @@ namespace MyTodoApp.Domain.Common;
 /// (ProblemDetails) and uses <see cref="Exception.Message"/> as the response <c>detail</c>, so messages must be
 /// safe to show to the user (no ids of other users, no PII).
 /// </summary>
-public abstract class DomainException(string message) : Exception(message);
+public abstract class DomainException(string message, Exception? innerException = null)
+    : Exception(message, innerException);

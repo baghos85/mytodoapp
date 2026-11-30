@@ -281,6 +281,23 @@ describe('DeleteAccountDialog', () => {
     );
   });
 
+  it('DeleteAccountDialog_409_StaysOpenSignedInWithConflictMessage', async () => {
+    accountApi({
+      'DELETE /auth/me': () => problem(409, { detail: 'Server text is not shown.' }),
+    });
+    const { user, router } = await renderAccount();
+    const dialog = await openDeleteDialog(user);
+
+    await user.type(within(dialog).getByLabelText('Password'), 'Secret123');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toBe('This changed on another device. Please check and try again.');
+    expect(dialog).toHaveAttribute('open');
+    expect(router.state.location.pathname).toBe('/account');
+    expect(within(dialog).getByRole('button', { name: 'Delete my account' })).toBeEnabled();
+  });
+
   it('DeleteAccountDialog_GoesOffline_DisablesDelete', async () => {
     accountApi();
     const { user } = await renderAccount();

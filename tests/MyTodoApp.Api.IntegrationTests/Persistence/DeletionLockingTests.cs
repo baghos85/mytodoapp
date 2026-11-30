@@ -17,10 +17,18 @@ public sealed class DeletionLockingTests(ApiFactory factory) : IClassFixture<Api
     // Generous for a slow CI runner; a blocked delete waits until the other transaction ends (30 s command timeout).
     private static readonly TimeSpan MaxDuration = TimeSpan.FromSeconds(10);
 
+    // Several chunks and almost the whole table: the case where a scan is most attractive.
+    private const int ManyTasks = 1_200;
+
+    // More rows than SQL Server's lock escalation threshold (5,000 locks on one index).
+    private const int EscalationTasks = 6_000;
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    [Fact]
-    public async Task DeleteMe_UserWithListsAndTasks_HoldsOnlyRowLocksNoKeyRangeLocks()
+    [Theory]
+    [InlineData(5)]
+    [InlineData(EscalationTasks)]
+    public async Task DeleteMe_UserWithListsAndTasks_HoldsOnlyRowLocksNoKeyRangeLocks(int taskCount)
     {
         var locks = new KeyLockSnapshotInterceptor();
         await using var host = CreateHost(locks);
@@ -28,17 +36,19 @@ public sealed class DeletionLockingTests(ApiFactory factory) : IClassFixture<Api
         using var client = host.CreateCookieClient(factory.Time);
         var user = await client.RegisterAndLoginAsync(host);
         var list = await client.Http.CreateListOkAsync("Mine");
-        await TaskListsApi.AddTasksAsync(factory, user.Id, list.Id, open: 3, completed: 2);
+        await TaskListsApi.AddTasksAsync(factory, user.Id, list.Id, open: taskCount - 2, completed: 2);
         locks.Clear();
 
         using var response = await client.Http.DeleteMeWithPasswordAsync(user.Password);
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        AssertOnlyRowLocks(locks.Locks, expectedTaskRows: 5);
+        AssertOnlyRowLocks(locks.Locks, expectedTaskRows: taskCount);
     }
 
-    [Fact]
-    public async Task DeleteList_ListWithTasks_HoldsOnlyRowLocksNoKeyRangeLocks()
+    [Theory]
+    [InlineData(5)]
+    [InlineData(EscalationTasks)]
+    public async Task DeleteList_ListWithTasks_HoldsOnlyRowLocksNoKeyRangeLocks(int taskCount)
     {
         var locks = new KeyLockSnapshotInterceptor();
         await using var host = CreateHost(locks);
@@ -46,23 +56,25 @@ public sealed class DeletionLockingTests(ApiFactory factory) : IClassFixture<Api
         using var client = host.CreateCookieClient(factory.Time);
         var user = await client.RegisterAndLoginAsync(host);
         var list = await client.Http.CreateListOkAsync("Mine");
-        await TaskListsApi.AddTasksAsync(factory, user.Id, list.Id, open: 3, completed: 2);
+        await TaskListsApi.AddTasksAsync(factory, user.Id, list.Id, open: taskCount - 2, completed: 2);
         locks.Clear();
 
         using var response = await client.Http.DeleteListAsync(list.Id);
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        AssertOnlyRowLocks(locks.Locks, expectedTaskRows: 5);
+        AssertOnlyRowLocks(locks.Locks, expectedTaskRows: taskCount);
         Assert.Equal(0, await TaskListsApi.CountTasksAsync(factory, list.Id));
     }
 
-    [Fact]
-    public async Task DeleteMe_WhileAnotherUserHoldsWriteLocksOnTheirData_CompletesWithoutWaiting()
+    [Theory]
+    [InlineData(5)]
+    [InlineData(ManyTasks)]
+    public async Task DeleteMe_WhileAnotherUserHoldsWriteLocksOnTheirData_CompletesWithoutWaiting(int taskCount)
     {
         using var client = factory.CreateCookieClient();
         var user = await client.RegisterAndLoginAsync(factory);
         var list = await client.Http.CreateListOkAsync("Mine");
-        await TaskListsApi.AddTasksAsync(factory, user.Id, list.Id, open: 3, completed: 2);
+        await TaskListsApi.AddTasksAsync(factory, user.Id, list.Id, open: taskCount - 2, completed: 2);
         var otherUserId = await AddOtherUserWithTasksAsync(factory);
 
         await using (var otherWrites = await LockAllRowsOfAsync(otherUserId))
@@ -81,13 +93,15 @@ public sealed class DeletionLockingTests(ApiFactory factory) : IClassFixture<Api
         Assert.True(await context.Tasks.AnyAsync(t => t.UserId == otherUserId, Ct));
     }
 
-    [Fact]
-    public async Task DeleteList_WhileAnotherUserHoldsWriteLocksOnTheirData_CompletesWithoutWaiting()
+    [Theory]
+    [InlineData(5)]
+    [InlineData(ManyTasks)]
+    public async Task DeleteList_WhileAnotherUserHoldsWriteLocksOnTheirData_CompletesWithoutWaiting(int taskCount)
     {
         using var client = factory.CreateCookieClient();
         var user = await client.RegisterAndLoginAsync(factory);
         var list = await client.Http.CreateListOkAsync("Mine");
-        await TaskListsApi.AddTasksAsync(factory, user.Id, list.Id, open: 3, completed: 2);
+        await TaskListsApi.AddTasksAsync(factory, user.Id, list.Id, open: taskCount - 2, completed: 2);
         var otherUserId = await AddOtherUserWithTasksAsync(factory);
 
         await using (var otherWrites = await LockAllRowsOfAsync(otherUserId))
@@ -106,7 +120,7 @@ public sealed class DeletionLockingTests(ApiFactory factory) : IClassFixture<Api
     private static void AssertOnlyRowLocks(IReadOnlyList<KeyLockSnapshotInterceptor.KeyLock> locks, int expectedTaskRows)
     {
         Assert.DoesNotContain(locks, l => l.Mode.StartsWith("Range", StringComparison.Ordinal));
-        // Proves the snapshot saw the delete: one exclusive key lock per deleted task row.
+        // Proves the snapshot saw the delete: one exclusive key lock per deleted task row (so no lock escalation).
         Assert.Equal(expectedTaskRows, locks.Count(l => l is { Mode: "X", Table: "Tasks", Index: "PK_Tasks" }));
     }
 

@@ -1,8 +1,9 @@
 using Microsoft.EntityFrameworkCore;
+using MyTodoApp.Application.Tasks.Common;
 using MyTodoApp.Application.Tasks.CreateTask;
-using MyTodoApp.Application.Tasks.GetTask;
 using MyTodoApp.Application.UnitTests.Common;
-using MyTodoApp.Application.UnitTests.TaskLists;
+using MyTodoApp.Application.UnitTests.TaskLists.Common;
+using MyTodoApp.Application.UnitTests.Tasks.Common;
 using MyTodoApp.Domain.Common;
 using MyTodoApp.Domain.TaskLists;
 using MyTodoApp.Domain.Tasks;

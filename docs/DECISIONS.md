@@ -366,7 +366,7 @@ Format: `## ADR-NNN: Title` → **Status** (Proposed / Accepted / Superseded by 
 ---
 
 ## ADR-026: Enum-like string inputs are case-sensitive
-**Status:** Proposed (2026-11-29, architect; becomes Accepted when the owner confirms it in docs PR #37)
+**Status:** Accepted (2026-11-30, owner confirmation)
 
 **Context:** The API accepted `priority` in any casing (`"High"` worked, `TaskFieldValidation` lower-cases the input) but `status` only in lower case (`?status=OPEN` is `400`). The contract (SPEC 4.2, 4.6) lists the values in lower case only, and responses always use lower case. Two rules for the same kind of input confuse clients and reviewers.
 

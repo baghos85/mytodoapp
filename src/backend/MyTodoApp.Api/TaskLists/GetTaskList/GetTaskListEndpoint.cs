@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 using MyTodoApp.Application.Common;
+using MyTodoApp.Application.TaskLists.Common;
 using MyTodoApp.Application.TaskLists.GetTaskList;
-using MyTodoApp.Application.TaskLists.GetTaskLists;
 
 namespace MyTodoApp.Api.TaskLists.GetTaskList;
 

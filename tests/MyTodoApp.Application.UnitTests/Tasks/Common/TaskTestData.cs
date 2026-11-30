@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MyTodoApp.Application.UnitTests.Common;
 using MyTodoApp.Domain.Tasks;
 
-namespace MyTodoApp.Application.UnitTests.Tasks;
+namespace MyTodoApp.Application.UnitTests.Tasks.Common;
 
 /// <summary>Arrange / assert helpers for the task handler tests; each uses its own context.</summary>
 internal static class TaskTestData

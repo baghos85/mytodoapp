@@ -99,6 +99,8 @@ public sealed class UpdateTaskTests(ApiFactory factory) : IClassFixture<ApiFacto
     [InlineData("""{"title": "Ok", "notes": null, "dueDate": null, "listId": "LIST"}""", "priority")]
     [InlineData("""{"title": "Ok", "notes": null, "dueDate": null, "priority": null, "listId": "LIST"}""", "priority")]
     [InlineData("""{"title": "Ok", "notes": null, "dueDate": null, "priority": "urgent", "listId": "LIST"}""", "priority")]
+    [InlineData("""{"title": "Ok", "notes": null, "dueDate": null, "priority": "High", "listId": "LIST"}""", "priority")]
+    [InlineData("""{"title": "Ok", "notes": null, "dueDate": null, "priority": "2", "listId": "LIST"}""", "priority")]
     [InlineData("""{"title": "Ok", "notes": null, "dueDate": null, "priority": "low"}""", "listId")]
     [InlineData("""{"title": "Ok", "notes": null, "dueDate": "2026-13-01", "priority": "low", "listId": "LIST"}""", "dueDate")]
     [InlineData("""{"title": "Ok", "notes": null, "dueDate": "2100-01-01", "priority": "low", "listId": "LIST"}""", "dueDate")]
@@ -114,6 +116,25 @@ public sealed class UpdateTaskTests(ApiFactory factory) : IClassFixture<ApiFacto
 
         var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.BadRequest);
         Assert.Equal([field], problem.GetProperty("errors").EnumerateObject().Select(p => p.Name));
+        Assert.Equal(task, await client.Http.GetTaskOkAsync(task.Id));
+    }
+
+    /// <summary>A JSON number fails request binding, so there is no field key (SPEC 4.1, 10.3 Errors; ADR-026).</summary>
+    [Fact]
+    public async Task UpdateTask_PriorityJsonNumber_Returns400WithoutFieldErrorsAndChangesNothing()
+    {
+        using var client = factory.CreateCookieClient();
+        await client.RegisterAndLoginAsync(factory);
+        var inbox = await client.Http.GetInboxAsync();
+        var task = await client.Http.CreateTaskOkAsync(inbox.Id, "Keep");
+
+        using var response = await client.Http.SendJsonAsync(
+            HttpMethod.Put,
+            TasksApi.TaskPath(task.Id),
+            """{"title": "Ok", "notes": null, "dueDate": null, "priority": 2, "listId": "LIST"}""".Replace("LIST", inbox.Id.ToString()));
+
+        var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.BadRequest);
+        Assert.False(problem.TryGetProperty("errors", out _));
         Assert.Equal(task, await client.Http.GetTaskOkAsync(task.Id));
     }
 

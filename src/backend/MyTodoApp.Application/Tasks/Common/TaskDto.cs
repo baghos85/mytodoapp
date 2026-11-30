@@ -1,6 +1,6 @@
 using MyTodoApp.Domain.Tasks;
 
-namespace MyTodoApp.Application.Tasks.GetTask;
+namespace MyTodoApp.Application.Tasks.Common;
 
 /// <summary>
 /// A task as returned by the task endpoints (SPEC 4.2 <c>TaskDto</c>). <see cref="ListName"/> is the owning list's

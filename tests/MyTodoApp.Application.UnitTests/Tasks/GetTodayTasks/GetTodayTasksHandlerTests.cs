@@ -1,8 +1,9 @@
 using System.Globalization;
-using MyTodoApp.Application.Tasks.GetListTasks;
+using MyTodoApp.Application.Tasks.Common;
 using MyTodoApp.Application.Tasks.GetTodayTasks;
 using MyTodoApp.Application.UnitTests.Common;
-using MyTodoApp.Application.UnitTests.TaskLists;
+using MyTodoApp.Application.UnitTests.TaskLists.Common;
+using MyTodoApp.Application.UnitTests.Tasks.Common;
 using MyTodoApp.Domain.Common;
 using MyTodoApp.Domain.Tasks;
 
@@ -41,7 +42,7 @@ public sealed class GetTodayTasksHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task HandleAsync_SeveralTasks_SortedByDueDateThenPriorityDescThenCreatedAtThenId()
+    public async Task HandleAsync_SeveralTasks_SortedByDueDateThenPriorityDescThenCreatedAt()
     {
         var userId = await _database.AddUserAsync(Ct);
         var inbox = await _database.GetInboxAsync(userId, Ct);
@@ -55,21 +56,23 @@ public sealed class GetTodayTasksHandlerTests : IDisposable
         var yesterday = await _database.AddTaskAsync(userId, inbox.Id, Ct, dueDate: Today.AddDays(-1));
         var tieA = await _database.AddTaskAsync(userId, inbox.Id, Ct, dueDate: Today.AddDays(-2), priority: TaskPriority.High);
         var tieB = await _database.AddTaskAsync(userId, work.Id, Ct, dueDate: Today.AddDays(-2), priority: TaskPriority.High);
-        var ties = new[] { tieA.Id, tieB.Id }.OrderBy(id => id.ToString(), StringComparer.Ordinal);
 
         var result = await HandleAsync(userId, "UTC");
 
+        Guid[] ids = [.. result.Items.Select(t => t.Id)];
+        // Full ties: the id order differs between SQLite and SQL Server (SPEC 5.4), so only their position is asserted.
+        Assert.Equivalent(new[] { tieA.Id, tieB.Id }, ids[1..3], strict: true);
         Guid[] expected =
         [
             oldestOverdue.Id,
-            .. ties,
+            .. ids[1..3],
             yesterday.Id,
             todayHigh.Id,
             todayMediumFirst.Id,
             todayMediumLater.Id,
             todayLow.Id,
         ];
-        Assert.Equal(expected, result.Items.Select(t => t.Id));
+        Assert.Equal(expected, ids);
     }
 
     // 2026-03-28 23:30 UTC is already 2026-03-29 00:30 in Paris (the night Paris switches to summer time).

@@ -1,6 +1,8 @@
+using MyTodoApp.Application.Tasks.Common;
 using MyTodoApp.Application.Tasks.GetListTasks;
 using MyTodoApp.Application.UnitTests.Common;
-using MyTodoApp.Application.UnitTests.TaskLists;
+using MyTodoApp.Application.UnitTests.TaskLists.Common;
+using MyTodoApp.Application.UnitTests.Tasks.Common;
 using MyTodoApp.Domain.Common;
 using MyTodoApp.Domain.TaskLists;
 using MyTodoApp.Domain.Tasks;
@@ -62,7 +64,7 @@ public sealed class GetListTasksHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task HandleAsync_OpenTasks_SortedByDueDateNoDueDateLastThenPriorityDescThenCreatedAtThenId()
+    public async Task HandleAsync_OpenTasks_SortedByDueDateNoDueDateLastThenPriorityDescThenCreatedAt()
     {
         var userId = await _database.AddUserAsync(Ct);
         var inbox = await _database.GetInboxAsync(userId, Ct);
@@ -77,29 +79,30 @@ public sealed class GetListTasksHandlerTests : IDisposable
         var dec1High = await _database.AddTaskAsync(userId, inbox.Id, Ct, dueDate: dec1, priority: TaskPriority.High);
         var overdue = await _database.AddTaskAsync(userId, inbox.Id, Ct, dueDate: new DateOnly(2020, 1, 1), priority: TaskPriority.Low);
         var noDateLow = await _database.AddTaskAsync(userId, inbox.Id, Ct, priority: TaskPriority.Low);
-        // Same due date, priority and createdAt: the id decides.
         var tieA = await _database.AddTaskAsync(userId, inbox.Id, Ct, dueDate: dec5, priority: TaskPriority.High);
         var tieB = await _database.AddTaskAsync(userId, inbox.Id, Ct, dueDate: dec5, priority: TaskPriority.High);
-        var ties = new[] { tieA.Id, tieB.Id }.OrderBy(id => id.ToString(), StringComparer.Ordinal);
 
         var result = await HandleAsync(userId, inbox.Id, "open");
 
+        Guid[] ids = [.. result.Items.Select(t => t.Id)];
+        // Full ties: the id order differs between SQLite and SQL Server (SPEC 5.4), so only their position is asserted.
+        Assert.Equivalent(new[] { tieA.Id, tieB.Id }, ids[4..6], strict: true);
         Guid[] expected =
         [
             overdue.Id,
             dec1High.Id,
             dec1MediumFirst.Id,
             dec1MediumLater.Id,
-            .. ties,
+            .. ids[4..6],
             dec5Low.Id,
             noDateHigh.Id,
             noDateLow.Id,
         ];
-        Assert.Equal(expected, result.Items.Select(t => t.Id));
+        Assert.Equal(expected, ids);
     }
 
     [Fact]
-    public async Task HandleAsync_CompletedTasks_SortedByCompletedAtDescThenId()
+    public async Task HandleAsync_CompletedTasks_SortedByCompletedAtDesc()
     {
         var userId = await _database.AddUserAsync(Ct);
         var inbox = await _database.GetInboxAsync(userId, Ct);
@@ -109,11 +112,13 @@ public sealed class GetListTasksHandlerTests : IDisposable
         var tieB = await _database.AddTaskAsync(userId, inbox.Id, Ct, completed: true, priority: TaskPriority.High);
         _database.Time.Advance(TimeSpan.FromMinutes(5));
         var latest = await _database.AddTaskAsync(userId, inbox.Id, Ct, completed: true);
-        var ties = new[] { tieA.Id, tieB.Id }.OrderBy(id => id.ToString(), StringComparer.Ordinal);
 
         var result = await HandleAsync(userId, inbox.Id, "completed");
 
-        Assert.Equal([latest.Id, .. ties, first.Id], result.Items.Select(t => t.Id));
+        Guid[] ids = [.. result.Items.Select(t => t.Id)];
+        // Full ties: the id order differs between SQLite and SQL Server (SPEC 5.4), so only their position is asserted.
+        Assert.Equivalent(new[] { tieA.Id, tieB.Id }, ids[1..3], strict: true);
+        Assert.Equal([latest.Id, .. ids[1..3], first.Id], ids);
     }
 
     [Fact]

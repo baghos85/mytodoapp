@@ -390,3 +390,18 @@ Format: `## ADR-NNN: Title` → **Status** (Proposed / Accepted / Superseded by 
 **Alternatives:** (b) load `status=completed` together with the open tasks when the list page opens (one more request per page view, and the count would cap at "500+"); (c) keep no count (vaguer UI, the confirmation can't say how much is deleted).
 
 **Consequences:** Additive, non-breaking contract change; no migration (the `(ListId, IsCompleted)` index serves both counts). One more subquery per list in `GET /task-lists` and `GET /task-lists/{id}`. Task mutations already invalidate `['lists']`, so the count stays fresh without new cache rules.
+
+---
+
+## ADR-028: The service worker caches an API response only for the session it was requested in
+**Status:** Accepted (2026-11-30, #66)
+
+**Context:** On sign-out, account deletion and `401`, `clearClientData()` deletes `api-v1` (SPEC 7.2, ADR-016). Cancelling the queries aborts the page's fetch, but not the service worker's own network fetch, so Workbox `NetworkFirst` can still receive a `200` the server sent while the session was valid and `cache.put` it after the cache was deleted. The previous user's data was then served offline on the same device (#66). Deleting `api-v1` once more later only narrows the window (a slow response or cold start, SPEC 7.4, can arrive at any time).
+
+**Decision:** An **API cache session** marker. The page's `deleteApiCache()` (used by `clearClientData()`, sign-in and `GET /auth/me` → `401`) first writes a new random id to the marker (`/__api-v1-session` in the `api-v1-session` cache), then deletes `api-v1`. A Workbox plugin on the `api-v1` route (`src/shared/pwa/apiCacheSessionPlugin.ts`) reads the marker when a request starts (`handlerWillStart`), does not store the response if the marker changed since (`cacheWillUpdate`), and removes the entry it just wrote if the marker changed during the write (`cacheDidUpdate`). Because the page writes the marker before deleting the cache, either the page's delete or the plugin's after-write check sees every write, so no ordering of the two leaves an entry behind. If the marker can't be read, nothing is stored.
+
+A request that starts after the new marker is cached normally: after sign-out and account deletion the server has already removed the cookie, and after a `401` the session is invalid, so it can't return the previous user's data.
+
+**Alternatives:** (a) delete `api-v1` again after in-flight requests settle: a timing workaround, the page can't see when the service worker's fetches end; (b) `postMessage` "signed out" to the service worker and drop caching until the next sign-in: needs a custom service worker (`injectManifest`) or an imported script for the message listener, state in the worker that is lost when it is stopped, and a signal for "signed in again"; a marker in Cache Storage survives worker restarts and works with `generateSW`.
+
+**Consequences:** Stays on `generateSW`; no new package. One small extra cache (`api-v1-session`, one entry) that is never deleted. Each cached API response costs two extra Cache Storage reads in the worker. Plugin callbacks are written into `sw.js` by their source, so they must be self-contained (only globals and literals); the unit tests run them rebuilt from their source.

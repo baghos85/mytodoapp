@@ -3,6 +3,7 @@ import { loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
 import type { RuntimeCaching } from 'workbox-build';
+import { apiCacheSessionPlugin } from './src/shared/pwa/apiCacheSessionPlugin.ts';
 
 // App palette (SPEC 7.5). Keep in sync with --color-primary / --color-bg in shared/styles/global.css.
 const themeColor = '#1d4ed8';
@@ -85,6 +86,9 @@ export default defineConfig(({ mode }) => {
                 expiration: { maxEntries: 100, maxAgeSeconds: 604800 },
                 cacheableResponse: { statuses: [200] },
                 plugins: [
+                  // Stores a late response only if the session it was requested in is still current
+                  // (sign-out race, #66, ADR-028).
+                  apiCacheSessionPlugin,
                   {
                     // Marks answers from the cache with `X-SW-Cache: hit` (SW_CACHE_HEADER in
                     // shared/api/client.ts), so apiFetch doesn't count them as "network is back".

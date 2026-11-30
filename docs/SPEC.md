@@ -853,7 +853,7 @@ Migration image: `src/backend/Migrate.Dockerfile`, build context = **repository 
 |---|---|---|
 | `changes` | always | `git diff --name-only` vs base → flags `backend`, `frontend`, `infra`, `e2e` (no third-party action) |
 | `backend` | backend/tests changed | setup-dotnet (`global.json`), `dotnet restore`, `dotnet build -c Release`, `dotnet format --verify-no-changes`, `dotnet test -c Release` (Docker is available on `ubuntu-latest` for Testcontainers) |
-| `frontend` | frontend changed | setup-node 24, `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` |
+| `frontend` | frontend changed | setup-node 24, `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, `npm run check:bundle` (initial JS budget, 7.4) |
 | `infra` | `infra/` changed | `az bicep build` + `az bicep lint` for each entry file (no Azure login) |
 | `images` | Dockerfiles or app code changed | `docker build` of api, web, migrate (no push) |
 | `e2e` | app or `tests/e2e` changed, once `tests/e2e` exists | `docker compose up --build -d`, Playwright, upload report on failure |

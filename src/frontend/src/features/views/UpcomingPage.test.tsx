@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { queryKeys } from '../../shared/api/queryKeys';
 import { formatDateOnly } from '../../shared/lib/dates';
 import { problem } from '../../test/fetchStub';
 import { renderRoute } from '../../test/renderWithProviders';
@@ -7,6 +8,8 @@ import { fixClock, inbox, makeTask, stubTaskApi, workList } from '../../test/tas
 
 const TASK_GONE =
   'This task or its list no longer exists. Close the dialog to see the current tasks.';
+
+const CHOOSE_LIST = 'Choose another list.';
 
 async function renderUpcoming() {
   const result = renderRoute('/upcoming');
@@ -360,12 +363,115 @@ describe('TaskDialog', () => {
     expect(within(select).getByRole('option', { name: 'Unavailable' })).toBeDisabled();
     expect(api.callsTo(`PUT /tasks/${task.id}`)).toHaveLength(1);
 
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    // Replaces the alert that says to close the dialog; nothing is sent.
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(CHOOSE_LIST);
+    expect(select).toHaveAttribute('aria-invalid', 'true');
+    expect(select).toHaveAccessibleDescription(CHOOSE_LIST);
+    expect(select).toHaveFocus();
+    expect(api.callsTo(`PUT /tasks/${task.id}`)).toHaveLength(1);
+
     await user.selectOptions(select, inbox.id);
+
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    expect(select).not.toHaveAttribute('aria-invalid');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.callsTo(`PUT /tasks/${task.id}`)[1]?.body).toMatchObject({ listId: inbox.id });
     expect(screen.getByRole('button', { name: 'Dentist' })).toHaveFocus();
+  });
+
+  it('TaskDialog_ListGoneBeforeSave_MarksFieldFocusesFirstInvalidAndSendsNothing', async () => {
+    const task = makeTask({ title: 'Dentist', dueDate: '2026-11-30', listId: workList.id });
+    const api = stubTaskApi([task], { lists: [inbox] });
+    const { user } = await renderUpcoming();
+    await user.click(await screen.findByRole('button', { name: 'Dentist' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    const select = within(dialog).getByLabelText('List');
+    await waitFor(() => expect(select).toBeEnabled());
+    expect(select).not.toHaveAttribute('aria-invalid');
+    const title = within(dialog).getByLabelText('Title');
+    await user.clear(title);
+
+    await user.keyboard('{Enter}');
+
+    // Both fields are marked; focus goes to the first one.
+    expect(title).toHaveAccessibleDescription('Enter a title.');
+    expect(select).toHaveAccessibleDescription(CHOOSE_LIST);
+    expect(title).toHaveFocus();
+
+    await user.type(title, 'Dentist at 9{Enter}');
+
+    expect(title).not.toHaveAttribute('aria-invalid');
+    expect(select).toHaveFocus();
+
+    act(() => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      window.dispatchEvent(new Event('offline'));
+    });
+
+    // Offline: Save is disabled as always, the message stays until a list is chosen.
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(select).toHaveAccessibleDescription(CHOOSE_LIST);
+    await user.selectOptions(select, inbox.id);
+    expect(select).not.toHaveAttribute('aria-invalid');
+    expect(api.requests.filter((r) => r.method !== 'GET')).toHaveLength(0);
+  });
+
+  it('TaskDialog_TaskGoneAfterChoosingAnotherList_ShowsTaskGoneMessage', async () => {
+    const task = makeTask({ title: 'Dentist', dueDate: '2026-11-30', listId: workList.id });
+    const api = stubTaskApi([task], { lists: [inbox] });
+    const { user } = await renderUpcoming();
+    await user.click(await screen.findByRole('button', { name: 'Dentist' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    const select = within(dialog).getByLabelText('List');
+    await waitFor(() => expect(select).toBeEnabled());
+    api.tasks.splice(0, 1); // deleted with its list on another device
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(CHOOSE_LIST);
+
+    await user.selectOptions(select, inbox.id);
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(TASK_GONE);
+    expect(select).not.toHaveAttribute('aria-invalid');
+    expect(api.callsTo(`PUT /tasks/${task.id}`)).toHaveLength(1);
+  });
+
+  it('TaskDialog_ListsNeverLoaded_SaveStillSendsTheTasksList', async () => {
+    const task = makeTask({ title: 'Dentist', dueDate: '2026-11-30' });
+    const api = stubTaskApi([task], { extra: { 'GET /task-lists': () => problem(500) } });
+    const { user } = await renderUpcoming();
+    await user.click(await screen.findByRole('button', { name: 'Dentist' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('List')).toHaveDisplayValue('Unavailable'),
+    );
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.callsTo(`PUT /tasks/${task.id}`)[0]?.body).toMatchObject({ listId: inbox.id });
+  });
+
+  it('TaskDialog_ListsRefetchFailed_UnknownListIsStillSent', async () => {
+    // The cached lists may be older than the task: its list can be a new one.
+    const task = makeTask({ title: 'Dentist', dueDate: '2026-11-30', listId: workList.id });
+    const api = stubTaskApi([task], { lists: [inbox] });
+    const { user, queryClient } = await renderUpcoming();
+    await user.click(await screen.findByRole('button', { name: 'Dentist' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    await waitFor(() => expect(within(dialog).getByLabelText('List')).toBeEnabled());
+    api.routes['GET /task-lists'] = () => problem(500);
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.lists.all }));
+    expect(within(dialog).getByLabelText('List')).toHaveDisplayValue('Unavailable');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(api.callsTo(`PUT /tasks/${task.id}`)).toHaveLength(1));
+    expect(within(dialog).queryByText(CHOOSE_LIST)).not.toBeInTheDocument();
   });
 
   it('TaskDialog_Create404_KeepsDialogAndTextAndRefetchesListsAndTasks', async () => {

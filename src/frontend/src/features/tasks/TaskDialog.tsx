@@ -115,6 +115,7 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
   const { showToast } = useToast();
   const offlineId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLSelectElement>(null);
 
   const [title, setTitle] = useState(task?.title ?? '');
   const [notes, setNotes] = useState(task?.notes ?? '');
@@ -137,9 +138,15 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
     event.preventDefault();
     if (!online || saving) return;
     const clientErrors = validate(title, dueDate);
+    // Only if the lists loaded: after a failed load the list may still exist, so the server decides.
+    if (lists.isSuccess && !selectedListExists) clientErrors.listId = 'Choose another list.';
     setErrors(clientErrors);
     if (clientErrors.title) {
       titleRef.current?.focus();
+      return;
+    }
+    if (clientErrors.listId) {
+      listRef.current?.focus();
       return;
     }
     if (Object.keys(clientErrors).length > 0 || !selectedListId) return;
@@ -248,10 +255,14 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
           ))}
         </SelectField>
         <SelectField
+          ref={listRef}
           label="List"
           name="listId"
           value={selectedListId}
-          onChange={(e) => setListId(e.target.value)}
+          onChange={(e) => {
+            setListId(e.target.value);
+            setErrors((current) => ({ ...current, listId: undefined }));
+          }}
           disabled={!lists.data}
           error={listError}
         >

@@ -115,6 +115,7 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
   const { showToast } = useToast();
   const offlineId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
+  const dueDateRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLSelectElement>(null);
 
   const [title, setTitle] = useState(task?.title ?? '');
@@ -125,6 +126,8 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
   const [priority, setPriority] = useState<TaskPriority>(task?.priority ?? 'medium');
   const [listId, setListId] = useState(task?.listId ?? defaultListId ?? '');
   const [errors, setErrors] = useState<FormErrors>({});
+  // The last Save was blocked because the chosen list is not among the loaded lists.
+  const [listWasMissing, setListWasMissing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const listItems = lists.data?.items ?? [];
@@ -139,17 +142,20 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
     if (!online || saving) return;
     const clientErrors = validate(title, dueDate);
     // Only if the lists loaded: after a failed load the list may still exist, so the server decides.
-    if (lists.isSuccess && !selectedListExists) clientErrors.listId = 'Choose another list.';
+    const listMissing = lists.isSuccess && !selectedListExists;
     setErrors(clientErrors);
-    if (clientErrors.title) {
-      titleRef.current?.focus();
+    setListWasMissing(listMissing);
+    // The cached lists can be older than the list (created on another device), so check again.
+    if (listMissing) void lists.refetch({ cancelRefetch: false });
+    const firstInvalid =
+      (clientErrors.title && titleRef) ||
+      (clientErrors.dueDate && dueDateRef) ||
+      (listMissing && listRef);
+    if (firstInvalid) {
+      firstInvalid.current?.focus();
       return;
     }
-    if (clientErrors.listId) {
-      listRef.current?.focus();
-      return;
-    }
-    if (Object.keys(clientErrors).length > 0 || !selectedListId) return;
+    if (!selectedListId) return;
 
     const fields = {
       title: title.trim(),
@@ -182,7 +188,9 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
     });
   };
 
-  const listError = lists.isError && !lists.data ? "Couldn't load your lists." : errors.listId;
+  let listError = errors.listId;
+  if (lists.isError && !lists.data) listError = "Couldn't load your lists.";
+  else if (listWasMissing && !selectedListExists) listError = 'Choose another list.';
   const disabledReason = online ? undefined : offlineId;
 
   return (
@@ -220,6 +228,7 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
         />
         <div className={styles.dateRow}>
           <TextField
+            ref={dueDateRef}
             className={styles.dateField}
             label="Due date"
             type="date"
@@ -259,10 +268,7 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
           label="List"
           name="listId"
           value={selectedListId}
-          onChange={(e) => {
-            setListId(e.target.value);
-            setErrors((current) => ({ ...current, listId: undefined }));
-          }}
+          onChange={(e) => setListId(e.target.value)}
           disabled={!lists.data}
           error={listError}
         >

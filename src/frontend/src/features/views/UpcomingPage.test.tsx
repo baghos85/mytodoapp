@@ -1,10 +1,10 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '../../shared/api/queryKeys';
 import { formatDateOnly } from '../../shared/lib/dates';
-import { problem } from '../../test/fetchStub';
-import { renderRoute } from '../../test/renderWithProviders';
-import { fixClock, inbox, makeTask, stubTaskApi, workList } from '../../test/taskApi';
+import { json, problem } from '../../test/fetchStub';
+import { renderApp, renderRoute } from '../../test/renderWithProviders';
+import { fixClock, inbox, makeTask, NOW, stubTaskApi, workList } from '../../test/taskApi';
 
 const TASK_GONE =
   'This task or its list no longer exists. Close the dialog to see the current tasks.';
@@ -412,8 +412,12 @@ describe('TaskDialog', () => {
       window.dispatchEvent(new Event('offline'));
     });
 
-    // Offline: Save is disabled as always, the message stays until a list is chosen.
+    // Offline: Save is disabled as always and nothing is requested; the message stays until a list is
+    // chosen.
     expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+    const listRequests = api.callsTo('GET /task-lists').length;
+    fireEvent.submit(title);
+    expect(api.callsTo('GET /task-lists')).toHaveLength(listRequests);
     expect(select).toHaveAccessibleDescription(CHOOSE_LIST);
     await user.selectOptions(select, inbox.id);
     expect(select).not.toHaveAttribute('aria-invalid');
@@ -438,6 +442,125 @@ describe('TaskDialog', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(TASK_GONE);
     expect(select).not.toHaveAttribute('aria-invalid');
     expect(api.callsTo(`PUT /tasks/${task.id}`)).toHaveLength(1);
+  });
+
+  it('TaskDialog_CachedListsOlderThanTheList_RefetchesOnceThenSaveKeepsTheList', async () => {
+    const task = makeTask({ title: 'Dentist', dueDate: '2026-11-30', listId: workList.id });
+    const api = stubTaskApi([task]);
+    let items = [inbox];
+    let hold = Promise.resolve();
+    api.routes['GET /task-lists'] = async () => {
+      await hold;
+      return json({ items });
+    };
+    // Production query defaults: the lists stay fresh for 30 s.
+    const { user, router } = renderApp('/completed');
+    await screen.findByRole('link', { name: /^Inbox/ });
+    items = [inbox, workList]; // created on another device
+    vi.setSystemTime(NOW.getTime() + 10_000);
+    await act(() => router.navigate('/upcoming'));
+    await user.click(await screen.findByRole('button', { name: 'Dentist' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    const select = within(dialog).getByLabelText('List');
+    expect(select).toHaveDisplayValue('Unavailable');
+    expect(api.callsTo('GET /task-lists')).toHaveLength(1);
+    let release: () => void = () => undefined;
+    hold = new Promise<void>((resolve) => (release = resolve));
+    const title = within(dialog).getByLabelText('Title');
+
+    await user.type(title, ' at 9{Enter}');
+
+    expect(select).toHaveAccessibleDescription(CHOOSE_LIST);
+    expect(select).toHaveFocus();
+    // Saving again while the refetch runs doesn't start another one.
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(select).toHaveAccessibleDescription(CHOOSE_LIST);
+    expect(select).toHaveFocus();
+
+    await act(async () => release());
+
+    await waitFor(() => expect(select).toHaveDisplayValue('Work'));
+    expect(within(dialog).queryByText(CHOOSE_LIST)).not.toBeInTheDocument();
+    expect(select).not.toHaveAttribute('aria-invalid');
+    expect(select).toHaveFocus();
+    expect(title).toHaveValue('Dentist at 9');
+    expect(api.callsTo('GET /task-lists')).toHaveLength(2);
+    expect(api.callsTo(`PUT /tasks/${task.id}`)).toHaveLength(0);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.callsTo(`PUT /tasks/${task.id}`)[0]?.body).toMatchObject({
+      title: 'Dentist at 9',
+      listId: workList.id,
+    });
+  });
+
+  it('TaskDialog_RefetchAfterBlockedSaveFails_KeepsMessageAndNextSaveLetsTheServerDecide', async () => {
+    const task = makeTask({ title: 'Dentist', dueDate: '2026-11-30', listId: workList.id });
+    const api = stubTaskApi([task]);
+    api.routes['GET /task-lists'] = () => json({ items: [inbox] });
+    const { user, queryClient } = await renderUpcoming();
+    await user.click(await screen.findByRole('button', { name: 'Dentist' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    const select = within(dialog).getByLabelText('List');
+    await waitFor(() => expect(select).toBeEnabled());
+    api.routes['GET /task-lists'] = () => problem(500);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(queryClient.getQueryState(queryKeys.lists.all)?.status).toBe('error'),
+    );
+
+    expect(select).toHaveAccessibleDescription(CHOOSE_LIST);
+    expect(api.callsTo(`PUT /tasks/${task.id}`)).toHaveLength(0);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.callsTo(`PUT /tasks/${task.id}`)[0]?.body).toMatchObject({ listId: workList.id });
+  });
+
+  it('TaskDialog_Server400OnList_StaysVisibleAfterListsRefetch', async () => {
+    const task = makeTask({ title: 'Dentist', dueDate: '2026-11-30' });
+    stubTaskApi([task], {
+      extra: {
+        [`PUT /tasks/${task.id}`]: () =>
+          problem(400, { errors: { listId: ['The list is not valid.'] } }),
+      },
+    });
+    const { user, queryClient } = await renderUpcoming();
+    await user.click(await screen.findByRole('button', { name: 'Dentist' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    const select = within(dialog).getByLabelText('List');
+    await waitFor(() => expect(select).toBeEnabled());
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await within(dialog).findByText('The list is not valid.');
+
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.lists.all }));
+
+    expect(select).toHaveAttribute('aria-invalid', 'true');
+    expect(select).toHaveAccessibleDescription('The list is not valid.');
+  });
+
+  it('TaskDialog_InvalidDueDateAndListGone_MarksBothAndFocusesDueDate', async () => {
+    const task = makeTask({ title: 'Dentist', dueDate: '2026-11-30', listId: workList.id });
+    const api = stubTaskApi([task], { lists: [inbox] });
+    const { user } = await renderUpcoming();
+    await user.click(await screen.findByRole('button', { name: 'Dentist' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    const select = within(dialog).getByLabelText('List');
+    await waitFor(() => expect(select).toBeEnabled());
+    const dueDate = within(dialog).getByLabelText('Due date');
+    await user.clear(dueDate);
+    await user.type(dueDate, '1999-12-31');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(dueDate).toHaveAttribute('aria-invalid', 'true');
+    expect(select).toHaveAccessibleDescription(CHOOSE_LIST);
+    expect(dueDate).toHaveFocus();
+    expect(api.callsTo(`PUT /tasks/${task.id}`)).toHaveLength(0);
   });
 
   it('TaskDialog_ListsNeverLoaded_SaveStillSendsTheTasksList', async () => {

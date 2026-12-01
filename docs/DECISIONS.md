@@ -447,3 +447,60 @@ A request that starts after the new marker is cached normally: after sign-out an
 **Consequences:** No workflow, package or secret. It prevents accidents, it is not a security boundary: every agent could set the status with the owner's account. Branch rules apply to the owner too, so an emergency merge needs the status set by hand with the script, or the check removed in the settings. With "up to date" also required, merging one PR means updating the other open ones and setting their status again.
 
 - *Update (2026-12-01, review of #86):* alternative (c) is inaccurate about drafts. GitHub does block merging a draft; the gap is that anyone with write access can mark it ready in one click, and a new push does not make it a draft again.
+
+---
+
+## ADR-031: AI assistant: tool loop in our API with Microsoft.Extensions.AI
+**Status:** Accepted (2026-12-01, owner; effective with the docs PR #99). Provider, region and data location: ADR-032.
+
+**Context:** v2 adds a chat that works with the user's tasks (`docs/ai-assistant-brief.md`, SPEC 11; nothing is built yet). The owner wants the plainest design that is safe, and writes the core to learn it.
+
+**Decision:**
+- **.NET only, inside the existing API**, with **`Microsoft.Extensions.AI`** (`IChatClient` with function invocation). We host the tool loop. `IAssistantEngine` hides the engine; no configuration switch until a second engine exists.
+- **Tools call the existing handlers** as the current user (`ICurrentUser`, never a user id argument), each call in its own DI scope: handlers share one `AppDbContext`, and a failed save would otherwise break the next one.
+- **Deleting needs a click:** `delete_task` only asks; Confirm calls `DELETE /api/v1/tasks/{id}`. The next turn learns the result because the server checks whether the task still exists.
+- **SSE over a streamed `POST`**, client-agnostic events, existing cookie, IANA time zone in the body.
+- **Stored conversation:** one per user, one row per turn (message + answer), 25 turns (50 messages) stored and 10 (20 messages) sent. Unique indexes give "one turn at a time" and "a resend never runs twice" across replicas. No tool arguments or results are stored.
+- **Streaming handler:** `ICommandHandler<SendMessageCommand, IAsyncEnumerable<AssistantEvent>>`: the checks are awaited, then the stream is returned. The handler interface needs **no exception**; what is special is only that the result is produced while it is read, inside the request's scope.
+- **Budgets:** monthly, in nano-dollars, per user and app-wide; reserve the worst case with a conditional `UPDATE`, settle the difference (SPEC 11.9). Failed and cancelled calls keep their reservation, except a busy provider before any output (refunded). One per-user limit of $2 while only the owner has access; before others, back to about $0.10 plus an owner limit. A per-user rate limit of 10 per minute. **Access:** by user id in configuration, off by default; `403` when not allowed, the UI hides it.
+- **The model's reach:** it edits and completes tasks without asking; only deletion is confirmed. In the first version stored notes are never sent to it and can't be changed by it.
+- **Who writes what:** the owner writes tools, engine, `SendMessage`, the streaming endpoint, and the AI client and connection (registration, options, Azure credential, Foundry Bicep with guidance); agents explain step by step and review there, and write this code only when asked. Agents write tables, budget storage and budget client, rate limit, frontend, E2E and evals. The parts meet at `IChatClient` (SPEC 11.2). Every PR gets the reviewer and `agent-review`.
+- **Packages (approved by the owner, 2026-12-01):**
+  | Package | Project | License (read from the nuspec) | Why |
+  |---|---|---|---|
+  | `Microsoft.Extensions.AI.Abstractions` | Application | MIT | `IChatClient`, `ChatMessage`, `AIFunctionFactory` |
+  | `Microsoft.Extensions.AI` | Infrastructure | MIT | function invocation pipeline |
+  | `Anthropic.Foundry` 1.0.0 | Infrastructure | Apache-2.0 | Claude on Foundry. Brings `Anthropic` (Apache-2.0) and `Azure.Identity` (MIT; already in the app through `Microsoft.Data.SqlClient`) |
+
+  Version: **10.11.x** for both Microsoft packages, because on .NET 10 the 11.x line brings 11.0 versions of `Microsoft.Extensions.*` into the app. Compile-checked in the review of the docs PR: 10.11.1 restores and compiles with `Anthropic.Foundry` 1.0.0 and EF Core 10.0.15, without any 11.x package. No npm package. Application Insights and OpenTelemetry are postponed.
+
+**Alternatives:**
+- *Claude Managed Agents* (the provider hosts loop and conversation): the conversation would live at the provider and tie us to it, and the owner would not learn the loop. Anthropic's documentation lists it as not supported for Claude in Microsoft Foundry.
+- *The Anthropic SDK's own tool runner:* also in our process, but Anthropic-specific types would reach the core, and changing the provider (ADR-032) would mean rewriting it.
+- *A hand-written loop on `IChatClient`:* small and very visible, one package less; but it is code we own for what the library does. The library needs several settings to be safe here (SPEC 11.6), so it is a close call: the owner chose the library provisionally and may revisit it after the first steps. It can replace the library behind `IAssistantEngine` without a contract change.
+- *Semantic Kernel, LangChain/LangGraph, a Python service:* more to learn, deploy and secure for six tools.
+- *Conversation and message tables with a lock column:* needs lock and clean-up code and can hold half a turn.
+- *Deleting directly by chat:* a wrong or tricked model could destroy data. *A confirm endpoint for the chat:* a second deletion path, or a client report we would have to trust.
+- *A rate limiter policy instead of an endpoint filter:* the limiter runs before authentication, so it can't see the user.
+
+**Consequences:** One deployable, all rules stay in the handlers. The model can still create and change the user's tasks wrongly. Most cancelled or failed calls keep their reservation, so failures cost allowance. The per-user rate limit counts per replica. The turn time limits are not hard when SQL is slow (accepted, SPEC 11.7). The conversation is personal data: privacy page, account deletion and logging rules change with it. `CLAUDE.md` needs small edits by the owner (listed in the PR).
+
+---
+
+## ADR-032: AI provider: Claude Haiku 5.5 through Microsoft Foundry, in Sweden Central, for now
+**Status:** Accepted (2026-12-01, owner, knowing the data location; effective with the docs PR #99)
+
+**Context:** The app stores everything in France Central and says so (ADR-014, SPEC 7.8). The provider check in the brief (documentation, plus a local compile) found: no Claude model in France Central; in Sweden Central Haiku 5.5 as Global Standard. **EU processing is not guaranteed.** *Correction (2026-12-01):* the check first found only the Anthropic-hosted version there, because Microsoft's region table didn't list the other one. For this subscription Azure lists version 1 **and** version 2 in Sweden Central, both Global Standard, version 2 with its own quota named `...claude-haiku-5-5.Azure`. Microsoft's documentation calls version 1 "hosted on Anthropic infrastructure" and version 2 "hosted on Azure".
+
+**Decision:**
+- **Claude Haiku 5.5 through Microsoft Foundry "for now"**, with managed identity (`id-mytodoapp-api`, role `Cognitive Services User`), no key. **Version 2 (hosted on Azure), Global Standard, version pinned, no automatic upgrade.** That version 2 of Haiku 5.5 is the Azure-hosted one for our deployment is to be **confirmed at deployment**. To be **reconsidered before the assistant opens to other users**, which also needs email verification first.
+- **Exception to "everything in France Central":** the Foundry resource is in `rg-mytodoapp`, region **Sweden Central**. Database and stored conversation stay in France Central.
+- The privacy page says that chat and looked-up tasks may be processed outside the EU, **before** anyone is allowed (SPEC 11.15).
+- **Role assignment:** the deploy identity may only assign AcrPull (ADR-005). The owner agreed to widen that condition once to AcrPull **and** `Cognitive Services User`, the latter **only for the API identity** (such conditions can name principal ids, per the documentation); Bicep then assigns the role on the Foundry resource only. The owner makes this change; the steps are part of the infrastructure issue. Until then ADR-005 is unchanged.
+- **`disableLocalAuth: true`** on the Foundry resource, if Foundry supports it: `Cognitive Services User` also allows listing the account keys (Azure built-in role documentation); with local authentication off, keys are not accepted (to be confirmed in the infrastructure issue).
+- **Where data goes (documentation, 2026-12-01):** for the Azure-hosted version Microsoft says prompts and outputs are processed on Azure infrastructure and never leave Azure; Anthropic is the seller and operator and an independent data processor. Anthropic says it stores retained content (including content flagged by its safety systems) on Azure, and operational data without content outside Azure. Global Standard is **not bound to the EU** (the only data zone for Claude is the US).
+- The Claude deployment needs an organization name, country and industry (Marketplace terms). They must not be in the public repository; proposed, to be confirmed by the owner: GitHub secrets and `@secure()` parameters.
+
+**Alternatives:** Small Azure OpenAI models (listed in France Central as Global Standard; EU Data Zone and prices not confirmed): the fallback, and the first option to look at when reconsidering. The Claude API directly: not chosen, because it would add a provider outside Azure and, as far as we know, a stored key. Assigning the role by hand: no wider condition, but a manual step outside Bicep.
+
+**Consequences:** For allowed users, chat and looked-up tasks may be processed outside the EU, unlike everything else in the app. The quota is shared by the whole subscription, per model and version: Microsoft's table says 40 requests, 40,000 input and 8,000 output tokens per minute by default, while Azure reports a limit of 80 (unit not stated) for this subscription. Either limits how many people can chat at once. **Checked without deploying** (read with `az`, 2026-12-01): the offer is a paid Pay-As-You-Go one, the billing country is on the supported lists, and the Cognitive Services provider is registered. **The first deployment is still the proof.** **Not verified:** that version 2 is Azure-hosted for us, retention period and training terms as they apply to Foundry, a spending limit, the exact Bicep schema, whether Marketplace acceptance needs subscription rights that the deploy identity (scoped to the resource group) doesn't have, and any real call (streaming, tools, usage reporting).

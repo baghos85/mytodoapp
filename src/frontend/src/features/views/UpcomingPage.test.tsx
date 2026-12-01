@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '../../shared/api/queryKeys';
 import { formatDateOnly } from '../../shared/lib/dates';
-import { json, problem } from '../../test/fetchStub';
+import { json, noContent, problem } from '../../test/fetchStub';
 import { renderApp, renderRoute } from '../../test/renderWithProviders';
 import { fixClock, inbox, makeTask, NOW, stubTaskApi, workList } from '../../test/taskApi';
 
@@ -568,6 +568,55 @@ describe('TaskDialog', () => {
     expect(api.callsTo(`PUT /tasks/${task.id}`)).toHaveLength(0);
   });
 
+  it('TaskDialog_InvalidDueDateAlone_FocusesDueDate', async () => {
+    const task = makeTask({ title: 'Dentist', dueDate: '2026-11-30' });
+    const api = stubTaskApi([task]);
+    const { user } = await renderUpcoming();
+    await user.click(await screen.findByRole('button', { name: 'Dentist' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    const select = within(dialog).getByLabelText('List');
+    await waitFor(() => expect(select).toBeEnabled());
+    const dueDate = within(dialog).getByLabelText('Due date');
+    await user.clear(dueDate);
+    await user.type(dueDate, '1999-12-31');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(dueDate).toHaveAttribute('aria-invalid', 'true');
+    expect(select).not.toHaveAttribute('aria-invalid');
+    expect(dueDate).toHaveFocus();
+    expect(api.callsTo(`PUT /tasks/${task.id}`)).toHaveLength(0);
+  });
+
+  it('TaskDialog_NewlyChosenListGoneToo_ShowsMessageOnlyOnTheNextSave', async () => {
+    const task = makeTask({
+      title: 'Dentist',
+      dueDate: '2026-11-30',
+      listId: '0193a1b2-0000-7000-8000-00000000a003', // deleted on another device
+    });
+    const lists = [inbox, workList];
+    stubTaskApi([task], { lists });
+    const { user, queryClient } = await renderUpcoming();
+    await user.click(await screen.findByRole('button', { name: 'Dentist' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    const select = within(dialog).getByLabelText('List');
+    await waitFor(() => expect(select).toBeEnabled());
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(select).toHaveAccessibleDescription(CHOOSE_LIST);
+
+    await user.selectOptions(select, workList.id);
+    lists.pop(); // this one too
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.lists.all }));
+
+    await waitFor(() => expect(select).toHaveDisplayValue('Unavailable'));
+    expect(within(dialog).queryByText(CHOOSE_LIST)).not.toBeInTheDocument();
+    expect(select).not.toHaveAttribute('aria-invalid');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(select).toHaveAccessibleDescription(CHOOSE_LIST);
+  });
+
   it('TaskDialog_ListsNeverLoaded_SaveStillSendsTheTasksList', async () => {
     const task = makeTask({ title: 'Dentist', dueDate: '2026-11-30' });
     const api = stubTaskApi([task], { extra: { 'GET /task-lists': () => problem(500) } });
@@ -675,6 +724,71 @@ describe('TaskDialog', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText('No upcoming tasks.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Upcoming' })).toHaveFocus();
+  });
+
+  describe('delete cancelled while pending', () => {
+    async function cancelPendingDelete() {
+      const task = makeTask({ title: 'Dentist', dueDate: '2026-11-30' });
+      const api = stubTaskApi([task]);
+      const finish: ((response: Response) => void)[] = [];
+      api.routes[`DELETE /tasks/${task.id}`] = () =>
+        new Promise<Response>((resolve) => finish.push(resolve));
+      const { user } = await renderUpcoming();
+      await user.click(await screen.findByRole('button', { name: 'Dentist' }));
+      const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+      const openConfirm = async () => {
+        await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+        return screen.getByRole('dialog', { name: 'Delete this task?' });
+      };
+      const confirm = await openConfirm();
+      await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(finish).toHaveLength(1));
+      await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+      return {
+        user,
+        openConfirm,
+        deletes: () => api.callsTo(`DELETE /tasks/${task.id}`),
+        respond: (response: Response) => act(async () => finish[0]?.(response)),
+      };
+    }
+
+    it('TaskDialog_PendingDeleteReopenedAndConfirmed_SendsOneDeleteAndShowsToast', async () => {
+      const { user, openConfirm, deletes, respond } = await cancelPendingDelete();
+
+      // Reopened, cancelled with Esc, and reopened once more.
+      await openConfirm();
+      await user.keyboard('{Escape}');
+      const confirm = await openConfirm();
+      await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+      await respond(noContent());
+
+      expect(deletes()).toHaveLength(1);
+      expect(await screen.findByText('Task deleted.')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('TaskDialog_PendingDeleteReopenedThenFails_ShowsErrorAndCanRetry', async () => {
+      const { user, openConfirm, deletes, respond } = await cancelPendingDelete();
+
+      const confirm = await openConfirm();
+      await respond(problem(500));
+
+      expect(await within(confirm).findByRole('alert')).toHaveTextContent('Something went wrong');
+      await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(deletes()).toHaveLength(2));
+    });
+
+    it('TaskDialog_PendingDeleteFailsWhileCancelled_ReopeningShowsTheErrorOnce', async () => {
+      const { user, openConfirm, respond } = await cancelPendingDelete();
+
+      await respond(problem(500));
+      const confirm = await openConfirm();
+
+      expect(await within(confirm).findByRole('alert')).toHaveTextContent('Something went wrong');
+      // Seen and cancelled: the next confirmation starts clean.
+      await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+      expect(within(await openConfirm()).queryByRole('alert')).not.toBeInTheDocument();
+    });
   });
 
   it('TaskDialog_DeleteCancelled_KeepsTaskAndEditDialog', async () => {

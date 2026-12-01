@@ -56,7 +56,8 @@ export function DeleteAccountDialog({ open, onClose }: DeleteAccountDialogProps)
 
   const handleClose = () => {
     setPassword('');
-    deleteMutation.reset();
+    // Resetting a running delete would forget it: a second one could be sent and its result be lost.
+    if (!deleteMutation.isPending) deleteMutation.reset();
     onClose();
   };
 

@@ -188,6 +188,12 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
     });
   };
 
+  const closeConfirmation = () => {
+    // Resetting a running delete would forget it: a second one could be sent and its result be lost.
+    if (!deleteTask.isPending) deleteTask.reset();
+    setConfirmingDelete(false);
+  };
+
   let listError = errors.listId;
   if (lists.isError && !lists.data) listError = "Couldn't load your lists.";
   else if (listWasMissing && !selectedListExists) listError = 'Choose another list.';
@@ -268,7 +274,10 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
           label="List"
           name="listId"
           value={selectedListId}
-          onChange={(e) => setListId(e.target.value)}
+          onChange={(e) => {
+            setListId(e.target.value);
+            setListWasMissing(false);
+          }}
           disabled={!lists.data}
           error={listError}
         >
@@ -309,10 +318,7 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
               aria-haspopup="dialog"
               disabled={!online}
               aria-describedby={disabledReason}
-              onClick={() => {
-                deleteTask.reset();
-                setConfirmingDelete(true);
-              }}
+              onClick={() => setConfirmingDelete(true)}
             >
               Delete
             </Button>
@@ -320,11 +326,7 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
         </div>
       </form>
       {task && (
-        <Dialog
-          open={confirmingDelete}
-          onClose={() => setConfirmingDelete(false)}
-          title="Delete this task?"
-        >
+        <Dialog open={confirmingDelete} onClose={closeConfirmation} title="Delete this task?">
           <div className={formStyles.form}>
             <p className={styles.deleteTitle}>{task.title}</p>
             {deleteTask.isError && (
@@ -342,7 +344,7 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
               >
                 Delete
               </Button>
-              <Button variant="secondary" onClick={() => setConfirmingDelete(false)}>
+              <Button variant="secondary" onClick={closeConfirmation}>
                 Cancel
               </Button>
             </div>

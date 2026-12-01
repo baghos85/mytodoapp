@@ -1,6 +1,6 @@
 # MyTodoApp: Project Rules for Agents
 
-A TODO web app (user accounts, lists, tasks with title / due date / done; filters for today, upcoming and completed), responsive and installable as a PWA. It is built by AI agents, coordinated through GitHub, and deployed to Azure.
+A TODO web app (user accounts, lists, tasks with title / due date / done; filters for today, upcoming and completed), responsive and installable as a PWA. It is built by AI agents, coordinated through GitHub, and deployed to Azure. Exception: the owner writes the core of the AI assistant and its AI connection (ADR-031). Agents explain and review there, and write core code only when the owner asks.
 
 **Before starting any task, read:** `docs/SPEC.md` (what we build), `docs/DECISIONS.md` (why things are the way they are) and `docs/LEARNINGS.md` (mistakes not to repeat).
 
@@ -16,6 +16,7 @@ A TODO web app (user accounts, lists, tasks with title / due date / done; filter
 | E2E | Playwright |
 | Hosting | Azure Container Apps: API and frontend as separate containers |
 | IaC / CI/CD | Bicep in `infra/`, GitHub Actions in `.github/workflows/`, OIDC to Azure |
+| AI assistant (v2) | Microsoft.Extensions.AI (IChatClient), Claude through Microsoft Foundry with managed identity |
 
 ## Repository layout
 
@@ -77,7 +78,7 @@ Cross-cutting code for the whole project goes in a `Common/` folder in each proj
 - One handler per use case. Handlers are registered in DI; endpoints inject the handler and call it directly. No mediator or pipeline behaviors.
 - Commands change state; queries never do. Queries use `AsNoTracking()` and project straight to DTOs.
 - One database, one `DbContext`. No separate read models.
-- **Do not add MediatR, AutoMapper or other commercial-licensed packages.** Map by hand (simple `ToDto()` methods). Ask before adding any new NuGet or npm package, and record why in `docs/DECISIONS.md`.
+- **Do not add MediatR, AutoMapper or other commercial-licensed packages.** Map by hand (simple `ToDto()` methods). Ask before adding any new NuGet or npm package, and record why in `docs/DECISIONS.md`. No other AI or agent framework (e.g. Semantic Kernel, LangChain) without the owner's approval (ADR-031).
 
 ### API conventions
 - Minimal APIs with `MapGroup` per feature, `TypedResults`, and built-in OpenAPI.
@@ -102,7 +103,7 @@ Cross-cutting code for the whole project goes in a `Common/` folder in each proj
 - `async` all the way, always pass `CancellationToken`, never `.Result` / `.Wait()`.
 - Naming: PascalCase types/members, `_camelCase` private fields, `Async` suffix on async methods, `I` prefix on interfaces.
 - Prefer `record` for commands, queries, DTOs and requests; `sealed` classes by default.
-- Constructor injection only (primary constructors are fine). No service locator.
+- Constructor injection only (primary constructors are fine). No service locator. Exception: the assistant's tool helper creates one DI scope per tool call (ADR-031).
 - Use `TimeProvider` (or `IClock`) instead of `DateTime.Now`, so time-based logic (today / upcoming) is testable. Store times as UTC.
 - Code must pass `dotnet format --verify-no-changes`.
 
@@ -133,7 +134,7 @@ Cross-cutting code for the whole project goes in a `Common/` folder in each proj
 ## Deployment & Azure
 - **Never deploy manually.** Deployments happen only through `deploy.yml` on merge to `main`.
 - Never create, change or delete Azure resources with `az` or the portal. All infrastructure changes go through Bicep in `infra/` and a PR.
-- Everything lives in resource group `rg-mytodoapp` (France Central). Prefer cost-efficient settings (scale to zero, serverless SQL).
+- Everything lives in resource group `rg-mytodoapp` (France Central). Exception: the Microsoft Foundry resource is in the same resource group but in Sweden Central (ADR-032). Prefer cost-efficient settings (scale to zero, serverless SQL).
 
 ## Security
 - **Never put secrets in code, config files, commits, issues, PRs or chat.** Use GitHub secrets, managed identity and Key Vault references.

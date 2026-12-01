@@ -43,5 +43,10 @@ public sealed class ToolLoopTests
         Assert.Equal(["buy milk"], created);              // (4) your method ran once, with this title
         Assert.Equal("Done!", response.Text);      // the final answer reached the user
         Assert.Equal(2, model.Requests.Count);   // (5) how many times was the model asked?
+
+        // The second request contains your tool's result, linked to the request by its id.
+        var result = Assert.Single(
+            model.Requests[1].SelectMany(m => m.Contents).OfType<FunctionResultContent>());
+        Assert.Equal("call-1", result.CallId);
     }
 }

@@ -93,8 +93,8 @@ Cross-cutting code for the whole project goes in a `Common/` folder in each proj
 
 ### Error handling
 - All errors are returned as **ProblemDetails (RFC 9457)**: `builder.Services.AddProblemDetails()`.
-- Expected failures throw domain exceptions (`NotFoundException`, `ConflictException`, `ForbiddenException`, `DomainValidationException`) defined in `Domain/Common/`.
-- One global `IExceptionHandler` in `Api/Common/` maps them to 404 / 409 / 403 / 400. Anything else returns a 500 with a generic message. **Never return stack traces or exception messages from unexpected errors.**
+- Expected failures throw domain exceptions (`NotFoundException`, `ConflictException`, `ForbiddenException`, `DomainValidationException`, `AccountNotFoundException`) defined in `Domain/Common/`.
+- One global `IExceptionHandler` in `Api/Common/` maps them to 404 / 409 / 403 / 400 / 401. Anything else returns a 500 with a generic message. **Never return stack traces or exception messages from unexpected errors.**
 - Log unexpected exceptions with structured logging (`ILogger`, message templates, no string interpolation).
 
 ### C# coding standards

@@ -445,3 +445,5 @@ A request that starts after the new marker is cached normally: after sign-out an
 **Alternatives:** (a) a label checked by a workflow: can be set from the GitHub page, but needs a workflow that removes it on every push; (b) a second GitHub account or App for the reviewer: real separation, more to set up and more secrets; (c) draft PRs until the review passes, or waiting for the coordinator's message: nothing blocks the merge.
 
 **Consequences:** No workflow, package or secret. It prevents accidents, it is not a security boundary: every agent could set the status with the owner's account. Branch rules apply to the owner too, so an emergency merge needs the status set by hand with the script, or the check removed in the settings. With "up to date" also required, merging one PR means updating the other open ones and setting their status again.
+
+- *Update (2026-12-01, review of #86):* alternative (c) is inaccurate about drafts. GitHub does block merging a draft; the gap is that anyone with write access can mark it ready in one click, and a new push does not make it a draft again.

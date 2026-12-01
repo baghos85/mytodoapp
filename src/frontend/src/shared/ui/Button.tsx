@@ -3,7 +3,10 @@ import styles from './Button.module.css';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
-  /** Shows a spinner and disables the button while a request runs (SPEC 6.5). */
+  /**
+   * Shows a spinner and ignores presses while a request runs (SPEC 6.5). Not natively `disabled`, which
+   * would take focus from the pressed button and lose the user's place (SPEC 7.3).
+   */
   loading?: boolean;
 }
 
@@ -13,6 +16,7 @@ export function Button({
   disabled,
   className,
   type = 'button',
+  onClick,
   children,
   ...rest
 }: ButtonProps) {
@@ -22,7 +26,10 @@ export function Button({
       {...rest}
       type={type}
       className={classes}
-      disabled={disabled || loading}
+      disabled={disabled}
+      // Also blocks submitting: a submit button's click, and Enter in a field, which clicks it.
+      onClick={loading ? (event) => event.preventDefault() : onClick}
+      aria-disabled={loading || undefined}
       aria-busy={loading || undefined}
     >
       {loading && <span className={styles.spinner} aria-hidden="true" />}

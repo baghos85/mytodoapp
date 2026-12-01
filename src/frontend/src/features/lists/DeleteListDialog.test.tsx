@@ -182,7 +182,9 @@ describe('DeleteListDialog', () => {
     expect(dialog).toHaveAttribute('open');
     expect(router.state.location.pathname).toBe('/start');
     expect(api.callsTo(`DELETE /task-lists/${workList.id}`)).toHaveLength(1);
-    expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeEnabled();
+    const confirm = within(dialog).getByRole('button', { name: 'Delete' });
+    expect(confirm).toBeEnabled();
+    expect(confirm).not.toHaveAttribute('aria-disabled');
   });
 
   it('DeleteListDialog_ServerError_StaysOpenWithError', async () => {

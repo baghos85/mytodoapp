@@ -181,7 +181,10 @@ describe('LoginPage', () => {
 
     await submit(user);
 
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     finish(problem(401, { detail: 'Failed' }));
     await screen.findByRole('alert');
   });

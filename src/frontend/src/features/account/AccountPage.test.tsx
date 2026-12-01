@@ -246,7 +246,10 @@ describe('DeleteAccountDialog', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
 
-    expect(within(dialog).getByRole('button', { name: 'Delete my account' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Delete my account' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     await act(async () => finish(problem(400, { errors: { password: ['Incorrect password.'] } })));
   });
 
@@ -295,7 +298,9 @@ describe('DeleteAccountDialog', () => {
     expect(alert.textContent).toBe('This changed on another device. Please check and try again.');
     expect(dialog).toHaveAttribute('open');
     expect(router.state.location.pathname).toBe('/account');
-    expect(within(dialog).getByRole('button', { name: 'Delete my account' })).toBeEnabled();
+    const confirm = within(dialog).getByRole('button', { name: 'Delete my account' });
+    expect(confirm).toBeEnabled();
+    expect(confirm).not.toHaveAttribute('aria-disabled');
   });
 
   it('DeleteAccountDialog_GoesOffline_DisablesDelete', async () => {

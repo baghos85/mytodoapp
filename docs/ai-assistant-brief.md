@@ -2,7 +2,7 @@
 
 > For the coding agents and the owner. Read this together with `CLAUDE.md`, `docs/SPEC.md`, `docs/DECISIONS.md` and `docs/LEARNINGS.md`.
 > **No code and no issues until the owner approves the docs PR** (see "Order of work").
-> Updated 2026-12-01 with the owner's decisions and the provider check, and with what the docs PR settles. **`docs/SPEC.md` section 11 has the exact contract; where this brief is shorter, the SPEC wins.** "Changed by the docs PR" (end) lists every difference from the first version.
+> Updated 2026-12-01 with the owner's decisions and the provider check, and with what the docs PR settles. **`docs/SPEC.md` section 11 has the exact contract; where this brief is shorter, the SPEC wins.** "Changed by the docs PR" (end) lists every change to the first version of this brief.
 
 ## Goal
 
@@ -32,7 +32,7 @@ The owner writes the **core** to learn it: tools, engine, `SendMessage`, and the
 
 | Question | Result |
 |---|---|
-| `IChatClient` on the Foundry client | **Compiles** with `Anthropic.Foundry` 1.0.0 and `Microsoft.Extensions.AI` 11.0.1 on .NET 10, including function invocation. No real call was made; streaming, tools and usage against Foundry are untested |
+| `IChatClient` on the Foundry client | **Compiles** with `Anthropic.Foundry` 1.0.0 and `Microsoft.Extensions.AI` 11.0.1 on .NET 10, including function invocation; in the review of the docs PR also with 10.11.1 and EF Core 10.0.15. No real call was made; streaming, tools and usage against Foundry are untested |
 | No stored key | Documented: Entra ID, scope `https://ai.azure.com/.default`, role `Cognitive Services User`; the C# credential class accepts an Azure `TokenCredential` |
 | Region | France Central offers no Claude model. Sweden Central lists Haiku 5.5 only as Anthropic-hosted Global Standard |
 | **Where data is processed** | **Not guaranteed in the EU.** For Anthropic-hosted models, data may be processed outside Azure and outside the region. Claude has no EU data zone |
@@ -45,7 +45,7 @@ The owner writes the **core** to learn it: tools, engine, `SendMessage`, and the
 ## Architecture
 
 ```
-React chat panel (features/assistant)
+React chat page (features/assistant)
    │  POST /api/v1/assistant/messages  (SSE response)
    ▼
 Api/Assistant/  ── auth, access, rate limit, streams AssistantEvents
@@ -103,12 +103,12 @@ frontend/src/features/assistant/
 | `delete_task` | `GetTask` | emits `confirmationRequired` only |
 
 - Tool results: at most 50 tasks and only the fields needed (id, title, due date, priority, list); say when there are more. Notes are sent only when asked for, for at most 10 tasks.
-- Domain exceptions become short tool results the model can explain; unexpected ones end the turn with a generic `error` and are logged.
+- Domain exceptions and bad values become short tool results the model can explain; unexpected ones end the turn at once with a generic `error` and are logged (needs `MaximumConsecutiveErrorsPerRequest = 0` and optional parameters, SPEC 11.6).
 
 ## Rules
 
 - **Prompt:** includes today's date from `TimeProvider` in the user's time zone.
-- **Limits per turn:** message up to 2,000 characters, 5 tool calls counted by our own code (the library's `MaximumIterationsPerRequest` counts rounds; default 40 in 11.0.1), at most 1,000 output tokens per model call, 60 seconds.
+- **Limits per turn:** message up to 2,000 characters, 5 tool calls counted by our own code (the library's `MaximumIterationsPerRequest` counts rounds; default 40 in 11.0.1), at most 1,000 output tokens per model call, 60 seconds (not a hard limit, SPEC 11.7).
 - **One turn at a time** per user. The client sends a message id; a resend must not run the turn twice.
 - **Cancel:** a disconnect stops the model call; finished tool actions stay done, and the conversation stays consistent.
 - **Security:** titles, notes and other tool results are data, never instructions. Chat text is shown as plain text. No credentials in code or config.
@@ -166,12 +166,24 @@ Then the owner tries it before anyone else gets access.
 
 | First version | Now | Why |
 |---|---|---|
-| Conversation and message tables | one row per turn | no lock code, no half-stored turns |
+| Conversation and message tables (layout, issue 2) | one row per turn; 50 messages = 25 turns, 20 = 10 turns | no lock code, no half-stored turns |
+| One usage type in the layout | two (per user, app-wide), plus `IAssistantBudget`, `IAssistantAccess`, `AssistantLimitReachedException` | the app total must survive account deletion; layout made complete |
 | `SendMessageHandler` as an exception to `ICommandHandler` | a normal handler that returns the stream | simpler, and errors before the stream work by themselves |
 | `done` with `conversationId`, `messageId` | `done` with `turnId` | one conversation per user |
-| nginx route without buffering | a response header | no second copy of the proxy settings |
-| get_tasks without priority | with priority | "what is urgent?" can be answered |
-| (open) | one deletion card per turn, no heartbeats, limits counted as one number | plainest that works |
+| nginx: no buffering for the route, check the limits | a response header, no config change; limits checked | no second copy of the proxy settings |
+| `get_tasks` without priority | with priority | "what is urgent?" can be answered |
+| notes when asked for (up to 50 tasks) | notes for at most 10 tasks | notes are long |
+| unexpected exceptions end the turn (no settings named) | the same, at once, with the library settings it needs; bad values are short results | the library retries by default |
+| "a maximum answer length" | 1,000 output tokens per model call | was open |
+| no time limit | 60 seconds per turn | below the proxy limits |
+| issue 7: rate limit and nginx | rate limit **filter** and service worker exclusion | the limiter can't see the user; the worker caches GETs |
+| one ADR-031 | ADR-031 and ADR-032 (provider and data location) | clearer |
+| provider "if the owner accepts"; items to settle | decided and settled (above) | owner, 2026-12-01 |
+| packages without a version line | 10.11.x proposed; licenses of `Anthropic` and `Azure.Identity` named; second compile check noted | stays on the .NET 10 package line |
+| chat panel | chat page | simpler |
+| this brief alone | SPEC 11 has the exact contract and wins | one source of truth |
+
+SPEC 11 fills in what the first version left open. What a user or client would notice: one deletion card per turn; `toolCalled` once, after the tool ran; no heartbeats; a resend answers `409` and never runs again; reading and clearing the chat needs only sign-in; inputs over 100,000 bytes are refused; months are UTC; failed calls keep their reservation; the rate limit counts per replica.
 
 Approving the PR approves these. Still open: the questions in the PR description.
 

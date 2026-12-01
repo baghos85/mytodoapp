@@ -471,18 +471,18 @@ A request that starts after the new marker is cached normally: after sign-out an
   | `Microsoft.Extensions.AI` | Infrastructure | MIT | function invocation pipeline |
   | `Anthropic.Foundry` 1.0.0 | Infrastructure | Apache-2.0 | Claude on Foundry. Brings `Anthropic` (Apache-2.0) and `Azure.Identity` (MIT; already in the app through `Microsoft.Data.SqlClient`) |
 
-  Version: proposed **10.11.x** for both Microsoft packages, because on .NET 10 the 11.x line brings 11.0 versions of `Microsoft.Extensions.*` into the app. The compile check used 11.0.1; repeat it with 10.11.x. No npm package. Application Insights and OpenTelemetry are postponed.
+  Version: proposed **10.11.x** for both Microsoft packages, because on .NET 10 the 11.x line brings 11.0 versions of `Microsoft.Extensions.*` into the app. Compile-checked in the review of the docs PR: 10.11.1 restores and compiles with `Anthropic.Foundry` 1.0.0 and EF Core 10.0.15, without any 11.x package. No npm package. Application Insights and OpenTelemetry are postponed.
 
 **Alternatives:**
 - *Claude Managed Agents* (the provider hosts loop and conversation): the conversation would live at the provider and tie us to it, and the owner would not learn the loop. Not examined further, nor whether Foundry offers it.
 - *The Anthropic SDK's own tool runner:* also in our process, but Anthropic-specific types would reach the core, and changing the provider (ADR-032) would mean rewriting it.
-- *A hand-written loop on `IChatClient`:* small and very visible, one package less; but it is code we own for what the library does. It can replace the library behind `IAssistantEngine` without a contract change.
+- *A hand-written loop on `IChatClient`:* small and very visible, one package less; but it is code we own for what the library does. The library needs several settings to be safe here (SPEC 11.6), so it is a close call; the owner decides after the practice app. It can replace the library behind `IAssistantEngine` without a contract change.
 - *Semantic Kernel, LangChain/LangGraph, a Python service:* more to learn, deploy and secure for six tools.
 - *Conversation and message tables with a lock column:* needs lock and clean-up code and can hold half a turn.
 - *Deleting directly by chat:* a wrong or tricked model could destroy data. *A confirm endpoint for the chat:* a second deletion path, or a client report we would have to trust.
 - *A rate limiter policy instead of an endpoint filter:* the limiter runs before authentication, so it can't see the user.
 
-**Consequences:** One deployable, all rules stay in the handlers. The model can still create and change the user's tasks wrongly. Cancelled or failed calls keep their reservation, so failures cost allowance. The per-user rate limit counts per replica. The conversation is personal data: privacy page, account deletion and logging rules change with it. `CLAUDE.md` needs small edits by the owner (listed in the PR).
+**Consequences:** One deployable, all rules stay in the handlers. The model can still create and change the user's tasks wrongly. Cancelled or failed calls keep their reservation, so failures cost allowance. The per-user rate limit counts per replica. The turn time limits are not hard when SQL is slow (accepted, SPEC 11.7). The conversation is personal data: privacy page, account deletion and logging rules change with it. `CLAUDE.md` needs small edits by the owner (listed in the PR).
 
 ---
 
@@ -495,7 +495,8 @@ A request that starts after the new marker is cached normally: after sign-out an
 - **Claude Haiku 5.5 through Microsoft Foundry "for now"**, with managed identity (`id-mytodoapp-api`, role `Cognitive Services User`), no key. To be **reconsidered before the assistant opens to other users**, which also needs email verification first.
 - **Exception to "everything in France Central":** the Foundry resource is in `rg-mytodoapp`, region **Sweden Central**. Database and stored conversation stay in France Central.
 - The privacy page says that chat and looked-up tasks may be processed outside the EU, **before** anyone is allowed (SPEC 11.15).
-- **Role assignment:** the deploy identity may only assign AcrPull (ADR-005). Proposed: the owner widens that condition once to AcrPull **and** `Cognitive Services User`; Bicep then assigns the role on the Foundry resource only.
+- **Role assignment:** the deploy identity may only assign AcrPull (ADR-005). Proposed (open question): the owner widens that condition once to AcrPull **and** `Cognitive Services User`, the latter **only for the API identity** if the condition can express it; Bicep then assigns the role on the Foundry resource only.
+- **`disableLocalAuth: true`** on the Foundry resource: `Cognitive Services User` also allows listing the account keys (Azure built-in role documentation); with local authentication off, keys are not accepted (to be confirmed for Foundry in the infrastructure issue).
 
 **Alternatives:** Small Azure OpenAI models (listed in France Central as Global Standard; EU Data Zone and prices not confirmed): the fallback, and the first option to look at when reconsidering. The Claude API directly: not chosen, because it would add a provider outside Azure and, as far as we know, a stored key. Assigning the role by hand: no wider condition, but a manual step outside Bicep.
 

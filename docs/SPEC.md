@@ -1,6 +1,6 @@
 # MyTodoApp: Specification
 
-> **Status:** v1, written by the architect agent (setup step 4.1); owner answers to the open questions applied 2026-11-27. Architecture (section 10) added in step 4.2. **Approved by the owner (step 4.3, 2026-11-27)**; second-round answers applied (section 9). Updated 2026-11-29 where the implementation is the better truth (4.1 enum casing, 5.4 tie-breaker, 10.3), with new open questions in section 9. Owner answers of 2026-11-30 applied (section 9: `completedTaskCount` in 4.2, 6.3; navigation after deleting a list) and v2 candidates noted in section 8. 2026-12-01: section 11 plans the v2 AI assistant (**not built yet**; sections 1 to 10 are unchanged by it).
+> **Status:** v1, written by the architect agent (setup step 4.1); owner answers to the open questions applied 2026-11-27. Architecture (section 10) added in step 4.2. **Approved by the owner (step 4.3, 2026-11-27)**; second-round answers applied (section 9). Updated 2026-11-29 where the implementation is the better truth (4.1 enum casing, 5.4 tie-breaker, 10.3), with new open questions in section 9. Owner answers of 2026-11-30 applied (section 9: `completedTaskCount` in 4.2, 6.3; navigation after deleting a list) and v2 candidates noted in section 8. 2026-12-01: section 11 plans the v2 AI assistant (**not built yet**; in sections 1 to 10 only this line and the v2 candidate note in section 8 changed).
 > This file is the single source of truth for *what* we build. Frontend and backend agents build against the API contract below, so keep it precise.
 
 ## 1. Overview
@@ -983,7 +983,7 @@ Group `/api/v1/assistant` (like `auth`, not a plural noun). All need sign-in (`R
 | `400` | validation (`errors.message`, `errors.clientMessageId`, `errors.timeZone`); malformed JSON or a non-uuid id is a `400` without a field key. `415` for a non-JSON body. |
 | `401` | not signed in, or the account no longer exists. |
 | `403` | not allowed or not configured: `detail: "The assistant is not available for your account."` |
-| `409` | `detail: "This message was already sent."` (known `clientMessageId`, whatever its state) or `detail: "The assistant is still answering."` (another turn is running). In both cases the client loads 23. |
+| `409` | `detail: "This message was already sent."` (known `clientMessageId`, whatever its state) or `detail: "The assistant is still answering."` (another turn is running). In both cases the client loads 23; what happens to the typed text: 11.14. |
 | `429` | extension `code`: `"rateLimit"` (with `Retry-After`), `"userLimit"` or `"appLimit"` (both with extension `resetsAt`, ISO 8601 UTC). Texts: 11.9; rate limit: 11.10, `detail: "Too many requests. Try again later."` (as 10.2). |
 
 Handler checks, in this order: time zone, access, known `clientMessageId`, running turn, monthly limit. The new turn is stored only after all have passed. All of them run **before** the stream starts, so they are normal error responses.
@@ -1045,7 +1045,7 @@ The stream ends with exactly **one** `done` or **one** `error`. If it ends with 
 | anything else | `Something went wrong` | `Anything already done stays done. Please try again.` |
 
 ### 11.6 Tools (Owner)
-Every tool calls an existing handler. No tool has a user id parameter. Ids, dates and priorities arrive as strings and are parsed by the tool; a bad value is a short error result, not an exception. Rules for title, notes and date range stay in the domain (`TodoTask`).
+Every tool calls an existing handler. No tool has a user id parameter. **Every parameter is optional in C#** (`string? = null`, flags `bool? = null`), also those the tool needs; the tool itself checks and parses them (ids, dates and priorities are strings) and answers a missing or bad value with a short `{ error }` result. The descriptions tell the model what is needed. Rules for title, notes and date range stay in the domain (`TodoTask`).
 
 | Tool | Arguments (`?` = optional) | Handler | Result |
 |---|---|---|---|
@@ -1056,11 +1056,20 @@ Every tool calls an existing handler. No tool has a user id parameter. Ids, date
 | `complete_task` | `taskId` | `CompleteTask` | `{ ok: true }` |
 | `delete_task` | `taskId` | `GetTask` **only** | `{ confirmationShown: true, deleted: false }` |
 
-- Domain exceptions become `{ error: "<message>" }` (`DomainException` messages are written to be shown to users). `AccountNotFoundException` and every other exception end the turn with the generic `error` event.
+- **What happens when something goes wrong** (measured with `Microsoft.Extensions.AI` 10.11.1 and a fake model). `MaximumConsecutiveErrorsPerRequest` is set to **0**; with the default 3 the library lets the model retry a tool that threw, so a create with an unknown outcome could run several times.
+
+  | Case | Stopped by | Result |
+  |---|---|---|
+  | missing or bad value; not found | our tool / helper (`DomainException` caught, its message is written for users) | `{ error: "<message>" }`, the turn goes on |
+  | any other exception, also `AccountNotFoundException` | the library rethrows at once (setting above), our engine catches it | the tool ran once; generic `error` event, turn `Failed` |
+  | wrong JSON type (a number where a string is declared) | the library, before our code runs | nothing ran; generic `error` event, turn `Failed` (rare, accepted) |
+  | required C# parameter missing | the library, before our code runs | would end the turn: the reason for "every parameter is optional" |
+  | unknown tool name | never reaches our code and isn't counted; the library answers "not found" | the turn goes on until the round limit below |
+
 - `more` is true when the handler returned more than the cap, or `truncated`.
-- **At most 5 tool calls per turn**, counted by our code. A sixth call runs nothing and returns `{ error: "Tool limit reached. Answer now." }`. The library's `MaximumIterationsPerRequest` (counts rounds, default 40) is set to 6 as a second stop. Calls run one after the other (`AllowConcurrentInvocation` stays `false`).
+- **At most 5 tool calls per turn**, counted by our code. A sixth call runs nothing and returns `{ error: "Tool limit reached. Answer now." }`. The library's `MaximumIterationsPerRequest` (counts rounds, default 40) is set to 6 as a second stop, and it is the only stop for unknown tool names: at most 7 model calls per turn. Calls run one after the other (`AllowConcurrentInvocation` stays `false`).
 - **One helper runs every tool:** count, open a new DI scope, run, catch domain exceptions, time, log (11.12), record the action, queue the events. The scope matters: handlers share the request's `AppDbContext`, and a failed save leaves its change tracked, so a later save in the same turn would fail on it again. `ICurrentUser` works in the new scope because `HttpCurrentUser` reads `IHttpContextAccessor`.
-- Write tools get `CancellationToken.None`: a write that started finishes, so we always know whether it happened.
+- Write tools get `CancellationToken.None`: a write that started finishes, so we normally know whether it happened (only a lost database connection or a crash can leave it open).
 
 **Confirm and Cancel**
 1. `delete_task` loads the task (so ownership is checked), sets the turn's `ConfirmTaskId`, and the **server** builds `summary` from the stored task. Nothing is deleted. A second `delete_task` in the same turn returns `{ error: "Only one deletion at a time." }`.
@@ -1070,13 +1079,14 @@ Every tool calls an existing handler. No tool has a user id parameter. Ids, date
 
 ### 11.7 Turn rules (Owner: `SendMessage`)
 - `SendMessageHandler` is an ordinary `ICommandHandler<SendMessageCommand, IAsyncEnumerable<AssistantEvent>>`: `HandleAsync` does the checks and stores the `Running` turn, then returns the stream. A failed check is therefore a normal error response.
-- **One turn at a time:** inserting a second `Running` turn violates the unique index → `409`. A `Running` turn older than **2 minutes** (crash) is first set to `Interrupted`.
+- **One turn at a time:** inserting a second `Running` turn violates the unique index → `409`. A `Running` turn older than **2 minutes** (`CreatedAt` against `TimeProvider`) counts as crashed and is first set to `Interrupted`, in its own save.
 - **Resend:** the client makes a `clientMessageId` once per message and reuses it when the connection failed before an answer. A known id **never runs again** → `409`, and the client shows what 23 returns. "Try again" after a *recorded* failure is a new message with a new id. Clearing the conversation, or 25 newer turns, forgets old ids (accepted).
-- **Time limit:** 60 seconds per turn from the start of the stream, below every proxy limit (11.13).
+- **Storing the turn:** the insert is its own single-row save outside a transaction, so a deleted account is `401` and a unique index is `409`. Trimming comes after it, in its own step. **Trim and Clear** read ids and send one `DELETE ... WHERE Id = @id AND UserId = @u` per row (`ExecuteDelete`): a row that another request already deleted is 0 rows, not an error. A failed trim is logged; the next turn trims again.
+- **Time limit:** after 60 seconds (`Assistant:TurnTimeoutSeconds`) the model call is cancelled and the turn ends with an `error` event. This is **not a hard limit**: a write that started and the final save are not cancelled, and with SQL problems EF may retry them for minutes. Accepted consequences, all only for this user: nginx may cut the stream; a live turn may pass the 2-minute mark, be set to `Interrupted` and overlap a second turn; its late save may overwrite `Interrupted` with its real result. Budgets still hold.
 - **Cancel:** leaving the page or Stop aborts the request; `RequestAborted` stops the model call. Finished actions stay done.
 - **Partial failure:** nothing is rolled back. The turn becomes `Failed` (an `error` was sent) or `Interrupted` (nobody is listening any more), with the text so far and `ActionsDone`.
-- **History for the model:** each stored turn becomes one user and one assistant message. The server adds `[App: done: create_task]` for actions and, if the status is not `completed`, `[App: this answer was not finished.]`. So an assistant message is never empty.
-- The handler saves after each `dataChanged`, and in a `finally` at the end with `CancellationToken.None`; `done` is sent after that save. If the row is gone by then (account deleted), that is logged and ignored.
+- **History for the model:** each stored turn becomes one user and one assistant message. The server adds `[App: done: create_task]` for actions and, if the status is not `completed`, `[App: this answer was not finished.]`. If nothing else is there (a completed turn without text, action or card), it adds `[App: no answer.]`. So an assistant message is never empty.
+- The handler saves after each `dataChanged`, and in a `finally` at the end with `CancellationToken.None`; `done` is sent after that save. If the row is gone by then (account deleted, or cleared after the 2-minute mark), that is logged and ignored. A hard crash after a write can lose its `ActionsDone`; the model may then offer to do it again (accepted).
 
 **In plain words.** The handler is an `await foreach` over the engine's events with a `finally` that saves. C# forbids `yield return` inside a `try` that has a `catch`, so the **engine** turns exceptions into `error` events (call `MoveNextAsync()` by hand inside try/catch, `yield` outside it) and the handler needs only `try/finally`. Tools add their events to a queue, and the engine empties it after each update from the model. The list of done actions belongs to the handler and the tool helper adds to it directly, so it is right even when the stream is cut.
 
@@ -1092,13 +1102,13 @@ Every tool calls an existing handler. No tool has a user id parameter. Ids, date
 
 `BudgetChatClient` (a `DelegatingChatClient` **under** function invocation) sees every model call:
 1. **Worst case** = (UTF-8 bytes of everything sent, incl. prompt and tool definitions, + 2,000) × input price + `MaxOutputTokens` × output price. A token is at least one byte, so bytes are a safe upper bound for tokens (an assumption, to be checked against reported usage; the 2,000 covers hidden provider overhead). More than **100,000 bytes** → the call is not made (11.5). This also keeps calls in the price tier up to 100K tokens.
-2. **Reserve**, in one short transaction in its own DI scope (missing rows are created first), always in this order. Each statement must change 1 row; otherwise roll back and report that limit:
+2. **Reserve**, in one short transaction in its own DI scope, always in this order. Missing month rows are created **before** it, each in its own save; a duplicate key means another request created the row, and is ignored. Each statement must change 1 row; otherwise roll back and report that limit:
    ```sql
    UPDATE AssistantUsage    SET CostNanoUsd = CostNanoUsd + @worst WHERE UserId = @u AND Month = @m AND CostNanoUsd + @worst <= @userLimit
    UPDATE AssistantAppUsage SET CostNanoUsd = CostNanoUsd + @worst WHERE Month = @m AND CostNanoUsd + @worst <= @appLimit
    ```
 3. Call the model and pass its updates through.
-4. **Settle**, only if the stream ended normally and reported usage: add `(actual − worst)` to both rows, same order (normally a negative number).
+4. **Settle**, only if the stream ended normally and reported usage: add `(actual − worst)` to both rows, same order, in one transaction (normally a negative number). **Tried once, without the SQL retry** (a context without `EnableRetryOnFailure`): if the connection drops after the commit, a retry would refund twice. If it fails, that is logged and the reservation stays. (A repeated *reserve* can only count too much, which is harmless.)
 
 **In plain words.** We take the highest possible price first and give the rest back. Each `UPDATE` checks and adds in one step under a row lock, so two requests or two replicas can't both take the last cent. There is one number, not "spent" plus "reserved": a cancelled or failed call is just never settled and keeps its reservation. Nothing needs cleaning up; the price is that failed calls cost some allowance.
 
@@ -1121,9 +1131,10 @@ Off by default: with an empty list or no `ResourceName`, nobody is allowed.
 | `UserMonthlyLimitUsd`, `AppMonthlyLimitUsd` | `0.10`, `10` | |
 | `InputUsdPerMillionTokens`, `OutputUsdPerMillionTokens` | `0.10`, `0.50` | |
 | `ResourceName`, `Model`, `ManagedIdentityClientId` | none | Foundry resource name, deployment name, client id of the API identity; no key |
+| `TurnTimeoutSeconds` | `60` | 11.7; tests set it to 0 |
 | `UseFakeModel` | `false` | Development only (start-up fails elsewhere): a scripted `IChatClient`, every user allowed. For compose and E2E |
 
-The owner's user id comes from a GitHub repository variable through Bicep (an identifier, not a secret; kept out of the public repo). Other users get access only after email verification exists and ADR-032 was reconsidered.
+The owner's user id is not a credential, but it should not be public, and a repository *variable* would appear in the public Actions logs. It is stored as a **GitHub secret** (masked in logs), passed to a `@secure()` Bicep parameter and kept as a Container Apps secret that the environment variable refers to. Other users get access only after email verification exists and ADR-032 was reconsidered.
 
 ### 11.12 Security, logging, deletion
 **The model is not trusted.** Where that matters, and what protects us:
@@ -1139,15 +1150,15 @@ The owner's user id comes from a GitHub repository variable through Bicep (an id
 
 **Logging** (7.7): per tool call: tool name, status, duration. Per model call: token counts, cost, duration. The user id may be logged. **Never** prompt, message, task or tool content, at any level. Therefore: no `UseLogging()`, no `UseOpenTelemetry()`, the Anthropic client's own `OpenTelemetry` option switched off (by default it emits spans and has a setting for including content), a `NullLoggerFactory` for function invocation, `IncludeDetailedErrors` stays `false`; provider exceptions are logged as type and status code only, because their messages may quote the request. A test with a capturing logger at `Trace` checks this.
 
-**Account deletion** (extends 10.4, same transaction): turns, then usage rows, then tasks, lists, user; keys are read, rows are deleted by primary key (ADR-029). `AssistantAppUsage` stays (no personal data). A turn or usage row added meanwhile violates a `NoAction` foreign key → the existing `409`, nothing deleted. A turn that still runs after the deletion can't write any more (its rows and the user are gone). Code changes this needs in `AppDbContext`: adding a turn for a deleted account must be `401` like adding a list (`ToDeletedMeanwhile` gets an `AssistantTurn` case), and the two unique indexes get their `409` texts (`ToConflict`).
+**Account deletion** (extends 10.4, same transaction): turns, then usage rows, then tasks, lists, user; keys are read, rows are deleted by primary key (ADR-029). `AssistantAppUsage` stays (no personal data). A turn trimmed or cleared meanwhile is a lost race too (`409`). A turn or usage row added meanwhile violates a `NoAction` foreign key → the existing `409`, nothing deleted. A turn that still runs after the deletion can't write any more (its rows and the user are gone). Code changes this needs in `AppDbContext`: adding a turn for a deleted account must be `401` like adding a list (`ToDeletedMeanwhile` gets a case only for an **Added** `AssistantTurn` with 547), and the two unique indexes get their `409` texts (`ToConflict`).
 
 ### 11.13 Streaming through the stack
 | Part | Rule |
 |---|---|
 | API | `TypedResults.ServerSentEvents` sets `no-cache,no-store` and turns off response buffering; the endpoint adds `X-Accel-Buffering: no` |
 | nginx | **no config change**: that header turns off buffering for this response, HTTP/1.1 is already set, and `gzip_types` doesn't include `text/event-stream`. To be proven by a test through the built image |
-| Time limits | turn 60 s < nginx read timeout 120 s < Container Apps 240 s |
-| Heartbeats | none: no gap inside a stream can be longer than 60 s. Add a `ping` event (clients ignore it) if the mobile app needs one |
+| Time limits | turn 60 s < nginx read timeout 120 s < Container Apps 240 s (normal case; slow SQL: 11.7) |
+| Heartbeats | none: normally no gap inside a stream is longer than 60 s. With slow SQL a write can take longer and nginx may cut the stream; the client then loads 23. Add a `ping` event (clients ignore it) if the mobile app needs one |
 | Cold start | the checks run before the stream, so a SQL resume delays the first byte (as 10.9). The client gives up after 90 s **without any byte**, not 90 s in total |
 | Service worker | caches only `GET`, so 22 is never cached; the `api-v1` matcher in `vite.config.ts` must **exclude** `/api/v1/assistant/`, so that 23 and 25 aren't cached either |
 | Deployment / scale-in | may cut a stream; the turn ends as `Interrupted` |
@@ -1157,19 +1168,19 @@ The owner's user id comes from a GitHub repository variable through Bicep (an id
 - Messages oldest to newest; a labelled multi-line field (2,000 characters, counter near the limit; Enter sends, Shift+Enter is a new line); **Send** / **Stop**; "Clear conversation" (with confirmation); "12% of this month's allowance used". Under the field: "The assistant can make mistakes. Your messages and the tasks it looks up are sent to an AI provider." with a link to Privacy.
 - Action lines from `toolCalled` ("Added a task", "Couldn't update the task"). The confirmation card shows `summary` with **Delete** and **Cancel**; a `404` on Delete shows "This task no longer exists.".
 - `dataChanged` invalidates `['tasks']` and `['lists']`. After every end (also Stop and errors) the client also refetches those, the conversation and the status, because an event can be lost. New keys: `['assistant','conversation']`, `['assistant','status']`.
-- While the last turn is `running` (other tab, lost connection), sending is disabled and the conversation refetches every 3 s. On `409` and `429` the `detail` is shown and the typed text is kept. Nothing is resent automatically.
+- While the last turn is `running` (other tab, lost connection), sending is disabled and the conversation refetches every 3 s. On "still answering" and `429` the `detail` is shown and the typed text is kept (nothing was stored). On "already sent" the field is **cleared** and the conversation is shown, because the message is in it. Nothing is resent automatically.
 - The stream uses `fetch` with a reader, next to `apiFetch` (which reads whole JSON bodies); it throws the same `ApiError` / `NetworkError`, so the global `401` handling works. The mutation is reset when it settles, so message text doesn't stay in the mutation cache.
 - Offline: the field and buttons are disabled with the reason (6.5); no chat is kept on the device. Leaving the page stops the answer.
 - Accessibility (7.3): the streamed text is not a live region; when finished, the whole answer is announced once, politely. The card and errors are announced too; focus stays in the field; the Delete button's accessible name contains the task title. Axe passes on desktop and mobile.
 
 ### 11.15 Privacy page
 Changes in the same release, **before** anyone is allowed: the page (6.3) and section 7.8, because "No sharing" and "only France Central" would no longer be true for assistant users. Text to add (bracketed parts must be verified first):
-> **AI assistant (only if you use it).** Your messages, your recent chat, and the lists and tasks the assistant looks up (names, titles, due dates, priorities, and notes when you ask about them) are sent to the AI model Claude, made by Anthropic, through Microsoft Azure. **They may be processed outside the EU.** Your email address and password are never sent. [How long Microsoft and Anthropic keep this data, and whether it is used for training.] We store your last 50 messages and your monthly usage in Azure, France Central. You can clear the chat at any time; deleting your account deletes the chat and your usage (backups: within about 14 days). Don't type anything you don't want to send to an AI provider.
+> **AI assistant (only if you use it).** Your messages, your recent chat, and the lists and tasks the assistant looks up (names, titles, due dates, priorities, whether they are done, and notes when you ask about them), and today's date, are sent to the AI model Claude, made by Anthropic, through Microsoft Azure. **They may be processed outside the EU.** Your email address and password are never sent. [How long Microsoft and Anthropic keep this data, and whether it is used for training.] We store your last 50 messages and your monthly usage in Azure, France Central. You can clear the chat at any time; deleting your account deletes the chat and your usage from our database (backups: within about 14 days). **This does not delete copies the AI provider may still keep.** Don't type anything you don't want to send to an AI provider.
 
 "Why" becomes: "...Your data is not sold or used for advertising or analytics. It is shared only with the AI provider, and only if you use the assistant."
 
 ### 11.16 Tests and evals
-- **Unit** (fake `IChatClient`, `FixedTimeProvider`): each tool (happy, not found, other user's, bad value, caps); delete never deletes; the sixth call runs nothing; a failed write doesn't break the next one; every `error` cause; cancel and failure leave a consistent turn; history (10 turns, added lines, confirm result); "today" near midnight; no content in the logs.
-- **Integration** (SQL Server): each endpoint: happy path, 401, 403, 400, both 409s, all 429s; other users' turns and tasks unreachable; two parallel sends → one runs; **parallel reservations never exceed either limit**; change of month; a cancelled call keeps its reservation; account deletion including races, without locks on other users' rows.
+- **Unit** (fake `IChatClient`, `FixedTimeProvider`): each tool (happy, not found, other user's, bad value, caps); delete never deletes; the sixth call runs nothing; **through the real function invocation pipeline: a tool that throws runs once and ends the turn; every tool called without arguments runs its own checks (no binding error); a wrong JSON type runs nothing and ends the turn; an unknown name stops after at most 7 model calls**; a failed write doesn't break the next one; every `error` cause; cancel and failure leave a consistent turn; history (10 turns, added lines, confirm result, a turn with nothing in it); time limits without waiting: `TurnTimeoutSeconds = 0` with a fake model that waits for cancellation (`FixedTimeProvider` has no timers), and the 2-minute mark with `FixedTimeProvider`; "today" near midnight; no content in the logs.
+- **Integration** (SQL Server): each endpoint: happy path, 401, 403, 400, both 409s, all 429s; other users' turns and tasks unreachable; two parallel sends → one runs; **parallel reservations never exceed either limit**; change of month; a cancelled call keeps its reservation; a failed settle is not repeated; two first requests of a month at once; send, Clear and trim of the same turns at once; a late final save; account deletion including races, without locks on other users' rows.
 - **Frontend** (Vitest) and **E2E** (compose, `UseFakeModel`): add a task by chat and see it in Today, confirm and cancel a deletion, Stop, clear, offline, axe ("not allowed" only in Vitest, because the fake model allows everyone); events arrive one by one **through nginx**.
 - **Evals:** `tests/assistant-evals.json` (prompt → expected tool and arguments, including instructions hidden in titles and notes), run by hand against the real model with a spending cap; results and cost by model in the PR. Not in CI.

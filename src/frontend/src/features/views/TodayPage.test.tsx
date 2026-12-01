@@ -4,6 +4,7 @@ import { queryKeys } from '../../shared/api/queryKeys';
 import { formatDateOnly } from '../../shared/lib/dates';
 import { problem, stubCaches } from '../../test/fetchStub';
 import { renderApp, renderRoute } from '../../test/renderWithProviders';
+import { pressLikeSafari } from '../../test/safari';
 import {
   fixClock,
   inbox,
@@ -376,5 +377,38 @@ describe('Today with fixed time', () => {
     const todaySection = await screen.findByRole('region', { name: 'Today' });
     expect(within(todaySection).getByRole('button', { name: 'Due today' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Overdue' })).not.toBeInTheDocument();
+  });
+});
+
+describe('TaskDialog in Safari', () => {
+  it('TaskDialog_Cancelled_ReturnsFocusToTask', async () => {
+    pressLikeSafari();
+    stubTaskApi([makeTask({ title: 'Buy milk' })]);
+    const { user } = await renderToday();
+    const opener = await screen.findByRole('button', { name: 'Buy milk' });
+
+    await user.click(opener);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
+  it('TaskDialog_TaskDeleted_MovesFocusToHeading', async () => {
+    pressLikeSafari();
+    stubTaskApi([makeTask({ title: 'Buy milk' })]);
+    const { user } = await renderToday();
+    await user.click(await screen.findByRole('button', { name: 'Buy milk' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Delete this task?' })).getByRole('button', {
+        name: 'Delete',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Today' })).toHaveFocus(),
+    );
   });
 });

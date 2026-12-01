@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { ApiError, NetworkError } from '../../shared/api/errors';
 import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus';
 import { DELETE_CONFLICT_MESSAGE } from '../../shared/lib/messages';
@@ -48,15 +48,21 @@ export function DeleteAccountDialog({ open, onClose }: DeleteAccountDialogProps)
   const online = useOnlineStatus();
   const { data: user } = useMe();
   const deleteMutation = useDeleteAccount();
+  const { isError, reset } = deleteMutation;
   const [password, setPassword] = useState('');
   const warningId = useId();
   const offlineId = useId();
 
   const errors: DeleteErrors = deleteMutation.isError ? deleteErrors(deleteMutation.error) : {};
 
+  // Closed: drop a failed delete (error and typed password), also one that fails later. A running one is
+  // kept, so reopening can't send a second.
+  useEffect(() => {
+    if (!open && isError) reset();
+  }, [open, isError, reset]);
+
   const handleClose = () => {
     setPassword('');
-    deleteMutation.reset();
     onClose();
   };
 

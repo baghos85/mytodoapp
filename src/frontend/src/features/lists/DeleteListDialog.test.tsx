@@ -255,6 +255,30 @@ describe('DeleteListDialog', () => {
     expect(router.state.location.pathname).toBe('/lists');
     expect(await screen.findByText('List deleted.')).toBeInTheDocument();
   });
+
+  it('DeleteListDialog_ForcedClosedAndReopenedWhilePending_SendsOneDeleteAndShowsResult', async () => {
+    let finish: (response: Response) => void = () => undefined;
+    const api = stubListApi([inbox, workList], {
+      [`DELETE /task-lists/${workList.id}`]: () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    });
+    const { user, dialog, opener } = await openDialog();
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled(),
+    );
+
+    // Chromium closes a dialog on the second Esc in a row, although `cancel` is prevented.
+    act(() => (dialog as HTMLDialogElement).close());
+    await user.click(opener);
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await act(async () => finish(problem(500)));
+
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+    expect(api.callsTo(`DELETE /task-lists/${workList.id}`)).toHaveLength(1);
+  });
 });
 
 /** Stands in for the list page (#39): observes the list and its open tasks while the dialog runs. */

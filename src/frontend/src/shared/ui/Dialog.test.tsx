@@ -2,6 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { pressLikeSafari } from '../../test/safari';
 import { Dialog } from './Dialog';
 
 function DialogHarness({ onClose }: { onClose?: () => void }) {
@@ -145,5 +146,91 @@ describe('Dialog', () => {
     expect(screen.getByRole('dialog', { name: 'Edit task' })).toBeInTheDocument();
     expect(onOuterClose).not.toHaveBeenCalled();
     expect(opener).toHaveFocus();
+  });
+
+  describe('in Safari, which does not focus a pressed button', () => {
+    /** Two openers, one in a focusable `<main>` and one outside it, and a nested confirmation. */
+    function Page() {
+      const [open, setOpen] = useState(false);
+      const [confirming, setConfirming] = useState(false);
+      return (
+        <>
+          <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+            <span>New list</span>
+          </button>
+          <main tabIndex={-1}>
+            <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+              Buy milk
+            </button>
+          </main>
+          <Dialog open={open} title="Edit" onClose={() => setOpen(false)}>
+            <button type="button" aria-haspopup="dialog" onClick={() => setConfirming(true)}>
+              Delete
+            </button>
+            <Dialog open={confirming} title="Sure?" onClose={() => setConfirming(false)}>
+              <p>Really</p>
+            </Dialog>
+          </Dialog>
+        </>
+      );
+    }
+
+    function renderPage() {
+      pressLikeSafari();
+      render(<Page />);
+      return userEvent.setup();
+    }
+
+    it.each([
+      ['InFocusableAncestor', 'Buy milk'],
+      ['OutsideFocusableAncestor', 'New list'],
+    ])('Dialog_ClosedWithOpener%s_ReturnsFocusToOpener', async (_, name) => {
+      const user = renderPage();
+      const opener = screen.getByRole('button', { name });
+
+      await user.click(opener);
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+
+      expect(opener).toHaveFocus();
+
+      await user.click(opener);
+      await user.keyboard('{Escape}');
+
+      expect(opener).toHaveFocus();
+    });
+
+    it('Dialog_ContentOfOpenerPressed_ReturnsFocusToOpener', async () => {
+      const user = renderPage();
+
+      await user.click(screen.getByText('New list'));
+      await user.keyboard('{Escape}');
+
+      expect(screen.getByRole('button', { name: 'New list' })).toHaveFocus();
+    });
+
+    it('Dialog_OpenerPressed_FocusesItWithoutScrolling', async () => {
+      const user = renderPage();
+      const opener = screen.getByRole('button', { name: 'Buy milk' });
+      const focus = vi.spyOn(opener, 'focus');
+
+      await user.click(opener);
+
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    });
+
+    it('Dialog_NestedDialogClosed_ReturnsFocusToItsOpener', async () => {
+      const user = renderPage();
+      await user.click(screen.getByRole('button', { name: 'Buy milk' }));
+      const nestedOpener = screen.getByRole('button', { name: 'Delete' });
+
+      await user.click(nestedOpener);
+      await user.keyboard('{Escape}');
+
+      expect(nestedOpener).toHaveFocus();
+
+      await user.keyboard('{Escape}');
+
+      expect(screen.getByRole('button', { name: 'Buy milk' })).toHaveFocus();
+    });
   });
 });

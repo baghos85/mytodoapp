@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { meHandler, stubFetch, testUser } from '../../test/fetchStub';
 import { renderRoute } from '../../test/renderWithProviders';
+import { pressLikeSafari } from '../../test/safari';
 import { setViewportWidth, viewports } from '../../test/viewport';
 
 /** Sidebar (desktop, tablet drawer): the views; the lists follow in their own section (Sidebar.test.tsx). */
@@ -65,6 +66,18 @@ describe('AppShell', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Upcoming' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/upcoming');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('AppShell_DrawerClosedInSafari_ReturnsFocusToMenuButton', async () => {
+    pressLikeSafari();
+    setViewportWidth(viewports.tablet);
+    const { user } = await renderToday();
+    const menuButton = screen.getByRole('button', { name: 'Open navigation' });
+
+    await user.click(menuButton);
+    await user.keyboard('{Escape}');
+
+    expect(menuButton).toHaveFocus();
   });
 
   it('AppShell_ViewportGrowsToDesktopWithDrawerOpen_DrawerStaysClosedBackAtTablet', async () => {

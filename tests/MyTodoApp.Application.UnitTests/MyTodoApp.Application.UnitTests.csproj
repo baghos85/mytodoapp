@@ -17,6 +17,7 @@
     <!-- Handlers are tested against the real Infrastructure (AppDbContext on SQLite in-memory, ADR-022). -->
     <ProjectReference Include="..\..\src\backend\MyTodoApp.Application\MyTodoApp.Application.csproj" />
     <ProjectReference Include="..\..\src\backend\MyTodoApp.Infrastructure\MyTodoApp.Infrastructure.csproj" />
+    <PackageReference Include="Microsoft.Extensions.AI" />
   </ItemGroup>
 
   <ItemGroup>

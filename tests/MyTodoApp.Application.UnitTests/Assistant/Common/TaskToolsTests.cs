@@ -1,4 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
 using MyTodoApp.Application.Assistant.Common;
+using MyTodoApp.Application.Common;
 using MyTodoApp.Application.TaskLists.GetTaskLists;
 using MyTodoApp.Application.UnitTests.Common;
 using MyTodoApp.Application.UnitTests.TaskLists.Common;
@@ -40,8 +42,14 @@ public sealed class TaskToolsTests : IDisposable
 
     private async Task<ListsResult> GetListsAsync(Guid userId)
     {
-        await using var context = _database.CreateContext();
-        var handler = new GetTaskListsHandler(context, new FakeCurrentUser(userId));
-        return await new TaskTools(handler).GetListsAsync(Ct);
+        await using var services = new ServiceCollection()
+            .AddApplication()
+            .AddScoped<IAppDbContext>(_ => _database.CreateContext())
+            .AddScoped<ICurrentUser>(_ => new FakeCurrentUser(userId))
+            .BuildServiceProvider();
+        await using var request = services.CreateAsyncScope();
+        var tools = request.ServiceProvider.GetRequiredService<TaskTools>();
+
+        return Assert.IsType<ListsResult>(await tools.GetListsAsync(Ct));
     }
 }

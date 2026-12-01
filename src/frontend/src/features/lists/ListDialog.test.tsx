@@ -167,7 +167,7 @@ describe('ListDialog (create)', () => {
     const save = within(dialog).getByRole('button', { name: 'Save' });
     await user.click(save);
 
-    await waitFor(() => expect(save).toBeDisabled());
+    await waitFor(() => expect(save).toHaveAttribute('aria-disabled', 'true'));
   });
 
   it('ListDialog_Offline_DisablesSaveWithReasonAndSendsNothing', async () => {

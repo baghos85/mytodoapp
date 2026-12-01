@@ -64,7 +64,9 @@ describe('UpcomingPage', () => {
     await renderUpcoming();
 
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load tasks.");
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    expect(retry).toBeEnabled();
+    expect(retry).not.toHaveAttribute('aria-disabled');
   });
 
   it('UpcomingPage_Tasks_GroupedUnderTomorrowWeekdayAndFullDateHeadings', async () => {
@@ -206,7 +208,10 @@ describe('TaskDialog', () => {
     await user.type(within(dialog).getByLabelText('Title'), 'Dentist');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
-    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
   it('TaskDialog_Escape_ClosesWithoutSavingAndReturnsFocus', async () => {

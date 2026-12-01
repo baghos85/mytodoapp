@@ -74,11 +74,15 @@ describe('Dialog', () => {
   });
 
   it('Dialog_ClosedAfterOpenerWasDisabled_LeavesNoFocusInTheClosedDialog', async () => {
-    const { user, opener, dialog } = await openDialog();
+    const { opener, dialog } = await openDialog();
+    expect(dialog.contains(document.activeElement)).toBe(true);
     // Can't take focus, like an opener that left the page.
     opener.setAttribute('disabled', '');
 
-    await user.click(screen.getByRole('button', { name: 'Close' }));
+    // Synchronous up to the assertions: on its next frame jsdom itself moves focus out of a closed dialog.
+    act(() => {
+      (dialog as HTMLDialogElement).close();
+    });
 
     expect(dialog).not.toHaveAttribute('open');
     expect(document.body).toHaveFocus();

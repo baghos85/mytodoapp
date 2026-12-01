@@ -46,7 +46,8 @@ export function DeleteListDialog({ open, onClose, list }: DeleteListDialogProps)
   });
 
   const handleClose = () => {
-    deleteList.reset();
+    // Resetting a running delete would forget it: a second one could be sent and its result be lost.
+    if (!deleteList.isPending) deleteList.reset();
     onClose();
     // The opener may be gone (e.g. a menu that closed); keep focus on the page.
     if (!document.activeElement || document.activeElement === document.body) focusPageHeading();

@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <!-- xUnit v3 test projects are executables. -->
@@ -18,7 +18,6 @@
     <!-- Handlers are tested against the real Infrastructure (AppDbContext on SQLite in-memory, ADR-022). -->
     <ProjectReference Include="..\..\src\backend\MyTodoApp.Application\MyTodoApp.Application.csproj" />
     <ProjectReference Include="..\..\src\backend\MyTodoApp.Infrastructure\MyTodoApp.Infrastructure.csproj" />
-
   </ItemGroup>
 
   <ItemGroup>

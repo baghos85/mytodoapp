@@ -68,7 +68,8 @@ Domain/Assistant/            AssistantTurn.cs, AssistantUsage.cs, AssistantAppUs
 Application/Assistant/
   Common/                    IAssistantEngine.cs, AssistantEvent.cs, DotNetAssistantEngine.cs,
                              TaskTools.cs, IAssistantBudget.cs, IAssistantAccess.cs,
-                             AssistantBusyException.cs,
+                             AssistantOptions.cs, AssistantBusyException.cs,
+                             AssistantInputTooLargeException.cs,
                              assistant-system.md (embedded)
   SendMessage/               SendMessageCommand.cs, SendMessageHandler.cs
   GetConversation/  ClearConversation/  GetAssistantStatus/
@@ -142,30 +143,30 @@ frontend/src/features/assistant/
 
 ## Order of work (one issue → one branch → one PR)
 
-Each owner step is small and is tested with a fake model; no real AI call is needed before 6b is deployed. The owner builds the core in this repo, on the owner's own branch `feat/assistant-core`; there is no separate practice app. **L1 is test-only and was started before the docs PR was merged; its PR is opened after the merge.**
+Each owner step is small. The code steps (L1 to 5b and 7a) are tested without a real model, 6a without network; 6b (Bicep) and 11 (a setting) are checked by the deployment itself. No real AI call is made before 6b is deployed. The owner builds the core in this repo, on the owner's own branch `feat/assistant-core`; there is no separate practice app. **L1 is test-only and was started before the docs PR was merged; its PR is opened after the merge.**
 
 | # | Issue | Who | Needs first | Done when |
 |---|---|---|---|---|
 | 1 | Docs: this brief, ADR-031, ADR-032, SPEC 11 | Architect | | merged |
-| L1 | Fake model and tool loop test: packages `Microsoft.Extensions.AI` and `.Abstractions` 10.11.1, `tests/MyTodoApp.Application.UnitTests/Assistant/Common/FakeChatClient.cs` (non-streaming first), a test of the library's tool loop | **Owner** | (PR after 1) | Unit tests pass, no network, no production code |
-| 2 | Turn table (message + answer) | Agent | 1 | Trimmed to 25 turns (50 messages); one running turn per user; deleted with the account; migration is backward compatible (SPEC 10.5) |
-| 3 | Usage tables, budget storage, budget client (`.UseAssistantBudget()`), access and limits options; adds streaming to `FakeChatClient` if L1's is still non-streaming; a small scripted model in Infrastructure for compose (`UseFakeModel`) | Agent | 2 (both add migrations), L1 | Reserve, settle and refund; limits hold with parallel requests |
-| 4a | Events, tool helper, read tools (`get_lists`, `get_tasks`) | **Owner** | L1 (packages) | Unit tests, no model at all |
-| 4b | Write tools and `delete_task` | **Owner** | 4a | Delete never deletes; notes kept; 5-call limit |
-| 4c | Pipeline settings and engine | **Owner** | L1, 3 (budget client, streaming fake), 4b | Fake model only; every error case of SPEC 11.6 |
-| 5a | Get and Clear conversation, status | Agent | 2, 3 | Other users' chats are never visible |
-| 5b | `SendMessage` | **Owner** | 2, 4c | A failed or cancelled turn leaves a consistent conversation |
-| 6a | Claude client and connection: package `Anthropic.Foundry`, options, Azure credential, registration | **Owner** | 4c | No key anywhere; off when not configured; tests without network |
-| 6b | Foundry Bicep (guided), settings and secrets; includes the steps for the owner's one-time role change (ADR-032) | **Owner** | 6a | Deployed but nobody allowed; version 2 confirmed as Azure-hosted |
-| 7a | Streaming endpoint | **Owner** | 5b | Streams through nginx; 400, 401, 403, 409 and over-budget answers |
+| L1 | Fake model and tool loop test: packages `Microsoft.Extensions.AI` and `.Abstractions` 10.11.1, `tests/MyTodoApp.Application.UnitTests/Assistant/Common/FakeChatClient.cs` (non-streaming first), a test of the library's tool loop. Adds the package versions and the test project's reference; later steps add the reference to Application (Abstractions) and Infrastructure when they first need it | **Owner** | (PR after 1) | Unit tests pass, no network, no production code |
+| 2 | Turn table (message + answer), its `409`/`401` mapping in `AppDbContext`, deletion with the account | Agent | 1 | A trim and delete-by-id method that 5a (Clear) and 5b (trim to 25 turns = 50 messages) call; one running turn per user; migration is backward compatible (SPEC 10.5) |
+| 3 | Usage tables, budget storage, budget client (`.UseAssistantBudget()`), `AssistantOptions` and the access check (`AllowedUsers`, `UseFakeModel`; not yet `ResourceName`); **the three exceptions of SPEC 11.2** and the `429` mapping; the model registration (scripted or "not configured"); usage deleted with the account; adds streaming to `FakeChatClient` if L1's is still non-streaming; a small scripted model in Infrastructure (`UseFakeModel`, for compose and integration tests) | Agent | 2 (both add migrations), L1 | Reserve, settle and refund; limits hold with parallel requests; the API starts without a model |
+| 4a | Events, turn context (actions, event queue, count, time zone), tool helper, read tools (`get_lists`, `get_tasks`), `TaskTools` registration | **Owner** | L1 (packages) | Unit tests, no model at all |
+| 4b | Write tools and `delete_task`, with the summary text 5a reuses | **Owner** | 4a | Delete never deletes; notes kept; 5-call limit |
+| 4c | Pipeline settings, `IAssistantEngine` and engine, system prompt, their registration | **Owner** | L1, 3 (budget client, exceptions, `AssistantOptions`, streaming fake), 4b | Fake model only; every error case of SPEC 11.5 and 11.6 |
+| 5a | Endpoint group; Get and Clear conversation, status | Agent | 2, 3, 4b (summary text) | Other users' chats are never visible |
+| 5b | `SendMessage` | **Owner** | 2 (trim), 3 (access, budget), 4c | A failed or cancelled turn leaves a consistent conversation |
+| 6a | Claude client and connection: package `Anthropic.Foundry`, `ClaudeOptions`, Azure credential (managed identity; in Development the developer's Azure CLI sign-in, for 10), registration, and the "not configured" part of the access check | **Owner** | 3, 4c | No key anywhere; off when not configured; tests without network |
+| 6b | Foundry Bicep (guided), settings and secrets; includes the steps for the owner's one-time role change (ADR-032) and the owner's own role on the resource for 10 | **Owner** | 6a | Deployed but nobody allowed; version 2 confirmed as Azure-hosted |
+| 7a | Streaming endpoint | **Owner** | 5a (group), 5b | Streams through nginx; 400, 401, 403, 409 and over-budget answers; two parallel sends: one runs |
 | 7b | Rate limit filter (10 per minute), service worker exclusion | Agent | 7a | 429 with `Retry-After` |
 | 8 | Chat screen | Agent | 5a, 7a | Accessible, mobile, Confirm card, data refreshes |
-| 9 | E2E with the fake model in compose, Privacy page | Agent | 7b, 8 | Journeys and axe pass |
+| 9 | E2E with the fake model in compose, Privacy page | Agent | 6b (hosting confirmed), 7b, 8 | Journeys and axe pass; the Privacy text is live |
 | 10 | Evals | Agent | 6b, 7a | Results by model, with cost |
-| 11 | Switch on: the owner's id in the GitHub secret | **Owner** | 6b, 9 | The owner tries it before anyone else gets access |
+| 11 | **Privacy check, then switch on:** no bracket left in SPEC 11.15 or on the page (hosting, retention, training); only then the owner's id in the GitHub secret | **Owner** | 6b, 9 | The owner tries it before anyone else gets access |
 
 **The owner steps in plain words**
-- **L1:** a fake model is a class that plays a script ("call this tool, then say done"). One test shows how a model asks for a tool, how the library runs it, and how the result goes back. `FakeChatClient` is the one fake for all unit tests: issue 3 only adds streaming to it, 4c, 5b and later tests reuse it. Compose can't use a test class, so it gets its own tiny scripted model (issue 3).
+- **L1:** a fake model is a class that plays a script ("call this tool, then say done"). One test shows how a model asks for a tool, how the library runs it, and how the result goes back. `FakeChatClient` is the one fake for all unit tests: issue 3 only adds streaming to it, 4c, 5b and later tests reuse it. Compose and the integration tests run the real API, which can't use that test class; both use the scripted model from issue 3 (`UseFakeModel`).
 - **4a:** a tool is a C# method with a description. It calls a handler we already have and returns a small result. The helper runs every tool the same way: count, fresh scope, catch expected errors, log.
 - **4b:** the same for tools that change data. `delete_task` only puts a question on the screen.
 - **4c:** put the library's loop around a fake model and turn what happens into our events. Each rule is one script for the fake, so one test.
@@ -174,7 +175,7 @@ Each owner step is small and is tested with a fake model; no real AI call is nee
 - **6b:** describe the Foundry resource, the model deployment (version pinned) and the role in Bicep, one resource at a time, each explained. Nothing is created by hand.
 - **7a:** one endpoint that hands the handler's stream to `TypedResults.ServerSentEvents`.
 
-**Where the parts meet:** function invocation (Owner) → budget client (agent) → Claude client or fake. All three are `IChatClient`; the only extra agreement is `AssistantBusyException` (SPEC 11.2).
+**Where the parts meet:** function invocation (Owner) → budget client (agent) → Claude client or fake. All three are `IChatClient`; the only extra agreement is three exceptions (provider busy, monthly limit reached, input too large), created in issue 3 (table in SPEC 11.2).
 
 ## Settled in the docs PR
 

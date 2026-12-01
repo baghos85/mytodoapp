@@ -19,7 +19,8 @@ export interface DialogProps {
 /**
  * Native `<dialog>` opened with `showModal()`: the browser traps focus, makes the page inert and closes on
  * Esc (SPEC 7.3). Focus returns to the element that opened it, unless something else (e.g. a route
- * change) has already moved focus out of the dialog.
+ * change) has already moved focus out of the dialog. Give every control that opens a dialog
+ * `aria-haspopup="dialog"`: Safari needs it (below).
  */
 export function Dialog({
   open,
@@ -32,6 +33,18 @@ export function Dialog({
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const titleId = useId();
+
+  // Safari doesn't focus a clicked button, but an ancestor such as `<main>` or nothing (#88). Focus the
+  // opener before its click handler runs, as other browsers do. Every mounted dialog listens; focusing an
+  // already focused element does nothing.
+  useEffect(() => {
+    const focusOpener = ({ target }: MouseEvent) => {
+      if (!(target instanceof Element)) return;
+      target.closest<HTMLElement>('[aria-haspopup="dialog"]')?.focus({ preventScroll: true });
+    };
+    document.addEventListener('click', focusOpener, true);
+    return () => document.removeEventListener('click', focusOpener, true);
+  }, []);
 
   useEffect(() => {
     const dialog = ref.current;

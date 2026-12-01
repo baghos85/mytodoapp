@@ -126,7 +126,7 @@ frontend/src/features/assistant/
 ## Budgets
 
 - Monthly **per user $2 while only the owner has access** (one limit, no separate owner limit), whole app **$10**. Before others get access: back to about $0.10 per user plus an own limit for the owner. Counted as cost from reported tokens; prices in configuration.
-- **Reserve** the worst case before each model call, **settle** afterwards. Failed and cancelled calls keep their reservation, except a busy provider (429/503) before any output, which is refunded. *To be confirmed by the owner:* the same for Anthropic's "overloaded" (529). Parallel requests must not bypass a limit.
+- **Reserve** the worst case before each model call, **settle** afterwards. Failed and cancelled calls keep their reservation, except a busy provider (429/503, or Anthropic's "overloaded" 529) before any output, which is refunded. Parallel requests must not bypass a limit.
 - Over the limit: a clear message with the reset date; the rest of the app keeps working. The UI shows a percentage, not money.
 - The allowance is looked up in one place, so paid plans can be added later.
 - Plus a per-user rate limit on the endpoint (10 per minute) and a spending limit at the provider, if available.
@@ -157,11 +157,11 @@ Each owner step is small. The code steps (L1 to 5b and 7a) are tested without a 
 | 5a | Endpoint group; Get and Clear conversation, status | Agent | 2, 3, 4b (summary text) | Other users' chats are never visible |
 | 5b | `SendMessage` | **Owner** | 2 (trim), 3 (access, budget), 4c | A failed or cancelled turn leaves a consistent conversation |
 | 6a | Claude client and connection: package `Anthropic.Foundry`, `ClaudeOptions`, Azure credential (managed identity; in Development the developer's Azure CLI sign-in, for 10), registration, and the "not configured" part of the access check | **Owner** | 3, 4c | No key anywhere; off when not configured; tests without network |
-| 6b | Foundry Bicep (guided), settings and secrets; includes the steps for the owner's one-time role change (ADR-032) and the owner's own role on the resource for 10 | **Owner** | 6a | Deployed but nobody allowed; version 2 confirmed as Azure-hosted |
+| 6b | Foundry Bicep (guided), settings and secrets; includes the steps for the owner's one-time role change (ADR-032) and the owner's own role on the resource for 10, which the owner assigns **by hand** (Bicep may assign it only to the API identity, ADR-032) | **Owner** | 6a | Deployed but nobody allowed; version 2 confirmed as Azure-hosted |
 | 7a | Streaming endpoint | **Owner** | 5a (group), 5b | Streams through nginx; 400, 401, 403, 409 and over-budget answers; two parallel sends: one runs |
 | 7b | Rate limit filter (10 per minute), service worker exclusion | Agent | 7a | 429 with `Retry-After` |
 | 8 | Chat screen | Agent | 5a, 7a | Accessible, mobile, Confirm card, data refreshes |
-| 9 | E2E with the fake model in compose, Privacy page | Agent | 6b (hosting confirmed), 7b, 8 | Journeys and axe pass; the Privacy text is live |
+| 9 | E2E with the fake model in compose, Privacy page | Agent | 6b (hosting confirmed), 7b, 8 | Journeys and axe pass; the Privacy text is live **with no bracketed placeholder published** |
 | 10 | Evals | Agent | 6b, 7a | Results by model, with cost |
 | 11 | **Privacy check, then switch on:** no bracket left in SPEC 11.15 or on the page (hosting, retention, training); only then the owner's id in the GitHub secret | **Owner** | 6b, 9 | The owner tries it before anyone else gets access |
 
@@ -171,7 +171,7 @@ Each owner step is small. The code steps (L1 to 5b and 7a) are tested without a 
 - **4b:** the same for tools that change data. `delete_task` only puts a question on the screen.
 - **4c:** put the library's loop around a fake model and turn what happens into our events. Each rule is one script for the fake, so one test.
 - **5b:** check, store the turn, pass the engine's events on, store the result in a `finally`.
-- **6a:** three small parts: an options class (names and limits from configuration), a credential (Azure proves who the API is, so there is no key), and the registration that puts Claude in as the last layer instead of the fake. The only logic is turning "provider is busy" into our own exception. Agents explain each part before it is written.
+- **6a:** three small parts: an options class (resource and model names from configuration; the limits are in `AssistantOptions`), a credential (Azure proves who the API is, so there is no key), and the registration that puts Claude in as the last layer instead of the fake. The only logic is turning "provider is busy" into our own exception. Agents explain each part before it is written.
 - **6b:** describe the Foundry resource, the model deployment (version pinned) and the role in Bicep, one resource at a time, each explained. Nothing is created by hand.
 - **7a:** one endpoint that hands the handler's stream to `TypedResults.ServerSentEvents`.
 
@@ -213,7 +213,7 @@ Each owner step is small. The code steps (L1 to 5b and 7a) are tested without a 
 
 SPEC 11 fills in what the first version left open. What a user or client would notice: one deletion card per turn; `toolCalled` once, after the tool ran; no heartbeats; a resend answers `409` and never runs again; reading and clearing the chat needs only sign-in; inputs over 100,000 bytes are refused; months are UTC; the rate limit counts per replica.
 
-The owner answered all questions on 2026-12-01. Not yet approved: the `CLAUDE.md` lines and the "To confirm" points listed in the PR (529 like 503, thinking off, where the organization details are kept).
+The owner answered all questions on 2026-12-01. The points left open in the docs PR are confirmed too: 529 like 503, thinking off, organization details in GitHub secrets.
 
 ## Out of scope for now
 

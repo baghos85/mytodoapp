@@ -720,6 +720,15 @@ describe('Offline and task dialog on a list', () => {
         expect(within(dialog).getByLabelText('List')).toHaveDisplayValue('Unavailable'),
       );
 
+      // Saving again without choosing a list: message at the field, nothing sent, text kept.
+      await user.keyboard('{Enter}');
+
+      const select = within(dialog).getByLabelText('List');
+      expect(select).toHaveAttribute('aria-invalid', 'true');
+      expect(select).toHaveAccessibleDescription('Choose another list.');
+      expect(select).toHaveFocus();
+      expect(title).toHaveValue('Typed');
+
       await user.keyboard('{Escape}');
 
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -727,6 +736,29 @@ describe('Offline and task dialog on a list', () => {
       expect(api.callsTo(write)).toHaveLength(1);
     },
   );
+
+  it('TaskDialog_CreateListGoneThenInboxChosen_CreatesTaskInInbox', async () => {
+    const lists = [inbox, workList];
+    const api = stubTaskApi([], { lists });
+    const { user, queryClient } = await renderList();
+    await user.click(screen.getByRole('button', { name: 'Add task' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New task' });
+    const select = within(dialog).getByLabelText('List');
+    await waitFor(() => expect(select).toHaveValue(workList.id));
+    lists.pop(); // deleted on another device
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.lists.all, exact: true }));
+    await user.type(within(dialog).getByLabelText('Title'), 'Typed{Enter}');
+    expect(select).toHaveAccessibleDescription('Choose another list.');
+    expect(select).toHaveFocus();
+
+    await user.selectOptions(select, inbox.id);
+    expect(select).not.toHaveAttribute('aria-invalid');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.callsTo(`POST /task-lists/${inbox.id}/tasks`)).toHaveLength(1);
+    expect(api.callsTo(`POST /task-lists/${workList.id}/tasks`)).toHaveLength(0);
+  });
 
   it('TaskDialog_RowClicked_OpensEditForThatTask', async () => {
     stubTaskApi([workTask({ title: 'Buy milk', notes: 'Oat' })]);

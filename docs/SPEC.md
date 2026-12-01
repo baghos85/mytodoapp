@@ -1157,7 +1157,7 @@ Off by default: with an empty list, nobody is allowed (checked by `IAssistantAcc
 | `TurnTimeoutSeconds` | `60` | 11.7; tests set it to 0 |
 | `UseFakeModel` | `false` | Development only (start-up fails elsewhere): a scripted `IChatClient`, every user allowed. For compose and E2E |
 
-The owner's user id is not a credential, but it should not be public, and a repository *variable* would appear in the public Actions logs. It is stored as a **GitHub secret** (masked in logs), passed to a `@secure()` Bicep parameter and kept as a Container Apps secret that the environment variable refers to. The organization name, country and industry that the Claude deployment in Bicep requires must not be in the public repository either; *proposed, to be confirmed by the owner:* GitHub secrets in the same way. Other users get access only after email verification exists, the limits above were lowered and ADR-032 was reconsidered.
+The owner's user id is not a credential, but it should not be public, and a repository *variable* would appear in the public Actions logs. It is stored as a **GitHub secret** (masked in logs), passed to a `@secure()` Bicep parameter and kept as a Container Apps secret that the environment variable refers to. The organization name, country and industry that the Claude deployment in Bicep requires must not be in the public repository either: GitHub secrets in the same way (owner, 2026-12-01). Other users get access only after email verification exists, the limits above were lowered and ADR-032 was reconsidered.
 
 ### 11.12 Security, logging, deletion
 **The model is not trusted.** Where that matters, and what protects us:

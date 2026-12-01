@@ -276,6 +276,31 @@ describe('DeleteAccountDialog', () => {
     expect(api.callsTo('DELETE /auth/me')).toHaveLength(1);
   });
 
+  it('DeleteAccountDialog_FailsWhileClosed_ForgetsPasswordAndError', async () => {
+    let finish: (response: Response) => void = () => undefined;
+    const api = accountApi({
+      'DELETE /auth/me': () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    });
+    const { user, queryClient } = await renderAccount();
+    const defaults = queryClient.getDefaultOptions();
+    queryClient.setDefaultOptions({ ...defaults, mutations: { ...defaults.mutations, gcTime: 0 } });
+    const dialog = await openDeleteDialog(user);
+    await user.type(within(dialog).getByLabelText('Password'), 'Wrong123');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+    await waitFor(() => expect(api.callsTo('DELETE /auth/me')).toHaveLength(1));
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await act(async () => finish(problem(400, { errors: { password: ['Incorrect password.'] } })));
+
+    // Nothing observes the failed delete, so the cache drops it and its password.
+    await waitFor(() => expect(queryClient.getMutationCache().getAll()).toHaveLength(0));
+    const reopened = await openDeleteDialog(user);
+    expect(within(reopened).queryByRole('alert')).not.toBeInTheDocument();
+  }, 15_000); // longer than `waitFor`, so a failure shows its assertion
+
   it('DeleteAccountDialog_204_ClearsAllCachedDataAndGoesToLoginWithMessage', async () => {
     const caches = stubCaches();
     const api = accountApi({ 'DELETE /auth/me': noContent });

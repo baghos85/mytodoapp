@@ -776,7 +776,7 @@ describe('TaskDialog', () => {
       expect(await within(confirm).findByRole('alert')).toHaveTextContent('Something went wrong');
       await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
       await waitFor(() => expect(deletes()).toHaveLength(2));
-    });
+    }, 15_000); // longer than `findBy*`, so a failure shows its assertion
 
     it('TaskDialog_PendingDeleteFailsWhileCancelled_ReopeningShowsTheErrorOnce', async () => {
       const { user, openConfirm, respond } = await cancelPendingDelete();
@@ -788,7 +788,7 @@ describe('TaskDialog', () => {
       // Seen and cancelled: the next confirmation starts clean.
       await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
       expect(within(await openConfirm()).queryByRole('alert')).not.toBeInTheDocument();
-    });
+    }, 15_000);
   });
 
   it('TaskDialog_DeleteCancelled_KeepsTaskAndEditDialog', async () => {

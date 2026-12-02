@@ -17,7 +17,7 @@ public sealed class TaskTools(ToolRunner runner, AssistantTurnContext turn)
     public const int MaxTasks = 50;
 
     [Description("Gets the user's lists.")]
-    public Task<object> GetListsAsync(CancellationToken ct) => runner.RunAsync(async services =>
+    public Task<object> GetListsAsync(CancellationToken ct) => runner.RunAsync("get_lists", async services =>
     {
         var handler = services.GetRequiredService<IQueryHandler<GetTaskListsQuery, TaskListCollectionDto>>();
         var lists = await handler.HandleAsync(new GetTaskListsQuery(), ct);
@@ -30,7 +30,7 @@ public sealed class TaskTools(ToolRunner runner, AssistantTurnContext turn)
     public Task<object> GetTasksAsync(
         [Description("Required: today, upcoming, completed or list.")] string? view = null,
         [Description("The id of the list. Required for the view 'list'.")] string? listId = null,
-        CancellationToken ct = default) => runner.RunAsync(async services =>
+        CancellationToken ct = default) => runner.RunAsync("get_lists", async services =>
         {
             TaskCollectionDto tasks;
             switch (view)

@@ -8,4 +8,7 @@ public sealed class AssistantTurnContext
 
     /// <summary>How many tools the model has asked for in this turn.</summary>
     public int ToolCalls { get; set; }
+
+    public Queue<AssistantEvent> Events { get; } = new();
+
 }

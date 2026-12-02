@@ -138,6 +138,7 @@ public sealed class TaskToolsTests : IDisposable
     private async Task<object> RunAsync(Guid userId, Func<TaskTools, Task<object>> call)
     {
         await using var services = new ServiceCollection()
+            .AddLogging()
             .AddApplication()
             .AddSingleton<TimeProvider>(_database.Time)
             .AddScoped<IAppDbContext>(_ => _database.CreateContext())

@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
+using MyTodoApp.Application.Assistant.Common;
 
 namespace MyTodoApp.Application.Common;
 
@@ -14,6 +15,9 @@ public static class DependencyInjection
     /// </summary>
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
+        services.AddScoped<AssistantTurnContext>();
+        services.AddScoped<ToolRunner>();
+        services.AddScoped<TaskTools>();
         return services.AddHandlersFromAssembly(typeof(DependencyInjection).Assembly);
     }
 

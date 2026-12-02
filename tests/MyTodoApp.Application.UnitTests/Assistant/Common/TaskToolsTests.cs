@@ -135,7 +135,21 @@ public sealed class TaskToolsTests : IDisposable
         Assert.Equal(more, result.More);
     }
 
-    private async Task<object> RunAsync(Guid userId, Func<TaskTools, Task<object>> call)
+    [Fact]
+    public async Task EachTool_Runs_ReportsItsOwnName()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        var events = new List<AssistantEvent>();
+        await RunAsync(userId, t => t.GetListsAsync(Ct), events);
+        await RunAsync(userId, t => t.GetTasksAsync("today", ct: Ct), events);
+
+        Assert.Equal(
+            [new ToolCalledEvent("get_lists", "succeeded"), new ToolCalledEvent("get_tasks", "succeeded")],
+            events);
+    }
+
+    private async Task<object> RunAsync(Guid userId, Func<TaskTools, Task<object>> call, List<AssistantEvent>? events = null)
     {
         await using var services = new ServiceCollection()
             .AddLogging()
@@ -145,8 +159,11 @@ public sealed class TaskToolsTests : IDisposable
             .AddScoped<ICurrentUser>(_ => new FakeCurrentUser(userId))
             .BuildServiceProvider();
         await using var request = services.CreateAsyncScope();
-        request.ServiceProvider.GetRequiredService<AssistantTurnContext>().TimeZone = "Europe/Paris";
+        var turn = request.ServiceProvider.GetRequiredService<AssistantTurnContext>();
+        turn.TimeZone = "Europe/Paris";
 
-        return await call(request.ServiceProvider.GetRequiredService<TaskTools>());
+        var result = await call(request.ServiceProvider.GetRequiredService<TaskTools>());
+        events?.AddRange(turn.Events);
+        return result;
     }
 }

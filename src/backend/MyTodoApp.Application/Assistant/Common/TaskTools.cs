@@ -30,7 +30,7 @@ public sealed class TaskTools(ToolRunner runner, AssistantTurnContext turn)
     public Task<object> GetTasksAsync(
         [Description("Required: today, upcoming, completed or list.")] string? view = null,
         [Description("The id of the list. Required for the view 'list'.")] string? listId = null,
-        CancellationToken ct = default) => runner.RunAsync("get_lists", async services =>
+        CancellationToken ct = default) => runner.RunAsync("get_tasks", async services =>
         {
             TaskCollectionDto tasks;
             switch (view)

@@ -4,6 +4,7 @@ using MyTodoApp.Application.Common;
 using MyTodoApp.Application.TaskLists.Common;
 using MyTodoApp.Application.TaskLists.GetTaskLists;
 using MyTodoApp.Application.Tasks.Common;
+using MyTodoApp.Application.Tasks.CompleteTask;
 using MyTodoApp.Application.Tasks.GetCompletedTasks;
 using MyTodoApp.Application.Tasks.GetListTasks;
 using MyTodoApp.Application.Tasks.GetTodayTasks;
@@ -65,6 +66,21 @@ public sealed class TaskTools(ToolRunner runner, AssistantTurnContext turn)
                 More: tasks.Truncated || tasks.Items.Count > MaxTasks);
         });
 
+    [Description("Marks one of the user's tasks as done.")]
+    public Task<object> CompleteTaskAsync(
+        [Description("Required: the id of the task.")] string? taskId = null) => runner.RunAsync("complete_task", async services =>
+        {
+            if (!Guid.TryParse(taskId, out var id))
+            {
+                return new ToolError("taskId is missing or not an id.");
+            }
+
+            // A write that has started is finished, even if the user leaves (SPEC 11.6).
+            var handler = services.GetRequiredService<ICommandHandler<CompleteTaskCommand>>();
+            await handler.HandleAsync(new CompleteTaskCommand(id), CancellationToken.None);
+            return new OkResult(true);
+        });
+
     private static TaskItem ToItem(TaskDto task) =>
         new(task.Id, task.Title, task.DueDate, task.Priority.ToString().ToLowerInvariant(), task.ListName);
 
@@ -85,3 +101,4 @@ public sealed record TasksResult(IReadOnlyList<TaskItem> Tasks, bool More);
 
 /// <summary>One task, with only what the model needs. Never the notes (SPEC 11.6).</summary>
 public sealed record TaskItem(Guid Id, string Title, DateOnly? DueDate, string Priority, string List);
+public sealed record OkResult(bool Ok);

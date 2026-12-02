@@ -149,6 +149,45 @@ public sealed class TaskToolsTests : IDisposable
             events);
     }
 
+    [Fact]
+    public async Task CompleteTask_OwnTask_MarksItDone()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var inbox = await _database.GetInboxAsync(userId, Ct);
+        var task = await _database.AddTaskAsync(userId, inbox.Id, Ct, title: "Pay rent");
+
+        var result = await RunAsync(userId, t => t.CompleteTaskAsync(task.Id.ToString()));
+
+        Assert.Equal(new OkResult(true), result);
+        Assert.True((await _database.FindTaskAsync(task.Id, Ct))!.IsCompleted);
+    }
+
+    [Fact]
+    public async Task CompleteTask_AnotherUsersTask_IsNotFoundAndStaysOpen()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var otherUserId = await _database.AddUserAsync(Ct);
+        var otherInbox = await _database.GetInboxAsync(otherUserId, Ct);
+        var task = await _database.AddTaskAsync(otherUserId, otherInbox.Id, Ct, title: "Secret");
+
+        var result = await RunAsync(userId, t => t.CompleteTaskAsync(task.Id.ToString()));
+
+        Assert.Equal(new ToolError("Task not found."), result);
+        Assert.False((await _database.FindTaskAsync(task.Id, Ct))!.IsCompleted);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Pay rent")]
+    public async Task CompleteTask_BadId_ReturnsAShortError(string? taskId)
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        var result = await RunAsync(userId, t => t.CompleteTaskAsync(taskId));
+
+        Assert.Equal(new ToolError("taskId is missing or not an id."), result);
+    }
+
     private async Task<object> RunAsync(Guid userId, Func<TaskTools, Task<object>> call, List<AssistantEvent>? events = null)
     {
         await using var services = new ServiceCollection()

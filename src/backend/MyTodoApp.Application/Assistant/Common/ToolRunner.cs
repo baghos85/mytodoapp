@@ -11,7 +11,8 @@ public sealed partial class ToolRunner(IServiceScopeFactory scopeFactory, Assist
 {
     public const int MaxCallsPerTurn = 5;
 
-    public async Task<object> RunAsync(string toolName, Func<IServiceProvider, Task<object>> tool)
+    public async Task<object> RunAsync(
+            string toolName, Func<IServiceProvider, Task<object>> tool, bool changesData = false)
     {
         ArgumentNullException.ThrowIfNull(tool);
 
@@ -42,6 +43,13 @@ public sealed partial class ToolRunner(IServiceScopeFactory scopeFactory, Assist
         {
             LogToolCall(toolName, status, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             turn.Events.Enqueue(new ToolCalledEvent(toolName, status));
+
+            // A write that succeeded: remember it, and tell the screen to load the data again (SPEC 11.5).
+            if (changesData && status == "succeeded")
+            {
+                turn.ActionsDone.Add(toolName);
+                turn.Events.Enqueue(new DataChangedEvent(["tasks", "lists"]));
+            }
         }
     }
 

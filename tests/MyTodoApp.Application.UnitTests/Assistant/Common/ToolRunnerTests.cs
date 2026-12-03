@@ -121,6 +121,53 @@ public sealed class ToolRunnerTests
         Assert.DoesNotContain("Secret", entry.Message);
     }
 
+    [Fact]
+    public async Task RunAsync_WriteSucceeds_TellsTheScreenAndRemembersIt()
+    {
+        var runner = CreateRunner();
+
+        await runner.RunAsync("complete_task", _ => Task.FromResult<object>("done"), changesData: true);
+
+        Assert.Collection(
+            _turn.Events,
+            e => Assert.Equal(new ToolCalledEvent("complete_task", "succeeded"), e),
+            e => Assert.Equal(["tasks", "lists"], Assert.IsType<DataChangedEvent>(e).Resources));
+        Assert.Equal(["complete_task"], _turn.ActionsDone);
+    }
+
+    [Fact]
+    public async Task RunAsync_WriteAnswersWithAnError_ChangesNothing()
+    {
+        var runner = CreateRunner();
+
+        await runner.RunAsync("complete_task", _ => Task.FromResult<object>(new ToolError("bad id")), changesData: true);
+
+        Assert.Equal([new ToolCalledEvent("complete_task", "failed")], _turn.Events);
+        Assert.Empty(_turn.ActionsDone);
+    }
+
+    [Fact]
+    public async Task RunAsync_WriteThrowsAnExpectedError_ChangesNothing()
+    {
+        var runner = CreateRunner();
+
+        await runner.RunAsync("complete_task", _ => throw new TaskListNotFoundException(), changesData: true);
+
+        Assert.Equal([new ToolCalledEvent("complete_task", "failed")], _turn.Events);
+        Assert.Empty(_turn.ActionsDone);
+    }
+
+    [Fact]
+    public async Task RunAsync_ReadTool_ChangesNothing()
+    {
+        var runner = CreateRunner();
+
+        await runner.RunAsync("get_lists", _ => Task.FromResult<object>("done"));
+
+        Assert.Equal([new ToolCalledEvent("get_lists", "succeeded")], _turn.Events);
+        Assert.Empty(_turn.ActionsDone);
+    }
+
     private ToolRunner CreateRunner() =>
         new(_services.GetRequiredService<IServiceScopeFactory>(), _turn, _logger);
 

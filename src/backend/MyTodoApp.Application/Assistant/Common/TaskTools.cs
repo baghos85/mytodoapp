@@ -79,7 +79,8 @@ public sealed class TaskTools(ToolRunner runner, AssistantTurnContext turn)
             var handler = services.GetRequiredService<ICommandHandler<CompleteTaskCommand>>();
             await handler.HandleAsync(new CompleteTaskCommand(id), CancellationToken.None);
             return new OkResult(true);
-        });
+        }, changesData: true);
+
 
     private static TaskItem ToItem(TaskDto task) =>
         new(task.Id, task.Title, task.DueDate, task.Priority.ToString().ToLowerInvariant(), task.ListName);

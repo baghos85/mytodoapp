@@ -11,4 +11,7 @@ public sealed class AssistantTurnContext
 
     public Queue<AssistantEvent> Events { get; } = new();
 
+    /// <summary>Names of the write tools that succeeded, in order (stored as ActionsDone).</summary>
+    public List<string> ActionsDone { get; } = [];
+
 }

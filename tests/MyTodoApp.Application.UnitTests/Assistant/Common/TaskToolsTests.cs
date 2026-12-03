@@ -188,6 +188,20 @@ public sealed class TaskToolsTests : IDisposable
         Assert.Equal(new ToolError("taskId is missing or not an id."), result);
     }
 
+    [Fact]
+    public async Task CompleteTask_OwnTask_TellsTheScreenToReload()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var inbox = await _database.GetInboxAsync(userId, Ct);
+        var task = await _database.AddTaskAsync(userId, inbox.Id, Ct, title: "Pay rent");
+
+        var events = new List<AssistantEvent>();
+        await RunAsync(userId, t => t.CompleteTaskAsync(task.Id.ToString()), events);
+
+        Assert.IsType<DataChangedEvent>(events.Last());
+    }
+
+
     private async Task<object> RunAsync(Guid userId, Func<TaskTools, Task<object>> call, List<AssistantEvent>? events = null)
     {
         await using var services = new ServiceCollection()

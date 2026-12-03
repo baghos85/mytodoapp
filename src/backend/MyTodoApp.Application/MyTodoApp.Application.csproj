@@ -11,7 +11,12 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
   </ItemGroup>
-
+  
+  <ItemGroup>
+    <!-- The assistant's instructions, built into the dll (SPEC 11.8). -->
+    <EmbeddedResource Include="Assistant\Common\assistant-system.md" LogicalName="assistant-system.md" />
+  </ItemGroup>
+  
   <ItemGroup>
     <InternalsVisibleTo Include="MyTodoApp.Application.UnitTests" />
   </ItemGroup>

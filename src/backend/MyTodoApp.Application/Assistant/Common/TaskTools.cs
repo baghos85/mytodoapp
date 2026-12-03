@@ -33,6 +33,7 @@ public sealed class TaskTools(ToolRunner runner, AssistantTurnContext turn)
         AIFunctionFactory.Create(CompleteTaskAsync, "complete_task"),
         AIFunctionFactory.Create(DeleteTaskAsync, "delete_task"),
     ];
+
     [Description("Gets the user's lists.")]
     public Task<object> GetListsAsync(CancellationToken ct) => runner.RunAsync("get_lists", async services =>
     {

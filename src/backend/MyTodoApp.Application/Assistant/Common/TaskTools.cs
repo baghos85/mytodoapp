@@ -209,6 +209,28 @@ public sealed class TaskTools(ToolRunner runner, AssistantTurnContext turn)
             return new OkResult(true);
         }, changesData: true);
 
+
+    [Description("Asks the user to confirm deleting one of their tasks. It never deletes: the user presses Delete or Cancel.")]
+    public Task<object> DeleteTaskAsync(
+        [Description("Required: the id of the task.")] string? taskId = null,
+        CancellationToken ct = default) => runner.RunAsync("delete_task", async services =>
+        {
+            if (!Guid.TryParse(taskId, out var id))
+            {
+                return new ToolError("taskId is missing or not an id.");
+            }
+
+            if (turn.ConfirmTaskId is not null)
+            {
+                return new ToolError("Only one deletion at a time.");
+            }
+
+            // Reading the task checks that it is the user's. The card's text comes from it, never from the model.
+            var task = await QueryAsync<GetTaskQuery, TaskDto>(services, new GetTaskQuery(id), ct);
+            turn.ConfirmTaskId = task.Id;
+            turn.Events.Enqueue(new ConfirmationRequiredEvent("deleteTask", task.Id, DeleteSummary.For(task)));
+            return new DeleteResult(ConfirmationShown: true, Deleted: false);
+        });
     private static async Task<Guid> FindInboxIdAsync(IServiceProvider services)
     {
         var lists = await QueryAsync<GetTaskListsQuery, TaskListCollectionDto>(
@@ -252,3 +274,6 @@ public sealed record OkResult(bool Ok);
 
 /// <summary>Result of <c>create_task</c>.</summary>
 public sealed record CreatedTaskResult(Guid Id, string Title, DateOnly? DueDate, string List);
+
+/// <summary>Result of <c>delete_task</c>: the card is shown, nothing is deleted yet.</summary>
+public sealed record DeleteResult(bool ConfirmationShown, bool Deleted);

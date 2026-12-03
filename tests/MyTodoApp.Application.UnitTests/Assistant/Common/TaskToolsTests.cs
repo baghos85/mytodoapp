@@ -379,6 +379,72 @@ public sealed class TaskToolsTests : IDisposable
         Assert.Equal(new ToolError(expected), result);
     }
 
+    [Fact]
+    public async Task DeleteTask_OwnTask_ShowsTheCardButDeletesNothing()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var list = await _database.AddListAsync(userId, "Groceries", Ct);
+        var task = await _database.AddTaskAsync(userId, list.Id, Ct, title: "Buy milk", dueDate: Today);
+
+        var events = new List<AssistantEvent>();
+        var result = await RunAsync(userId, t => t.DeleteTaskAsync(task.Id.ToString(), Ct), events);
+
+        Assert.Equal(new DeleteResult(ConfirmationShown: true, Deleted: false), result);
+        Assert.NotNull(await _database.FindTaskAsync(task.Id, Ct));
+        Assert.Equal(
+            new ConfirmationRequiredEvent("deleteTask", task.Id, "Delete \"Buy milk\" (Groceries, due 2026-11-27)?"),
+            Assert.Single(events.OfType<ConfirmationRequiredEvent>()));
+        Assert.DoesNotContain(events, e => e is DataChangedEvent);
+    }
+
+    [Fact]
+    public async Task DeleteTask_SecondInOneTurn_IsRefused()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var inbox = await _database.GetInboxAsync(userId, Ct);
+        var first = await _database.AddTaskAsync(userId, inbox.Id, Ct, title: "First");
+        var second = await _database.AddTaskAsync(userId, inbox.Id, Ct, title: "Second");
+
+        var events = new List<AssistantEvent>();
+        var result = await RunAsync(
+            userId,
+            async t =>
+            {
+                await t.DeleteTaskAsync(first.Id.ToString(), Ct);
+                return await t.DeleteTaskAsync(second.Id.ToString(), Ct);
+            },
+            events);
+
+        Assert.Equal(new ToolError("Only one deletion at a time."), result);
+        Assert.Equal(first.Id, Assert.Single(events.OfType<ConfirmationRequiredEvent>()).TaskId);
+    }
+
+    [Fact]
+    public async Task DeleteTask_AnotherUsersTask_IsNotFoundAndShowsNoCard()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var otherUserId = await _database.AddUserAsync(Ct);
+        var otherInbox = await _database.GetInboxAsync(otherUserId, Ct);
+        var task = await _database.AddTaskAsync(otherUserId, otherInbox.Id, Ct, title: "Secret");
+
+        var events = new List<AssistantEvent>();
+        var result = await RunAsync(userId, t => t.DeleteTaskAsync(task.Id.ToString(), Ct), events);
+
+        Assert.Equal(new ToolError("Task not found."), result);
+        Assert.DoesNotContain(events, e => e is ConfirmationRequiredEvent);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Buy milk")]
+    public async Task DeleteTask_BadId_ReturnsAShortError(string? taskId)
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        var result = await RunAsync(userId, t => t.DeleteTaskAsync(taskId, Ct));
+
+        Assert.Equal(new ToolError("taskId is missing or not an id."), result);
+    }
     private async Task<object> RunAsync(Guid userId, Func<TaskTools, Task<object>> call, List<AssistantEvent>? events = null)
     {
         await using var services = new ServiceCollection()

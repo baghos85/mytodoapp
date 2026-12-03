@@ -14,4 +14,7 @@ public sealed class AssistantTurnContext
     /// <summary>Names of the write tools that succeeded, in order (stored as ActionsDone).</summary>
     public List<string> ActionsDone { get; } = [];
 
+    public Guid? ConfirmTaskId { get; set; }
+
+
 }

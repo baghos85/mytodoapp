@@ -2,7 +2,7 @@
 
 A TODO web app (user accounts, lists, tasks with title / due date / done; filters for today, upcoming and completed), responsive and installable as a PWA. It is built by AI agents, coordinated through GitHub, and deployed to Azure. Exception: the owner writes the core of the AI assistant and its AI connection (ADR-031). Agents explain and review there, and write core code only when the owner asks.
 
-**Before starting any task, read:** `docs/SPEC.md` (what we build), `docs/DECISIONS.md` (why things are the way they are) and `docs/LEARNINGS.md` (mistakes not to repeat).
+**Before starting any task, read:** `docs/SPEC.md` (what we build), `docs/DECISIONS.md` (why things are the way they are) and `docs/LEARNINGS.md` (mistakes not to repeat). `docs/ARCHITECTURE.md` is the one-page map of the system: update it in the same PR when a change alters the big picture (a new Azure resource or container, the request flow, the deploy order).
 
 ## Stack
 

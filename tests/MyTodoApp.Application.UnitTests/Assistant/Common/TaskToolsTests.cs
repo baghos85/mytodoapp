@@ -4,6 +4,7 @@ using MyTodoApp.Application.Common;
 using MyTodoApp.Application.UnitTests.Common;
 using MyTodoApp.Application.UnitTests.TaskLists.Common;
 using MyTodoApp.Application.UnitTests.Tasks.Common;
+using MyTodoApp.Domain.Tasks;
 
 namespace MyTodoApp.Application.UnitTests.Assistant.Common;
 
@@ -199,6 +200,81 @@ public sealed class TaskToolsTests : IDisposable
         await RunAsync(userId, t => t.CompleteTaskAsync(task.Id.ToString()), events);
 
         Assert.IsType<DataChangedEvent>(events.Last());
+    }
+
+    [Fact]
+    public async Task CreateTask_OnlyATitle_GoesToTheInbox()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var inbox = await _database.GetInboxAsync(userId, Ct);
+
+        var events = new List<AssistantEvent>();
+        var result = Assert.IsType<CreatedTaskResult>(
+            await RunAsync(userId, t => t.CreateTaskAsync("Pay rent"), events));
+
+        Assert.Equal("Pay rent", result.Title);
+        Assert.Equal("Inbox", result.List);
+        var task = await _database.FindTaskAsync(result.Id, Ct);
+        Assert.Equal(inbox.Id, task!.ListId);
+        Assert.Equal(TaskPriority.Medium, task.Priority);
+        Assert.Null(task.DueDate);
+        Assert.IsType<DataChangedEvent>(events.Last());
+    }
+
+    [Fact]
+    public async Task CreateTask_AllValues_StoresThem()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var list = await _database.AddListAsync(userId, "Groceries", Ct);
+
+        var result = Assert.IsType<CreatedTaskResult>(await RunAsync(
+            userId, t => t.CreateTaskAsync("Buy milk", list.Id.ToString(), "2026-12-04", "High", "Oat milk")));
+
+        Assert.Equal(new CreatedTaskResult(result.Id, "Buy milk", new DateOnly(2026, 12, 4), "Groceries"), result);
+        var task = await _database.FindTaskAsync(result.Id, Ct);
+        Assert.Equal(list.Id, task!.ListId);
+        Assert.Equal(TaskPriority.High, task.Priority);
+        Assert.Equal("Oat milk", task.Notes);
+    }
+
+    [Fact]
+    public async Task CreateTask_AnotherUsersList_IsNotFoundAndCreatesNothing()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var otherUserId = await _database.AddUserAsync(Ct);
+        var otherList = await _database.AddListAsync(otherUserId, "Secret", Ct);
+
+        var result = await RunAsync(userId, t => t.CreateTaskAsync("Sneaky", otherList.Id.ToString()));
+
+        Assert.Equal(new ToolError("List not found."), result);
+        await using var context = _database.CreateContext();
+        Assert.Empty(context.Tasks);
+    }
+
+    [Theory]
+    [InlineData(null, null, null, null, "title is missing.")]
+    [InlineData("  ", null, null, null, "title is missing.")]
+    [InlineData("Pay rent", "Groceries", null, null, "listId is not an id.")]
+    [InlineData("Pay rent", null, "tomorrow", null, "dueDate must be YYYY-MM-DD.")]
+    [InlineData("Pay rent", null, null, "urgent", "priority must be low, medium or high.")]
+    public async Task CreateTask_BadValue_ReturnsAShortError(
+        string? title, string? listId, string? dueDate, string? priority, string expected)
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        var result = await RunAsync(userId, t => t.CreateTaskAsync(title, listId, dueDate, priority));
+
+        Assert.Equal(new ToolError(expected), result);
+    }
+
+    [Fact]
+    public async Task CreateTask_DateOutOfRange_ReturnsTheDomainMessage()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        var result = await RunAsync(userId, t => t.CreateTaskAsync("Pay rent", dueDate: "1999-12-31"));
+
+        Assert.IsType<ToolError>(result);
     }
 
 

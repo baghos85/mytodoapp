@@ -1,14 +1,17 @@
 using System.ComponentModel;
+using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using MyTodoApp.Application.Common;
 using MyTodoApp.Application.TaskLists.Common;
 using MyTodoApp.Application.TaskLists.GetTaskLists;
 using MyTodoApp.Application.Tasks.Common;
 using MyTodoApp.Application.Tasks.CompleteTask;
+using MyTodoApp.Application.Tasks.CreateTask;
 using MyTodoApp.Application.Tasks.GetCompletedTasks;
 using MyTodoApp.Application.Tasks.GetListTasks;
 using MyTodoApp.Application.Tasks.GetTodayTasks;
 using MyTodoApp.Application.Tasks.GetUpcomingTasks;
+using MyTodoApp.Domain.Tasks;
 
 namespace MyTodoApp.Application.Assistant.Common;
 
@@ -82,6 +85,78 @@ public sealed class TaskTools(ToolRunner runner, AssistantTurnContext turn)
         }, changesData: true);
 
 
+    [Description("Creates a task for the user. Without a list it goes to the Inbox.")]
+    public Task<object> CreateTaskAsync(
+        [Description("Required: the title.")] string? title = null,
+        [Description("The id of a list from get_lists. Leave it out for the Inbox.")] string? listId = null,
+        [Description("The due date, YYYY-MM-DD.")] string? dueDate = null,
+        [Description("low, medium or high. Default: medium.")] string? priority = null,
+        [Description("Notes, only if the user gave some.")] string? notes = null) => runner.RunAsync("create_task", async services =>
+        {
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                return new ToolError("title is missing.");
+            }
+
+            Guid? givenListId = null;
+            if (listId is not null)
+            {
+                if (!Guid.TryParse(listId, out var parsedListId))
+                {
+                    return new ToolError("listId is not an id.");
+                }
+
+                givenListId = parsedListId;
+            }
+
+            DateOnly? due = null;
+            if (dueDate is not null)
+            {
+                if (!TryParseDate(dueDate, out var parsedDue))
+                {
+                    return new ToolError("dueDate must be YYYY-MM-DD.");
+                }
+
+                due = parsedDue;
+            }
+
+            var taskPriority = TaskPriority.Medium;
+            if (priority is not null)
+            {
+                if (ParsePriority(priority) is not { } parsedPriority)
+                {
+                    return new ToolError("priority must be low, medium or high.");
+                }
+
+                taskPriority = parsedPriority;
+            }
+
+            // A write that has started is finished, even if the user leaves (SPEC 11.6).
+            var targetListId = givenListId ?? await FindInboxIdAsync(services);
+            var handler = services.GetRequiredService<ICommandHandler<CreateTaskCommand, TaskDto>>();
+            var task = await handler.HandleAsync(
+                new CreateTaskCommand(targetListId, title, notes, due, taskPriority), CancellationToken.None);
+            return new CreatedTaskResult(task.Id, task.Title, task.DueDate, task.ListName);
+        }, changesData: true);
+
+    private static async Task<Guid> FindInboxIdAsync(IServiceProvider services)
+    {
+        var lists = await QueryAsync<GetTaskListsQuery, TaskListCollectionDto>(
+            services, new GetTaskListsQuery(), CancellationToken.None);
+        return lists.Items.Single(l => l.IsDefault).Id;
+    }
+
+    private static bool TryParseDate(string value, out DateOnly date) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+
+    private static TaskPriority? ParsePriority(string value) => value.ToLowerInvariant() switch
+    {
+        "low" => TaskPriority.Low,
+        "medium" => TaskPriority.Medium,
+        "high" => TaskPriority.High,
+        _ => null,
+    };
+
     private static TaskItem ToItem(TaskDto task) =>
         new(task.Id, task.Title, task.DueDate, task.Priority.ToString().ToLowerInvariant(), task.ListName);
 
@@ -102,4 +177,8 @@ public sealed record TasksResult(IReadOnlyList<TaskItem> Tasks, bool More);
 
 /// <summary>One task, with only what the model needs. Never the notes (SPEC 11.6).</summary>
 public sealed record TaskItem(Guid Id, string Title, DateOnly? DueDate, string Priority, string List);
+
 public sealed record OkResult(bool Ok);
+
+/// <summary>Result of <c>create_task</c>.</summary>
+public sealed record CreatedTaskResult(Guid Id, string Title, DateOnly? DueDate, string List);

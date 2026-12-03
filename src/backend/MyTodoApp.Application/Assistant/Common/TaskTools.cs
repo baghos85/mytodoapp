@@ -9,8 +9,10 @@ using MyTodoApp.Application.Tasks.CompleteTask;
 using MyTodoApp.Application.Tasks.CreateTask;
 using MyTodoApp.Application.Tasks.GetCompletedTasks;
 using MyTodoApp.Application.Tasks.GetListTasks;
+using MyTodoApp.Application.Tasks.GetTask;
 using MyTodoApp.Application.Tasks.GetTodayTasks;
 using MyTodoApp.Application.Tasks.GetUpcomingTasks;
+using MyTodoApp.Application.Tasks.UpdateTask;
 using MyTodoApp.Domain.Tasks;
 
 namespace MyTodoApp.Application.Assistant.Common;
@@ -137,6 +139,74 @@ public sealed class TaskTools(ToolRunner runner, AssistantTurnContext turn)
             var task = await handler.HandleAsync(
                 new CreateTaskCommand(targetListId, title, notes, due, taskPriority), CancellationToken.None);
             return new CreatedTaskResult(task.Id, task.Title, task.DueDate, task.ListName);
+        }, changesData: true);
+
+    [Description("Changes one of the user's tasks. Only the values given change; everything else stays as it is.")]
+    public Task<object> UpdateTaskAsync(
+        [Description("Required: the id of the task.")] string? taskId = null,
+        [Description("A new title.")] string? title = null,
+        [Description("A new due date, YYYY-MM-DD.")] string? dueDate = null,
+        [Description("true to remove the due date.")] bool? clearDueDate = null,
+        [Description("low, medium or high.")] string? priority = null,
+        [Description("The id of a list from get_lists, to move the task there.")] string? listId = null) => runner.RunAsync("update_task", async services =>
+        {
+            if (!Guid.TryParse(taskId, out var id))
+            {
+                return new ToolError("taskId is missing or not an id.");
+            }
+
+            Guid? newListId = null;
+            if (listId is not null)
+            {
+                if (!Guid.TryParse(listId, out var parsedListId))
+                {
+                    return new ToolError("listId is not an id.");
+                }
+
+                newListId = parsedListId;
+            }
+
+            DateOnly? newDue = null;
+            if (dueDate is not null)
+            {
+                if (!TryParseDate(dueDate, out var parsedDue))
+                {
+                    return new ToolError("dueDate must be YYYY-MM-DD.");
+                }
+
+                newDue = parsedDue;
+            }
+
+            if (newDue is not null && clearDueDate == true)
+            {
+                return new ToolError("Give dueDate or clearDueDate, not both.");
+            }
+
+            TaskPriority? newPriority = null;
+            if (priority is not null)
+            {
+                if (ParsePriority(priority) is not { } parsedPriority)
+                {
+                    return new ToolError("priority must be low, medium or high.");
+                }
+
+                newPriority = parsedPriority;
+            }
+
+            // UpdateTask replaces every field: read the task first and keep what was not given, and always the notes.
+            var current = await QueryAsync<GetTaskQuery, TaskDto>(services, new GetTaskQuery(id), CancellationToken.None);
+            var command = new UpdateTaskCommand(
+                id,
+                title ?? current.Title,
+                current.Notes,
+                clearDueDate == true ? null : newDue ?? current.DueDate,
+                newPriority ?? current.Priority,
+                newListId ?? current.ListId);
+
+            // A write that has started is finished, even if the user leaves (SPEC 11.6).
+            var handler = services.GetRequiredService<ICommandHandler<UpdateTaskCommand>>();
+            await handler.HandleAsync(command, CancellationToken.None);
+            return new OkResult(true);
         }, changesData: true);
 
     private static async Task<Guid> FindInboxIdAsync(IServiceProvider services)

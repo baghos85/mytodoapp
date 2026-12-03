@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using MyTodoApp.Application.Assistant.Common;
 using MyTodoApp.Application.Common;
@@ -445,6 +446,61 @@ public sealed class TaskToolsTests : IDisposable
 
         Assert.Equal(new ToolError("taskId is missing or not an id."), result);
     }
+
+    [Fact]
+    public async Task CreateAITools_Always_OffersTheSixToolsWithDescriptions()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        IList<AITool> tools = [];
+        await RunAsync(userId, t => Task.FromResult<object>(tools = t.CreateAITools()));
+
+        Assert.Equal(
+            ["get_lists", "get_tasks", "create_task", "update_task", "complete_task", "delete_task"],
+            tools.Select(tool => tool.Name));
+        Assert.All(tools, tool => Assert.False(string.IsNullOrWhiteSpace(tool.Description)));
+    }
+
+    [Fact]
+    public async Task CreateAITools_Always_NoParameterIsRequiredOrACancellationToken()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        IList<AITool> tools = [];
+        await RunAsync(userId, t => Task.FromResult<object>(tools = t.CreateAITools()));
+
+        Assert.All(tools.Cast<AIFunction>(), tool =>
+        {
+            Assert.False(tool.JsonSchema.TryGetProperty("required", out _), tool.Name);
+            var parameters = tool.JsonSchema.GetProperty("properties").EnumerateObject().Select(p => p.Name);
+            Assert.DoesNotContain("ct", parameters);
+        });
+    }
+
+    [Theory]
+    [InlineData("get_lists", "succeeded")]
+    [InlineData("get_tasks", "failed")]
+    [InlineData("create_task", "failed")]
+    [InlineData("update_task", "failed")]
+    [InlineData("complete_task", "failed")]
+    [InlineData("delete_task", "failed")]
+    public async Task CreateAITools_CalledWithoutArguments_RunsItsOwnChecks(string name, string status)
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        var events = new List<AssistantEvent>();
+        await RunAsync(
+            userId,
+            async t =>
+            {
+                var tool = t.CreateAITools().Cast<AIFunction>().Single(tool => tool.Name == name);
+                return await tool.InvokeAsync(new AIFunctionArguments(), Ct) ?? "";
+            },
+            events);
+
+        Assert.Equal([new ToolCalledEvent(name, status)], events);
+    }
+
     private async Task<object> RunAsync(Guid userId, Func<TaskTools, Task<object>> call, List<AssistantEvent>? events = null)
     {
         await using var services = new ServiceCollection()

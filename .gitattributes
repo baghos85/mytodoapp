@@ -8,3 +8,6 @@
 
 # Every PR may append a line to the learnings log; the built-in union driver keeps both sides' lines instead of conflicting.
 docs/LEARNINGS.md merge=union
+
+# Markdown, including the embedded assistant prompt: always LF.
+*.md text eol=lf

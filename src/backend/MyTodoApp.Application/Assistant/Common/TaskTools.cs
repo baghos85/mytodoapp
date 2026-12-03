@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using MyTodoApp.Application.Common;
 using MyTodoApp.Application.TaskLists.Common;
@@ -21,6 +22,17 @@ namespace MyTodoApp.Application.Assistant.Common;
 public sealed class TaskTools(ToolRunner runner, AssistantTurnContext turn)
 {
     public const int MaxTasks = 50;
+
+    /// <summary>The tools offered to the model, with the names it sees (SPEC 11.6).</summary>
+    public IList<AITool> CreateAITools() =>
+    [
+        AIFunctionFactory.Create(GetListsAsync, "get_lists"),
+        AIFunctionFactory.Create(GetTasksAsync, "get_tasks"),
+        AIFunctionFactory.Create(CreateTaskAsync, "create_task"),
+        AIFunctionFactory.Create(UpdateTaskAsync, "update_task"),
+        AIFunctionFactory.Create(CompleteTaskAsync, "complete_task"),
+        AIFunctionFactory.Create(DeleteTaskAsync, "delete_task"),
+    ];
 
     [Description("Gets the user's lists.")]
     public Task<object> GetListsAsync(CancellationToken ct) => runner.RunAsync("get_lists", async services =>

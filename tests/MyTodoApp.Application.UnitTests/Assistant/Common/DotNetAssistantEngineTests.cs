@@ -1,0 +1,153 @@
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
+using MyTodoApp.Application.Assistant.Common;
+using MyTodoApp.Application.Common;
+using MyTodoApp.Application.UnitTests.Common;
+using MyTodoApp.Application.UnitTests.TaskLists.Common;
+using MyTodoApp.Application.UnitTests.Tasks.Common;
+
+namespace MyTodoApp.Application.UnitTests.Assistant.Common;
+
+public sealed class DotNetAssistantEngineTests : IDisposable
+{
+    private readonly SqliteTestDatabase _database = new();
+    private readonly CapturingLogger<DotNetAssistantEngine> _logger = new();
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public void Dispose() => _database.Dispose();
+
+    [Fact]
+    public async Task RunAsync_ModelAnswersWithText_StreamsIt()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var model = new FakeChatClient(new ChatMessage(ChatRole.Assistant, "Hello!"));
+
+        var events = await RunAsync(userId, model, "Hi", Ct);
+
+        Assert.Equal([new TextDeltaEvent("Hello!")], events);
+    }
+
+    [Fact]
+    public async Task RunAsync_AnyTurn_SendsPromptHistoryAndMessageInOrder()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var model = new FakeChatClient(new ChatMessage(ChatRole.Assistant, "Fine."));
+        ChatMessage[] history =
+        [
+            new(ChatRole.User, "Earlier question"),
+            new(ChatRole.Assistant, "Earlier answer"),
+        ];
+
+        await RunAsync(userId, model, "How are you?", Ct, history);
+
+        var sent = Assert.Single(model.Requests);
+        Assert.Equal([ChatRole.System, ChatRole.User, ChatRole.Assistant, ChatRole.User], sent.Select(m => m.Role));
+        Assert.EndsWith("Today is Friday, 2026-11-27 (time zone Europe/Paris).", sent[0].Text);
+        Assert.Equal(["Earlier question", "Earlier answer", "How are you?"], sent.Skip(1).Select(m => m.Text));
+    }
+
+    [Fact]
+    public async Task RunAsync_AnyTurn_OffersTheToolsWithItsLimits()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var model = new FakeChatClient(new ChatMessage(ChatRole.Assistant, "Fine."));
+
+        await RunAsync(userId, model, "Hi", Ct);
+
+        var options = Assert.Single(model.Options);
+        Assert.Equal(6, options!.Tools!.Count);
+        Assert.Equal(1_000, options.MaxOutputTokens);
+        Assert.Equal(ReasoningEffort.None, options.Reasoning!.Effort);
+    }
+
+    [Fact]
+    public async Task RunAsync_ModelUsesATool_ReportsItBeforeTheAnswer()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var model = new FakeChatClient(
+            new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call-1", "get_lists")]),
+            new ChatMessage(ChatRole.Assistant, "You have one list."));
+
+        var events = await RunAsync(userId, model, "Which lists do I have?", Ct);
+
+        Assert.Equal(
+            [new ToolCalledEvent("get_lists", "succeeded"), new TextDeltaEvent("You have one list.")],
+            events);
+    }
+
+    [Fact]
+    public async Task RunAsync_ModelFailsAfterAWrite_KeepsTheWriteAndEndsWithOneError()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var inbox = await _database.GetInboxAsync(userId, Ct);
+        var task = await _database.AddTaskAsync(userId, inbox.Id, Ct, title: "Pay rent");
+        var call = new FunctionCallContent(
+            "call-1", "complete_task", new Dictionary<string, object?> { ["taskId"] = task.Id.ToString() });
+        var model = new FakeChatClient(new ChatMessage(ChatRole.Assistant, [call]))
+        {
+            FailWhenDone = new InvalidOperationException("Secret: Pay rent"),
+        };
+
+        var events = await RunAsync(userId, model, "I paid the rent", Ct);
+
+        Assert.Collection(
+            events,
+            e => Assert.Equal(new ToolCalledEvent("complete_task", "succeeded"), e),
+            e => Assert.IsType<DataChangedEvent>(e),
+            e => Assert.Equal(
+                new ErrorEvent("Something went wrong", "Anything already done stays done. Please try again."), e));
+        Assert.True((await _database.FindTaskAsync(task.Id, Ct))!.IsCompleted);
+    }
+
+    [Fact]
+    public async Task RunAsync_ModelFails_LogsTheTypeButNoContent()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var model = new FakeChatClient { FailWhenDone = new InvalidOperationException("Secret: Pay rent") };
+
+        await RunAsync(userId, model, "Secret question", Ct);
+
+        var entry = Assert.Single(_logger.Entries);
+        Assert.Equal("InvalidOperationException", entry.Property("ExceptionType"));
+        Assert.DoesNotContain("Secret", entry.Message);
+    }
+
+    [Fact]
+    public async Task RunAsync_Cancelled_ThrowsInsteadOfAnError()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var model = new FakeChatClient(new ChatMessage(ChatRole.Assistant, "Too late."));
+        using var stop = new CancellationTokenSource();
+        await stop.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RunAsync(userId, model, "Hi", stop.Token));
+    }
+
+    private async Task<List<AssistantEvent>> RunAsync(
+        Guid userId, FakeChatClient model, string message, CancellationToken ct, IReadOnlyList<ChatMessage>? history = null)
+    {
+        await using var services = new ServiceCollection()
+            .AddLogging()
+            .AddApplication()
+            .AddSingleton<TimeProvider>(_database.Time)
+            .AddScoped<IAppDbContext>(_ => _database.CreateContext())
+            .AddScoped<ICurrentUser>(_ => new FakeCurrentUser(userId))
+            .BuildServiceProvider();
+        await using var request = services.CreateAsyncScope();
+        var turn = request.ServiceProvider.GetRequiredService<AssistantTurnContext>();
+        turn.TimeZone = "Europe/Paris";
+
+        using var chat = model.AsBuilder().UseFunctionInvocation().Build();
+        var engine = new DotNetAssistantEngine(
+            chat, request.ServiceProvider.GetRequiredService<TaskTools>(), turn, _database.Time, _logger);
+
+        var events = new List<AssistantEvent>();
+        await foreach (var assistantEvent in engine.RunAsync(history ?? [], message, ct))
+        {
+            events.Add(assistantEvent);
+        }
+
+        return events;
+    }
+}

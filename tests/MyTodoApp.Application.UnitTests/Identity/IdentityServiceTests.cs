@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MyTodoApp.Application.UnitTests.Common;
+using MyTodoApp.Domain.Assistant;
 using MyTodoApp.Domain.Common;
 using MyTodoApp.Domain.TaskLists;
 using MyTodoApp.Domain.Tasks;
@@ -131,6 +132,26 @@ public sealed class IdentityServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DeleteUserAndDataAsync_UserWithAssistantTurns_DeletesThemAndNotOtherUsers()
+    {
+        var userId = await CreateUserAsync("ada@example.com");
+        var otherId = await CreateUserAsync("grace@example.com");
+        await AddTurnsAsync(userId);
+        await AddTurnsAsync(otherId);
+
+        await InScopeAsync(async service =>
+        {
+            await service.DeleteUserAndDataAsync(userId, Ct);
+            return true;
+        });
+
+        await using var context = _database.CreateContext();
+        Assert.False(await context.Users.AnyAsync(u => u.Id == userId, Ct));
+        Assert.False(await context.AssistantTurns.AnyAsync(t => t.UserId == userId, Ct));
+        Assert.Equal(2, await context.AssistantTurns.CountAsync(t => t.UserId == otherId, Ct));
+    }
+
+    [Fact]
     public async Task DeleteUserAndDataAsync_UnknownUser_DeletesNothing()
     {
         var userId = await CreateUserAsync("ada@example.com");
@@ -219,6 +240,17 @@ public sealed class IdentityServiceTests : IDisposable
         context.Tasks.AddRange(
             TodoTask.Create(userId, list.Id, "Milk", null, null, TaskPriority.Medium, now),
             TodoTask.Create(userId, inbox.Id, "Call Bob", null, null, TaskPriority.Medium, now));
+        await context.SaveChangesAsync(Ct);
+    }
+
+    // Adds a finished turn and a running one.
+    private async Task AddTurnsAsync(Guid userId)
+    {
+        await using var context = _database.CreateContext();
+        var now = _database.Time.GetUtcNow();
+        var finished = AssistantTurn.Start(userId, Guid.CreateVersion7(), "Add milk", now);
+        finished.Finish(AssistantTurnStatus.Completed);
+        context.AssistantTurns.AddRange(finished, AssistantTurn.Start(userId, Guid.CreateVersion7(), "And bread", now));
         await context.SaveChangesAsync(Ct);
     }
 

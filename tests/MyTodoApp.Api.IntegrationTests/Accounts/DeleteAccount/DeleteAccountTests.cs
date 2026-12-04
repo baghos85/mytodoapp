@@ -239,6 +239,12 @@ public sealed class DeleteAccountTests(ApiFactory factory) : IClassFixture<ApiFa
         3,
         3)]
     [InlineData("AspNetUsers", "UPDATE AspNetUsers SET ConcurrencyStamp = NEWID() WHERE Id = @userId", 3, 2)]
+    [InlineData(
+        "AspNetUsers",
+        "INSERT INTO AssistantTurns (Id, UserId, ClientMessageId, UserText, AssistantText, ActionsDone, Status, CreatedAt) "
+            + "VALUES (NEWID(), @userId, NEWID(), N'Hi', N'', N'', 2, SYSUTCDATETIME())",
+        3,
+        2)]
     public async Task DeleteMe_DataChangedOnAnotherDeviceMeanwhile_Returns409DeletesNothingAndKeepsSession(
         string beforeDeleteFrom, string otherDeviceSql, int expectedTasks, int expectedLists)
     {

@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using MyTodoApp.Domain.Assistant;
 using MyTodoApp.Domain.TaskLists;
 using MyTodoApp.Domain.Tasks;
 
@@ -16,12 +17,14 @@ public interface IAppDbContext
 
     DbSet<TodoTask> Tasks { get; }
 
+    DbSet<AssistantTurn> AssistantTurns { get; }
+
     /// <summary>
     /// Saves all changes in one transaction. A unique index violation (e.g. a concurrent duplicate list name)
     /// throws <see cref="Domain.Common.ConflictException"/>. Outside <see cref="ExecuteInTransactionAsync"/>, if the row
     /// that fails is a task or list that was deleted meanwhile, or a task whose (target) list was, it throws
     /// <see cref="TaskNotFoundException"/> or <see cref="TaskListNotFoundException"/> (<c>404</c>, #80); if it is a new
-    /// list whose owner's account no longer exists, <see cref="Domain.Common.AccountNotFoundException"/> (<c>401</c>, #83).
+    /// list or assistant turn whose owner's account no longer exists, <see cref="Domain.Common.AccountNotFoundException"/> (<c>401</c>, #83).
     /// Meant for single-row writes; a write of several tasks or lists belongs in <see cref="ExecuteInTransactionAsync"/>.
     /// </summary>
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);

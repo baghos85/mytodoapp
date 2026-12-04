@@ -105,6 +105,57 @@ namespace MyTodoApp.Infrastructure.Persistence.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("MyTodoApp.Domain.Assistant.AssistantTurn", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActionsDone")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("AssistantText")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<Guid>("ClientMessageId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ConfirmTaskId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("UserText")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_AssistantTurns_UserId_Running")
+                        .HasFilter("[Status] = 1");
+
+                    b.HasIndex("UserId", "ClientMessageId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_AssistantTurns_UserId_ClientMessageId");
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.ToTable("AssistantTurns", (string)null);
+                });
+
             modelBuilder.Entity("MyTodoApp.Domain.TaskLists.TaskList", b =>
                 {
                     b.Property<Guid>("Id")
@@ -280,6 +331,15 @@ namespace MyTodoApp.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MyTodoApp.Domain.Assistant.AssistantTurn", b =>
+                {
+                    b.HasOne("MyTodoApp.Infrastructure.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 

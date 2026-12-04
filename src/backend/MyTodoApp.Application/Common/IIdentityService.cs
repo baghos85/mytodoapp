@@ -19,7 +19,7 @@ public interface IIdentityService
     Task<bool> CheckPasswordAsync(Guid userId, string password, CancellationToken ct);
 
     /// <summary>
-    /// Permanently deletes the user's tasks, then their lists, then the Identity user, in one transaction
+    /// Permanently deletes the user's assistant turns, tasks, then their lists, then the Identity user, in one transaction
     /// (SPEC 10.4). Does nothing if the user doesn't exist.
     /// </summary>
     /// <exception cref="Domain.Common.ConflictException">

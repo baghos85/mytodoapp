@@ -1,10 +1,12 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using System.Net.NetworkInformation;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using MyTodoApp.Application.Common;
+using MyTodoApp.Domain.Assistant;
 using MyTodoApp.Domain.Common;
 using MyTodoApp.Domain.TaskLists;
 using MyTodoApp.Domain.Tasks;
@@ -42,6 +44,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public DbSet<TaskList> TaskLists => Set<TaskList>();
 
     public DbSet<TodoTask> Tasks => Set<TodoTask>();
+
+    public DbSet<AssistantTurn> AssistantTurns => Set<AssistantTurn>();
 
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 

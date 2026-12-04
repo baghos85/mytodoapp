@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using MyTodoApp.Domain.Assistant;
 using MyTodoApp.Domain.TaskLists;
 using MyTodoApp.Domain.Tasks;
 
@@ -15,6 +16,8 @@ public interface IAppDbContext
     DbSet<TaskList> TaskLists { get; }
 
     DbSet<TodoTask> Tasks { get; }
+
+    DbSet<AssistantTurn> AssistantTurns { get; }
 
     /// <summary>
     /// Saves all changes in one transaction. A unique index violation (e.g. a concurrent duplicate list name)

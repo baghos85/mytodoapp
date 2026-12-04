@@ -3,6 +3,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MyTodoApp.Api.IntegrationTests.Common;
+using MyTodoApp.Domain.Assistant;
 using MyTodoApp.Domain.Common;
 using MyTodoApp.Domain.TaskLists;
 using MyTodoApp.Domain.Tasks;
@@ -194,6 +195,65 @@ public sealed class AppDbContextSqlServerTests(ApiFactory factory) : IClassFixtu
         await using var scope = factory.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.True(await context.DataProtectionKeys.AnyAsync(Ct));
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_SecondRunningTurnOfAUser_ThrowsStillAnswering()
+    {
+        var user = await AddUserAsync();
+        await AddTurnAsync(StartTurn(user.Id));
+
+        var exception = await Assert.ThrowsAsync<ConflictException>(() => AddTurnAsync(StartTurn(user.Id)));
+
+        Assert.Equal("The assistant is still answering.", exception.Message);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_SameClientMessageIdTwice_ThrowsAlreadySent()
+    {
+        var user = await AddUserAsync();
+        var first = StartTurn(user.Id);
+        first.Finish(AssistantTurnStatus.Completed);
+        await AddTurnAsync(first);
+
+        var resend = AssistantTurn.Start(user.Id, first.ClientMessageId, "Hi", factory.Time.GetUtcNow());
+        var exception = await Assert.ThrowsAsync<ConflictException>(() => AddTurnAsync(resend));
+
+        Assert.Equal("This message was already sent.", exception.Message);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_NewTurnAfterAFinishedOne_IsAllowed()
+    {
+        var user = await AddUserAsync();
+        var finished = StartTurn(user.Id);
+        finished.Finish(AssistantTurnStatus.Failed);
+        await AddTurnAsync(finished);
+
+        await AddTurnAsync(StartTurn(user.Id));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(2, await context.AssistantTurns.CountAsync(t => t.UserId == user.Id, Ct));
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_TurnOfADeletedAccount_ThrowsAccountNotFound()
+    {
+        var turnOfNobody = StartTurn(Guid.CreateVersion7());
+
+        await Assert.ThrowsAsync<AccountNotFoundException>(() => AddTurnAsync(turnOfNobody));
+    }
+
+    private AssistantTurn StartTurn(Guid userId) =>
+        AssistantTurn.Start(userId, Guid.CreateVersion7(), "Hi", factory.Time.GetUtcNow());
+
+    private async Task AddTurnAsync(AssistantTurn turn)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        context.AssistantTurns.Add(turn);
+        await context.SaveChangesAsync(Ct);
     }
 
     private async Task<User> AddUserAsync()

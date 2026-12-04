@@ -9,6 +9,7 @@ using MyTodoApp.Domain.Assistant;
 using MyTodoApp.Domain.Common;
 using MyTodoApp.Domain.TaskLists;
 using MyTodoApp.Domain.Tasks;
+using MyTodoApp.Infrastructure.Assistant;
 using MyTodoApp.Infrastructure.Identity;
 using MyTodoApp.Infrastructure.TaskLists;
 
@@ -33,6 +34,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public const string DuplicateInboxMessage = "This user already has an Inbox list.";
     public const string UniqueViolationMessage = "The change conflicts with existing data.";
     public const string ConcurrentChangeMessage = "This changed on another device. Please check and try again.";
+    public const string AlreadySentMessage = "This message was already sent.";
+    public const string StillAnsweringMessage = "The assistant is still answering.";
 
     /// <summary>SQL Server error 547: a foreign key or check constraint was violated.</summary>
     private const int ConstraintViolation = 547;
@@ -211,6 +214,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
             // Added only: deleting a list that still has tasks is a 547 too.
             (_, TaskList) when entry.State == EntityState.Added && ViolatesOurForeignKey(exception) =>
                 new AccountNotFoundException(exception),
+            // A new turn's only foreign key is its owner too (SPEC 11.12).
+            (_, AssistantTurn) when entry.State == EntityState.Added && ViolatesOurForeignKey(exception) =>
+                new AccountNotFoundException(exception),
             _ => null,
         };
     }
@@ -245,6 +251,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         if (message.Contains(TaskListConfiguration.UniqueInboxIndex, StringComparison.Ordinal))
         {
             return new ConflictException(DuplicateInboxMessage);
+        }
+
+        if (message.Contains(AssistantTurnConfiguration.UniqueClientMessageIndex, StringComparison.Ordinal))
+        {
+            return new ConflictException(AlreadySentMessage);
+        }
+
+        if (message.Contains(AssistantTurnConfiguration.UniqueRunningTurnIndex, StringComparison.Ordinal))
+        {
+            return new ConflictException(StillAnsweringMessage);
         }
 
         return new ConflictException(UniqueViolationMessage);

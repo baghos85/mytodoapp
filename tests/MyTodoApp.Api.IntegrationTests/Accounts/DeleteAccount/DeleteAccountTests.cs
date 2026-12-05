@@ -6,6 +6,7 @@ using Microsoft.Net.Http.Headers;
 using MyTodoApp.Api.Common;
 using MyTodoApp.Api.IntegrationTests.Common;
 using MyTodoApp.Application.Accounts.DeleteAccount;
+using MyTodoApp.Domain.Assistant;
 using MyTodoApp.Domain.TaskLists;
 using MyTodoApp.Domain.Tasks;
 using MyTodoApp.Infrastructure.Persistence;
@@ -224,6 +225,7 @@ public sealed class DeleteAccountTests(ApiFactory factory) : IClassFixture<ApiFa
 
     // Each write happens right before the API deletes from that table, when it has not locked the rows involved yet.
     [Theory]
+    [InlineData("AssistantTurns", "DELETE TOP (1) FROM AssistantTurns WHERE UserId = @userId", 3, 2)]
     [InlineData("Tasks", "DELETE TOP (1) FROM Tasks WHERE UserId = @userId", 2, 2)]
     [InlineData(
         "TaskLists",
@@ -239,6 +241,12 @@ public sealed class DeleteAccountTests(ApiFactory factory) : IClassFixture<ApiFa
         3,
         3)]
     [InlineData("AspNetUsers", "UPDATE AspNetUsers SET ConcurrencyStamp = NEWID() WHERE Id = @userId", 3, 2)]
+    [InlineData(
+        "AspNetUsers",
+        "INSERT INTO AssistantTurns (Id, UserId, ClientMessageId, UserText, AssistantText, ActionsDone, Status, CreatedAt) "
+            + "VALUES (NEWID(), @userId, NEWID(), N'Hi', N'', N'', 2, SYSUTCDATETIME())",
+        3,
+        2)]
     public async Task DeleteMe_DataChangedOnAnotherDeviceMeanwhile_Returns409DeletesNothingAndKeepsSession(
         string beforeDeleteFrom, string otherDeviceSql, int expectedTasks, int expectedLists)
     {
@@ -248,7 +256,10 @@ public sealed class DeleteAccountTests(ApiFactory factory) : IClassFixture<ApiFa
         await using var host = race.CreateHost(factory);
         using var client = host.CreateCookieClient(factory.Time);
         var user = await client.RegisterAndLoginAsync(host);
+
         await AddListWithTasksAsync(user.Id);
+        await AddFinishedTurnAsync(user.Id);
+
         race.Sql = otherDeviceSql.Replace("@userId", $"'{user.Id}'", StringComparison.Ordinal);
 
         using var response = await client.Http.DeleteMeWithPasswordAsync(user.Password);
@@ -324,6 +335,16 @@ public sealed class DeleteAccountTests(ApiFactory factory) : IClassFixture<ApiFa
             TodoTask.Create(userId, list.Id, "Milk", null, null, TaskPriority.Medium, now),
             TodoTask.Create(userId, list.Id, "Bread", "Notes", new DateOnly(2026, 12, 1), TaskPriority.High, now),
             TodoTask.Create(userId, inbox.Id, "Call Bob", null, null, TaskPriority.Low, now));
+        await context.SaveChangesAsync(Ct);
+    }
+
+    private async Task AddFinishedTurnAsync(Guid userId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var turn = AssistantTurn.Start(userId, Guid.CreateVersion7(), "Add milk", factory.Time.GetUtcNow());
+        turn.Finish(AssistantTurnStatus.Completed);
+        context.AssistantTurns.Add(turn);
         await context.SaveChangesAsync(Ct);
     }
 }

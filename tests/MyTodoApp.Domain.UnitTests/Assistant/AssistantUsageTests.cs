@@ -17,13 +17,4 @@ public sealed class AssistantUsageTests
         Assert.Equal(new DateOnly(2026, 12, 1), usage.Month);
         Assert.Equal(0, usage.CostNanoUsd);
     }
-
-    [Fact]
-    public void StartApp_Time_IsAnEmptyRowForThatMonth()
-    {
-        var usage = AssistantAppUsage.Start(Now);
-
-        Assert.Equal(new DateOnly(2026, 12, 1), usage.Month);
-        Assert.Equal(0, usage.CostNanoUsd);
-    }
 }

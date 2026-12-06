@@ -267,7 +267,6 @@ public sealed class DeleteAccountTests(ApiFactory factory) : IClassFixture<ApiFa
         await AddFinishedTurnAsync(user.Id);
         await AddUsageAsync(user.Id);
 
-
         race.Sql = otherDeviceSql.Replace("@userId", $"'{user.Id}'", StringComparison.Ordinal);
 
         using var response = await client.Http.DeleteMeWithPasswordAsync(user.Password);

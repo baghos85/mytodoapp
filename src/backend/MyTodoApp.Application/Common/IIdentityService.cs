@@ -20,8 +20,7 @@ public interface IIdentityService
 
     /// <summary>
     /// Permanently deletes the user's assistant turns and usage, tasks, then their lists, then the Identity user, in one
-    /// transaction
-    /// (SPEC 10.4). Does nothing if the user doesn't exist.
+    /// transaction (SPEC 10.4). Does nothing if the user doesn't exist.
     /// </summary>
     /// <exception cref="Domain.Common.ConflictException">
     /// After the rows were read (task ids, then lists, then the user), another device added or deleted a task or list, or

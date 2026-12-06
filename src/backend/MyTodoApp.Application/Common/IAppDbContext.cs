@@ -22,6 +22,7 @@ public interface IAppDbContext
     DbSet<AssistantUsage> AssistantUsage { get; }
 
     DbSet<AssistantAppUsage> AssistantAppUsage { get; }
+
     /// <summary>
     /// Saves all changes in one transaction. A unique index violation (e.g. a concurrent duplicate list name)
     /// throws <see cref="Domain.Common.ConflictException"/>. Outside <see cref="ExecuteInTransactionAsync"/>, if the row

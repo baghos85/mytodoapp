@@ -36,9 +36,10 @@ internal sealed class IdentityService(UserManager<User> userManager, AppDbContex
 
     /// <summary>
     /// One transaction (<see cref="AppDbContext.ExecuteInTransactionAsync"/>: execution strategy; a lost race
-    /// rolls everything back and is a <c>409</c>): delete the user's assistant turns, tasks, their lists, then the
-    /// Identity user (its claims, logins and tokens cascade; unused in v1). Turns, tasks and lists are deleted
+    /// rolls everything back and is a <c>409</c>): delete the user's assistant turns, assistant usage, tasks, their
+    /// lists, then the Identity user (its claims, logins and tokens cascade; unused in v1). These are deleted
     /// explicitly, row by row by primary key (ADR-029), so no statement scans and locks other users' rows (#70).
+    /// The app-wide usage has no user data and stays (SPEC 11.12).
     /// If the user row changed meanwhile (e.g. a sign-in on another device), Identity reports a concurrency failure,
     /// which counts as a lost race.
     /// </summary>
@@ -49,6 +50,11 @@ internal sealed class IdentityService(UserManager<User> userManager, AppDbContex
                 // Turns first (SPEC 11.12). At most 26 rows (25 kept + 1 running), so they are simply loaded, like lists.
                 context.AssistantTurns.RemoveRange(
                     await context.AssistantTurns.Where(t => t.UserId == userId).ToListAsync(token));
+                await context.SaveChangesAsync(token);
+
+                // Then the usage: one row per month, so it is simply loaded too.
+                context.AssistantUsage.RemoveRange(
+                    await context.AssistantUsage.Where(u => u.UserId == userId).ToListAsync(token));
                 await context.SaveChangesAsync(token);
 
                 await context.DeleteTasksAsync(userId, _ => true, token);

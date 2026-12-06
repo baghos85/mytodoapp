@@ -105,6 +105,19 @@ namespace MyTodoApp.Infrastructure.Persistence.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("MyTodoApp.Domain.Assistant.AssistantAppUsage", b =>
+                {
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date");
+
+                    b.Property<long>("CostNanoUsd")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Month");
+
+                    b.ToTable("AssistantAppUsage", (string)null);
+                });
+
             modelBuilder.Entity("MyTodoApp.Domain.Assistant.AssistantTurn", b =>
                 {
                     b.Property<Guid>("Id")
@@ -154,6 +167,22 @@ namespace MyTodoApp.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId", "CreatedAt");
 
                     b.ToTable("AssistantTurns", (string)null);
+                });
+
+            modelBuilder.Entity("MyTodoApp.Domain.Assistant.AssistantUsage", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date");
+
+                    b.Property<long>("CostNanoUsd")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("UserId", "Month");
+
+                    b.ToTable("AssistantUsage", (string)null);
                 });
 
             modelBuilder.Entity("MyTodoApp.Domain.TaskLists.TaskList", b =>
@@ -335,6 +364,15 @@ namespace MyTodoApp.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("MyTodoApp.Domain.Assistant.AssistantTurn", b =>
+                {
+                    b.HasOne("MyTodoApp.Infrastructure.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MyTodoApp.Domain.Assistant.AssistantUsage", b =>
                 {
                     b.HasOne("MyTodoApp.Infrastructure.Identity.User", null)
                         .WithMany()

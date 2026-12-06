@@ -226,6 +226,12 @@ public sealed class DeleteAccountTests(ApiFactory factory) : IClassFixture<ApiFa
     // Each write happens right before the API deletes from that table, when it has not locked the rows involved yet.
     [Theory]
     [InlineData("AssistantTurns", "DELETE TOP (1) FROM AssistantTurns WHERE UserId = @userId", 3, 2)]
+    [InlineData("AssistantUsage", "DELETE TOP (1) FROM AssistantUsage WHERE UserId = @userId", 3, 2)]
+    [InlineData(
+        "AspNetUsers",
+        "INSERT INTO AssistantUsage (UserId, Month, CostNanoUsd) VALUES (@userId, '2030-01-01', 0)",
+        3,
+        2)]
     [InlineData("Tasks", "DELETE TOP (1) FROM Tasks WHERE UserId = @userId", 2, 2)]
     [InlineData(
         "TaskLists",
@@ -259,6 +265,7 @@ public sealed class DeleteAccountTests(ApiFactory factory) : IClassFixture<ApiFa
 
         await AddListWithTasksAsync(user.Id);
         await AddFinishedTurnAsync(user.Id);
+        await AddUsageAsync(user.Id);
 
         race.Sql = otherDeviceSql.Replace("@userId", $"'{user.Id}'", StringComparison.Ordinal);
 
@@ -335,6 +342,14 @@ public sealed class DeleteAccountTests(ApiFactory factory) : IClassFixture<ApiFa
             TodoTask.Create(userId, list.Id, "Milk", null, null, TaskPriority.Medium, now),
             TodoTask.Create(userId, list.Id, "Bread", "Notes", new DateOnly(2026, 12, 1), TaskPriority.High, now),
             TodoTask.Create(userId, inbox.Id, "Call Bob", null, null, TaskPriority.Low, now));
+        await context.SaveChangesAsync(Ct);
+    }
+
+    private async Task AddUsageAsync(Guid userId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        context.AssistantUsage.Add(AssistantUsage.Start(userId, factory.Time.GetUtcNow()));
         await context.SaveChangesAsync(Ct);
     }
 

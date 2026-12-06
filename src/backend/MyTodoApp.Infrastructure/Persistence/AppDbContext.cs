@@ -49,6 +49,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
 
     public DbSet<AssistantTurn> AssistantTurns => Set<AssistantTurn>();
 
+    public DbSet<AssistantUsage> AssistantUsage => Set<AssistantUsage>();
+
+    public DbSet<AssistantAppUsage> AssistantAppUsage => Set<AssistantAppUsage>();
+
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)

@@ -152,6 +152,31 @@ public sealed class IdentityServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DeleteUserAndDataAsync_UserWithAssistantUsage_DeletesItAndKeepsAppUsageAndOtherUsers()
+    {
+        var userId = await CreateUserAsync("ada@example.com");
+        var otherId = await CreateUserAsync("grace@example.com");
+        await AddUsageAsync(userId);
+        await AddUsageAsync(otherId);
+        await using (var setup = _database.CreateContext())
+        {
+            setup.AssistantAppUsage.Add(AssistantAppUsage.Start(_database.Time.GetUtcNow()));
+            await setup.SaveChangesAsync(Ct);
+        }
+
+        await InScopeAsync(async service =>
+        {
+            await service.DeleteUserAndDataAsync(userId, Ct);
+            return true;
+        });
+
+        await using var context = _database.CreateContext();
+        Assert.False(await context.AssistantUsage.AnyAsync(u => u.UserId == userId, Ct));
+        Assert.Equal(2, await context.AssistantUsage.CountAsync(u => u.UserId == otherId, Ct));
+        Assert.Equal(1, await context.AssistantAppUsage.CountAsync(Ct));
+    }
+
+    [Fact]
     public async Task DeleteUserAndDataAsync_UnknownUser_DeletesNothing()
     {
         var userId = await CreateUserAsync("ada@example.com");
@@ -280,6 +305,17 @@ public sealed class IdentityServiceTests : IDisposable
 
         public override Task<IdentityResult> DeleteAsync(User user) =>
             Task.FromResult(IdentityResult.Failed(new IdentityError { Code = ErrorCode, Description = "Failed." }));
+    }
+
+    // Adds usage rows for this month and the month before.
+    private async Task AddUsageAsync(Guid userId)
+    {
+        await using var context = _database.CreateContext();
+        var now = _database.Time.GetUtcNow();
+        context.AssistantUsage.AddRange(
+            AssistantUsage.Start(userId, now),
+            AssistantUsage.Start(userId, now.AddMonths(-1)));
+        await context.SaveChangesAsync(Ct);
     }
 
     /// <summary>A <see cref="UserManager{TUser}"/> whose <c>DeleteAsync</c> always reports Identity's concurrency failure.</summary>

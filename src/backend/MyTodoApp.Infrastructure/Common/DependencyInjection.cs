@@ -2,7 +2,9 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using MyTodoApp.Application.Assistant.Common;
 using MyTodoApp.Application.Common;
+using MyTodoApp.Infrastructure.Assistant;
 using MyTodoApp.Infrastructure.Identity;
 using MyTodoApp.Infrastructure.Persistence;
 
@@ -22,7 +24,8 @@ public static class DependencyInjection
     /// <summary>
     /// Registers the Infrastructure layer: <see cref="AppDbContext"/> on SQL Server (connection string
     /// <c>ConnectionStrings:AppDb</c>, read when the first context is created), <see cref="IAppDbContext"/>, and
-    /// Data Protection with its key ring in the database (ADR-020) and <see cref="IIdentityService"/>.
+    /// Data Protection with its key ring in the database (ADR-020), <see cref="IIdentityService"/>, and the assistant's
+    /// settings (<see cref="AssistantOptions"/>, checked at start-up) and <see cref="IAssistantAccess"/>.
     /// Requires a <see cref="TimeProvider"/>, and Identity's <c>UserManager&lt;User&gt;</c> (registered by the Api's
     /// <c>AuthSetup</c> with <c>AddIdentityCore&lt;User&gt;().AddEntityFrameworkStores&lt;AppDbContext&gt;()</c>).
     /// </summary>
@@ -50,6 +53,15 @@ public static class DependencyInjection
 
         services.AddScoped<IIdentityService, IdentityService>();
 
+        // SPEC 11.11: invalid settings, or the fake model outside Development, stop the API at start-up.
+        services.AddOptions<AssistantOptions>()
+            .Bind(configuration.GetSection(AssistantOptions.SectionName))
+            .ValidateDataAnnotations()
+            .Validate<IHostEnvironment>(
+                (options, environment) => !options.UseFakeModel || environment.IsDevelopment(),
+                "Assistant:UseFakeModel is only allowed in Development.")
+            .ValidateOnStart();
+        services.AddSingleton<IAssistantAccess, AssistantAccess>();
         return services;
     }
 

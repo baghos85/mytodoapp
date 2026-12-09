@@ -8,8 +8,8 @@ namespace MyTodoApp.Api.Common;
 
 /// <summary>
 /// The single global exception handler (SPEC 4.1, 10.3). Maps domain exceptions to ProblemDetails
-/// (404 / 409 / 403 / 401 / 400 with <c>errors[field]</c>; 429 for a used-up assistant limit) and request binding errors ...
-/// to their own status (400) without the framework's message. Anything else becomes a generic 500 that never
+/// (404 / 409 / 403 / 401 / 400 with <c>errors[field]</c>; 429 for a used-up assistant limit) and request binding errors
+/// (<see cref="BadHttpRequestException"/>) to their own status (400) without the framework's message. Anything else becomes a generic 500 that never
 /// contains the exception message or stack trace, and is logged at Error with the trace id returned to the client.
 /// A domain exception with a technical cause (a lost race, or a bug that looks like one) is logged at Warning with that
 /// cause.

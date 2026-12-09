@@ -44,7 +44,7 @@ public sealed class ExceptionHandlerTests(ApiFactory factory) : IClassFixture<Ap
     "appLimit",
     "The assistant has reached this month's limit for all users. It resets on 1 January 2027 (UTC).")]
     public async Task AssistantLimitReachedException_Thrown_Returns429WithCodeAndResetsAt(
-    string path, string expectedCode, string expectedDetail)
+        string path, string expectedCode, string expectedDetail)
     {
         using var client = factory.CreateClient();
 

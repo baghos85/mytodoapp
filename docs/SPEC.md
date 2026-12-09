@@ -951,7 +951,7 @@ Application references only `Microsoft.Extensions.AI.Abstractions`; the pipeline
 The meeting point is the standard `IChatClient` plus **three exceptions of ours**, all created in issue 3. The engine turns them into `error` events (11.5); none of them comes from the provider's SDK, so neither side needs to know it. The function invocation layer passes them on unchanged (measured with 10.11.1, also when a later model call of the same turn throws).
 | Exception | Layer and folder | Thrown by | Caught by | Result |
 |---|---|---|---|---|
-| `AssistantBusyException` | Application, `Assistant/Common/` | Claude client (Owner, 6a), when the provider answers 429 or 503 **before any output** of that call | budget client: refunds and rethrows; then the engine | event "The assistant is busy" |
+| `AssistantBusyException` | Application, `Assistant/Common/` | Claude client (Owner, 6a), when the provider answers 429, 503 or 529 **before any output** of that call | budget client: refunds and rethrows; then the engine | event "The assistant is busy" |
 | `AssistantLimitReachedException` (a `DomainException`; which limit, and the reset date) | Domain, `Assistant/` | budget client (reserve); also `SendMessage`'s check before the stream | engine during the stream; `ExceptionHandler` before it | event "Monthly limit reached"; before the stream `429` `userLimit` / `appLimit` |
 | `AssistantInputTooLargeException` | Application, `Assistant/Common/` | budget client, before reserving | engine | event "That is too much at once" |
 
@@ -1131,7 +1131,7 @@ Every tool calls an existing handler. No tool has a user id parameter. **Every p
    UPDATE AssistantAppUsage SET CostNanoUsd = CostNanoUsd + @worst WHERE Month = @m AND CostNanoUsd + @worst <= @appLimit
    ```
 3. Call the model and pass its updates through.
-4. **Refund**, only if the first step of the stream fails with `AssistantBusyException` (429 or 503 before any output, 11.2): settle with actual = 0.
+4. **Refund**, only if the first step of the stream fails with `AssistantBusyException` (429, 503 or 529 before any output, 11.2): settle with actual = 0.
 5. **Settle**, only if the stream ended normally and reported usage: add `(actual − worst)` to both rows, same order, in one transaction (normally a negative number). Refund and settle are **tried once, without the SQL retry** (a context without `EnableRetryOnFailure`): if the connection drops after the commit, a retry would give back twice. If it fails, that is logged and the reservation stays. (A repeated *reserve* can only count too much, which is harmless.)
 
 **In plain words.** We take the highest possible price first and give the rest back. Each `UPDATE` checks and adds in one step under a row lock, so two requests or two replicas can't both take the last cent. There is one number, not "spent" plus "reserved": a cancelled or failed call is just never settled and keeps its reservation; only "busy before any output" is given back, because nothing was produced. Nothing needs cleaning up; the price is that other failed calls cost some allowance.

@@ -62,6 +62,7 @@ public static class DependencyInjection
                 "Assistant:UseFakeModel is only allowed in Development.")
             .ValidateOnStart();
         services.AddSingleton<IAssistantAccess, AssistantAccess>();
+
         return services;
     }
 

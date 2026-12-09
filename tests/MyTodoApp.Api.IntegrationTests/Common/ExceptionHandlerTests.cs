@@ -34,6 +34,34 @@ public sealed class ExceptionHandlerTests(ApiFactory factory) : IClassFixture<Ap
         Assert.False(string.IsNullOrEmpty(root.GetProperty("traceId").GetString()));
     }
 
+    [Theory]
+    [InlineData(
+    "/user-limit",
+    "userLimit",
+    "You have used your assistant allowance for this month. It resets on 1 January 2027 (UTC).")]
+    [InlineData(
+    "/app-limit",
+    "appLimit",
+    "The assistant has reached this month's limit for all users. It resets on 1 January 2027 (UTC).")]
+    public async Task AssistantLimitReachedException_Thrown_Returns429WithCodeAndResetsAt(
+    string path, string expectedCode, string expectedDetail)
+    {
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(TestEndpoints.Prefix + path, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal(ProblemJson, response.Content.Headers.ContentType?.MediaType);
+        using var problem = await ReadJsonAsync(response);
+        var root = problem.RootElement;
+        Assert.Equal(429, root.GetProperty("status").GetInt32());
+        Assert.Equal("Too Many Requests", root.GetProperty("title").GetString());
+        Assert.Equal(expectedDetail, root.GetProperty("detail").GetString());
+        Assert.Equal(expectedCode, root.GetProperty("code").GetString());
+        Assert.Equal("2027-01-01T00:00:00Z", root.GetProperty("resetsAt").GetString());
+        Assert.False(string.IsNullOrEmpty(root.GetProperty("traceId").GetString()));
+    }
+
     [Fact]
     public async Task DomainValidationException_Thrown_Returns400ValidationProblemWithCamelCaseField()
     {

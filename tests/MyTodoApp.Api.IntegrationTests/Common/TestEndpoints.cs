@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using MyTodoApp.Domain.Assistant;
 using MyTodoApp.Domain.Common;
 
 namespace MyTodoApp.Api.IntegrationTests.Common;
@@ -17,6 +18,8 @@ public static class TestEndpoints
 
     /// <summary>Exception message that must never reach the client.</summary>
     public const string SecretMessage = "Sensitive internal detail 7f3c9a";
+
+    private static readonly DateOnly December2026 = new(2026, 12, 1);
 
     public enum SamplePriority
     {
@@ -35,6 +38,8 @@ public static class TestEndpoints
         group.MapGet("/not-found", () => Throw(new NotFoundException("Thing not found.")));
         group.MapGet("/conflict", () => Throw(new ConflictException("A thing with this name already exists.")));
         group.MapGet("/forbidden", () => Throw(new ForbiddenException("You may not do this.")));
+        group.MapGet("/user-limit", () => Throw(new AssistantLimitReachedException(AssistantLimit.User, December2026)));
+        group.MapGet("/app-limit", () => Throw(new AssistantLimitReachedException(AssistantLimit.App, December2026)));
         group.MapGet("/validation", () => Throw(new DomainValidationException("TimeZone", "The time zone is missing or unknown.")));
         group.MapGet("/unexpected", () => Throw(new InvalidOperationException(SecretMessage)));
         group.MapGet("/json", () => TypedResults.Ok(new SampleDto(SamplePriority.VeryHigh, "Sample")));

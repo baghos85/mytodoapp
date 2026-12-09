@@ -133,7 +133,6 @@ internal sealed partial class AssistantBudget(
         }
     }
 
-
     [LoggerMessage(
         Level = LogLevel.Warning,
         Message = "Settling the assistant budget of user {UserId} for {Month} failed; the reservation stays")]

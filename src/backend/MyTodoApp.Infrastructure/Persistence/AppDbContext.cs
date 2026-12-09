@@ -221,6 +221,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
             // A new turn's only foreign key is its owner too (SPEC 11.12).
             (_, AssistantTurn) when entry.State == EntityState.Added && ViolatesOurForeignKey(exception) =>
                 new AccountNotFoundException(exception),
+            // The budget's first call of a month adds the user's usage row (SPEC 11.9). Qualified, because the DbSet
+            // property of the same name hides the type here.
+            (_, Domain.Assistant.AssistantUsage) when entry.State == EntityState.Added && ViolatesOurForeignKey(exception) =>
+                new AccountNotFoundException(exception),
             _ => null,
         };
     }

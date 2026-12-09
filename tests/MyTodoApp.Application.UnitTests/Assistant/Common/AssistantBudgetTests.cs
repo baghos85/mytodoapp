@@ -215,6 +215,7 @@ public sealed class AssistantBudgetTests : IDisposable
     private AssistantBudget CreateBudget(
         IBudgetDbContextFactory contexts, long userLimit = 2_000_000_000, long appLimit = 10_000_000_000) =>
         new(contexts, new FixedLimits(new AssistantLimits(userLimit, appLimit)), _database.Time, _logger);
+
     private async Task<long> UserUsageAsync(Guid userId, DateOnly month)
     {
         await using var context = _database.CreateContext();

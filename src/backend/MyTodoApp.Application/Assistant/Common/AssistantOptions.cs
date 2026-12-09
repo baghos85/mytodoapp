@@ -14,11 +14,11 @@ public sealed class AssistantOptions
     public IList<Guid> AllowedUsers { get; } = [];
 
     /// <summary>One limit for every user, per UTC month. <c>2</c> only while the owner is the only allowed user.</summary>
-    [Range(0, 1000)]
+    [Range(typeof(decimal), "0", "1000", ParseLimitsInInvariantCulture = true, ConvertValueInInvariantCulture = true)]
     public decimal UserMonthlyLimitUsd { get; set; } = 2m;
 
     /// <summary>The limit for all users together, per UTC month.</summary>
-    [Range(0, 1000)]
+    [Range(typeof(decimal), "0", "1000", ParseLimitsInInvariantCulture = true, ConvertValueInInvariantCulture = true)]
     public decimal AppMonthlyLimitUsd { get; set; } = 10m;
 
     [Range(0.000001, 1000)]

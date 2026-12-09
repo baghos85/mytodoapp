@@ -75,6 +75,8 @@ public sealed class AssistantAccessTests
 
     [Theory]
     [InlineData("Assistant:UserMonthlyLimitUsd", "-1")]
+    [InlineData("Assistant:UserMonthlyLimitUsd", "-0.5")]
+    [InlineData("Assistant:AppMonthlyLimitUsd", "1000.4")]
     [InlineData("Assistant:InputUsdPerMillionTokens", "0")]
     [InlineData("Assistant:TurnTimeoutSeconds", "121")]
     public void Options_ValueOutOfRange_FailValidation(string key, string value)

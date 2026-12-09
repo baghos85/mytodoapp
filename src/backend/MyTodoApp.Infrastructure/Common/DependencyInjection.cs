@@ -25,7 +25,8 @@ public static class DependencyInjection
     /// Registers the Infrastructure layer: <see cref="AppDbContext"/> on SQL Server (connection string
     /// <c>ConnectionStrings:AppDb</c>, read when the first context is created), <see cref="IAppDbContext"/>, and
     /// Data Protection with its key ring in the database (ADR-020), <see cref="IIdentityService"/>, and the assistant's
-    /// settings (<see cref="AssistantOptions"/>, checked at start-up) and <see cref="IAssistantAccess"/>.
+    /// settings (<see cref="AssistantOptions"/>, checked at start-up), <see cref="IAssistantAccess"/> and
+    /// <see cref="IAssistantBudget"/>.
     /// Requires a <see cref="TimeProvider"/>, and Identity's <c>UserManager&lt;User&gt;</c> (registered by the Api's
     /// <c>AuthSetup</c> with <c>AddIdentityCore&lt;User&gt;().AddEntityFrameworkStores&lt;AppDbContext&gt;()</c>).
     /// </summary>
@@ -61,7 +62,13 @@ public static class DependencyInjection
                 (options, environment) => !options.UseFakeModel || environment.IsDevelopment(),
                 "Assistant:UseFakeModel is only allowed in Development.")
             .ValidateOnStart();
+
         services.AddSingleton<IAssistantAccess, AssistantAccess>();
+
+        // The configuration passed in, like AddDbContext above (the connection string is read on first use).
+        services.AddSingleton<IBudgetDbContextFactory>(provider =>
+            new SqlServerBudgetDbContextFactory(configuration, provider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<IAssistantBudget, AssistantBudget>();
 
         return services;
     }

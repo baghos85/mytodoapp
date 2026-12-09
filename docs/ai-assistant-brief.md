@@ -196,7 +196,7 @@ Each owner step is small. The code steps (L1 to 5b and 7a) are tested without a 
 | `get_tasks` without priority | with priority | "what is urgent?" can be answered |
 | notes when asked for | no notes to the model, `update_task` keeps them | owner: less data sent, nothing long can be overwritten |
 | $0.10 per user plus an own limit for the owner | $2 per user while only the owner has access | owner: simpler; back to the first version before others |
-| cancelled calls keep their reservation | the same for failed ones, except busy (429/503) before any output | owner |
+| cancelled calls keep their reservation | the same for failed ones, except busy (429, 503 or 529) before any output | owner |
 | owner writes tools, engine, `SendMessage`, endpoint | also the AI client, connection and Foundry Bicep; steps split smaller | owner |
 | Haiku 5.5 in Sweden Central only Anthropic-hosted; 40 requests | version 2 (Azure-hosted, to be confirmed); Azure reports 80 | corrected with `az` |
 | practice console app before step 4 | no separate app; L1 in this repo (fake model and tool loop test) | owner |

@@ -89,7 +89,8 @@ internal sealed partial class AssistantBudget(
 
             await transaction.CommitAsync(ct);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        // SqlClient may report a cancellation as a SqlException: a cancelled settle is rethrown either way.
+        catch (Exception exception) when (exception is not OperationCanceledException && !ct.IsCancellationRequested)
         {
             // The reservation stays: the user is charged the worst case for this call, never too little.
             LogSettleFailed(exception, reservation.UserId, reservation.Month);

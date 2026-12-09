@@ -14,6 +14,9 @@ public interface IAssistantBudget
     /// <exception cref="Domain.Assistant.AssistantLimitReachedException">
     /// A limit would be exceeded; nothing is reserved.
     /// </exception>
+    /// <exception cref="Domain.Common.AccountNotFoundException">
+    /// The account was deleted meanwhile (its month row can't be created).
+    /// </exception>
     Task<AssistantReservation> ReserveAsync(Guid userId, long worstNanoUsd, CancellationToken ct);
 
     /// <summary>

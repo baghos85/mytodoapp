@@ -21,6 +21,8 @@
   <ItemGroup>
     <!-- IdentityService is internal (registered by AddInfrastructure); its tests run on SQLite. -->
     <InternalsVisibleTo Include="MyTodoApp.Application.UnitTests" />
+    <!-- The budget's SQL Server test gives it its own contexts (IBudgetDbContextFactory). -->
+    <InternalsVisibleTo Include="MyTodoApp.Api.IntegrationTests" />
   </ItemGroup>
 
 </Project>

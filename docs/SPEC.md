@@ -1125,7 +1125,7 @@ Every tool calls an existing handler. No tool has a user id parameter. **Every p
 
 `BudgetChatClient` (a `DelegatingChatClient` **under** function invocation) sees every model call:
 1. **Worst case** = (UTF-8 bytes of everything sent, incl. prompt and tool definitions, + 2,000) × input price + `MaxOutputTokens` × output price. A token is at least one byte, so bytes are a safe upper bound for tokens (an assumption, to be checked against reported usage; the 2,000 covers hidden provider overhead). More than **100,000 bytes** → the call is not made (`AssistantInputTooLargeException`, 11.2). This also keeps calls in the price tier up to 100K tokens.
-2. **Reserve**, in one short transaction in its own DI scope, always in this order. Missing month rows are created **before** it, each in its own save; a duplicate key means another request created the row, and is ignored. Each statement must change 1 row; otherwise roll back and report that limit:
+2. **Reserve**, in one short transaction with its own database context (never the request's), always in this order. Missing month rows are created **before** it, each in its own save; a duplicate key means another request created the row, and is ignored. Each statement must change 1 row; otherwise roll back and report that limit:
    ```sql
    UPDATE AssistantUsage    SET CostNanoUsd = CostNanoUsd + @worst WHERE UserId = @u AND Month = @m AND CostNanoUsd + @worst <= @userLimit
    UPDATE AssistantAppUsage SET CostNanoUsd = CostNanoUsd + @worst WHERE Month = @m AND CostNanoUsd + @worst <= @appLimit

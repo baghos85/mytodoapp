@@ -36,13 +36,13 @@ public sealed class ExceptionHandlerTests(ApiFactory factory) : IClassFixture<Ap
 
     [Theory]
     [InlineData(
-    "/user-limit",
-    "userLimit",
-    "You have used your assistant allowance for this month. It resets on 1 January 2027 (UTC).")]
+        "/user-limit",
+        "userLimit",
+        "You have used your assistant allowance for this month. It resets on 1 January 2027 (UTC).")]
     [InlineData(
-    "/app-limit",
-    "appLimit",
-    "The assistant has reached this month's limit for all users. It resets on 1 January 2027 (UTC).")]
+        "/app-limit",
+        "appLimit",
+        "The assistant has reached this month's limit for all users. It resets on 1 January 2027 (UTC).")]
     public async Task AssistantLimitReachedException_Thrown_Returns429WithCodeAndResetsAt(
         string path, string expectedCode, string expectedDetail)
     {

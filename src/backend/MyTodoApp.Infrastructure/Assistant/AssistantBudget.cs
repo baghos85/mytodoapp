@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using MyTodoApp.Application.Assistant.Common;
 using MyTodoApp.Domain.Assistant;
 using MyTodoApp.Domain.Common;
@@ -10,10 +11,11 @@ namespace MyTodoApp.Infrastructure.Assistant;
 /// The budgets in the tables <c>AssistantUsage</c> and <c>AssistantAppUsage</c> (SPEC 11.9). Each operation uses its
 /// own context from <see cref="IBudgetDbContextFactory"/>.
 /// </summary>
-internal sealed class AssistantBudget(
+internal sealed partial class AssistantBudget(
     IBudgetDbContextFactory contexts,
     IAssistantAccess access,
-    TimeProvider timeProvider) : IAssistantBudget
+    TimeProvider timeProvider,
+    ILogger<AssistantBudget> logger) : IAssistantBudget
 {
     public async Task<AssistantReservation> ReserveAsync(Guid userId, long worstNanoUsd, CancellationToken ct)
     {
@@ -59,13 +61,43 @@ internal sealed class AssistantBudget(
         return new AssistantReservation(userId, month, worstNanoUsd);
     }
 
-    // Step 3.
-    public Task SettleAsync(AssistantReservation reservation, long actualNanoUsd, CancellationToken ct) =>
-        throw new NotImplementedException();
+    public async Task SettleAsync(AssistantReservation reservation, long actualNanoUsd, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(reservation);
+        ArgumentOutOfRangeException.ThrowIfNegative(actualNanoUsd);
 
-    // Step 3.
+        // Normally negative: the real cost is below the worst case. Added in the reserved month, not the current one.
+        var difference = actualNanoUsd - reservation.NanoUsd;
+        if (difference == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            // Tried once, without the SQL retry (SPEC 11.9 step 5): a retry after a lost "committed" reply would give
+            // the money back twice. Same order as reserving: user, then app.
+            await using var db = contexts.CreateForSettle();
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+            await db.AssistantUsage
+                .Where(u => u.UserId == reservation.UserId && u.Month == reservation.Month)
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.CostNanoUsd, u => u.CostNanoUsd + difference), ct);
+            await db.AssistantAppUsage
+                .Where(a => a.Month == reservation.Month)
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.CostNanoUsd, a => a.CostNanoUsd + difference), ct);
+
+            await transaction.CommitAsync(ct);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The reservation stays: the user is charged the worst case for this call, never too little.
+            LogSettleFailed(exception, reservation.UserId, reservation.Month);
+        }
+    }
+
     public Task RefundAsync(AssistantReservation reservation, CancellationToken ct) =>
-        throw new NotImplementedException();
+        SettleAsync(reservation, actualNanoUsd: 0, ct);
 
     // The first call of a month creates the rows, each in its own save. A duplicate key means another request
     // created the row meanwhile, which is fine: it exists now.
@@ -100,4 +132,10 @@ internal sealed class AssistantBudget(
             db.ChangeTracker.Clear();
         }
     }
+
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Settling the assistant budget of user {UserId} for {Month} failed; the reservation stays")]
+    private partial void LogSettleFailed(Exception exception, Guid userId, DateOnly month);
 }

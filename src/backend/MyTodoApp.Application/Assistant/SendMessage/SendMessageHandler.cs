@@ -66,9 +66,20 @@ public sealed partial class SendMessageHandler(
         db.AssistantTurns.Add(turn);
         await db.SaveChangesAsync(ct);
 
-        await TrimAsync(userId, ct);
+        IReadOnlyList<ChatMessage> history;
+        try
+        {
+            await TrimAsync(userId, ct);
+            history = await AssistantHistory.BuildAsync(db, userId, turn.Id, ct);
+        }
+        catch
+        {
+            // No stream will run, so nothing else would end this turn: end it now, or it would block sending for
+            // 2 minutes (until it counts as stuck).
+            await SaveAsync(turn, new StringBuilder(), AssistantTurnStatus.Interrupted);
+            throw;
+        }
 
-        var history = await AssistantHistory.BuildAsync(db, userId, turn.Id, ct);
         turnContext.TimeZone = command.TimeZone;
         return RunTurnAsync(turn, history, ct);
     }
@@ -85,6 +96,7 @@ public sealed partial class SendMessageHandler(
 
         // Until the engine finishes: a cancelled or broken stream ends as Interrupted.
         var status = AssistantTurnStatus.Interrupted;
+        var stored = false;
         try
         {
             await foreach (var assistantEvent in engine.RunAsync(history, turn.UserText, ct))
@@ -113,18 +125,23 @@ public sealed partial class SendMessageHandler(
         }
         finally
         {
-            await SaveAsync(turn, answer, status);
+            stored = await SaveAsync(turn, answer, status);
         }
 
-        if (status == AssistantTurnStatus.Completed)
+        // "done" means "stored" (SPEC 11.5). If the final save failed, the stream ends with neither done nor error, and
+        // the client loads the conversation, as after a lost connection.
+        if (status == AssistantTurnStatus.Completed && stored)
         {
             yield return new DoneEvent(turn.Id);
         }
     }
 
-    // Records the answer so far and, at the end, the status. Never cancelled: a write that happened must be recorded.
-    // If the row is gone (account deleted, or cleared after the 2-minute mark), that is logged and ignored.
-    private async Task SaveAsync(AssistantTurn turn, StringBuilder answer, AssistantTurnStatus? finalStatus)
+    /// <summary>
+    /// Records the answer so far and, at the end, the status. Never cancelled: a write that happened must be recorded.
+    /// A failure is logged. Returns whether the turn is settled: saved, or its row is gone (account deleted, or cleared
+    /// after the 2-minute mark), which is ignored.
+    /// </summary>
+    private async Task<bool> SaveAsync(AssistantTurn turn, StringBuilder answer, AssistantTurnStatus? finalStatus)
     {
         try
         {
@@ -135,18 +152,29 @@ public sealed partial class SendMessageHandler(
             }
 
             await db.SaveChangesAsync(CancellationToken.None);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            // 0 rows: the turn is gone.
+            LogSaveFailed(exception, turn.Id);
+            return true;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             LogSaveFailed(exception, turn.Id);
+            return false;
         }
     }
 
-    // At most one turn at a time. A running turn older than StuckAfter is released as Interrupted, in its own save.
+    // At most one turn at a time. A running turn older than StuckAfter is released as Interrupted, in its own step.
     private async Task ReleaseOrRejectRunningTurnAsync(Guid userId, DateTimeOffset now, CancellationToken ct)
     {
         var running = await db.AssistantTurns
-            .SingleOrDefaultAsync(t => t.UserId == userId && t.Status == AssistantTurnStatus.Running, ct);
+            .AsNoTracking()
+            .Where(t => t.UserId == userId && t.Status == AssistantTurnStatus.Running)
+            .Select(t => new { t.Id, t.CreatedAt })
+            .SingleOrDefaultAsync(ct);
         if (running is null)
         {
             return;
@@ -157,8 +185,11 @@ public sealed partial class SendMessageHandler(
             throw new ConflictException(StillAnsweringMessage);
         }
 
-        running.Finish(AssistantTurnStatus.Interrupted);
-        await db.SaveChangesAsync(ct);
+        // One UPDATE that is 0 rows, not an error, if the turn was cleared or finished meanwhile: then it no longer
+        // blocks either.
+        await db.AssistantTurns
+            .Where(t => t.Id == running.Id && t.Status == AssistantTurnStatus.Running)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, AssistantTurnStatus.Interrupted), ct);
     }
 
     // "Used >= limit" for the user, then for the app (SPEC 11.9). A smaller remainder is found when reserving.
@@ -193,7 +224,7 @@ public sealed partial class SendMessageHandler(
         {
             await AssistantConversation.TrimAsync(db, userId, ct);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (exception is not OperationCanceledException && !ct.IsCancellationRequested)
         {
             LogTrimFailed(exception, userId);
         }

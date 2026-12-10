@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using MyTodoApp.Application.Assistant.SendMessage;
 using MyTodoApp.Application.Common;
 using MyTodoApp.Domain.Assistant;
 using MyTodoApp.Domain.Common;
@@ -34,8 +35,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public const string DuplicateInboxMessage = "This user already has an Inbox list.";
     public const string UniqueViolationMessage = "The change conflicts with existing data.";
     public const string ConcurrentChangeMessage = "This changed on another device. Please check and try again.";
-    public const string AlreadySentMessage = "This message was already sent.";
-    public const string StillAnsweringMessage = "The assistant is still answering.";
+    public const string AlreadySentMessage = SendMessageHandler.AlreadySentMessage;
+    public const string StillAnsweringMessage = SendMessageHandler.StillAnsweringMessage;
 
     /// <summary>SQL Server error 547: a foreign key or check constraint was violated.</summary>
     private const int ConstraintViolation = 547;

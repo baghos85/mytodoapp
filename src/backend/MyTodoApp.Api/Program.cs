@@ -1,4 +1,5 @@
 using MyTodoApp.Api.Accounts;
+using MyTodoApp.Api.Assistant;
 using MyTodoApp.Api.Common;
 using MyTodoApp.Api.TaskLists;
 using MyTodoApp.Api.Tasks;
@@ -71,5 +72,6 @@ app.MapHealthChecks("/health").AllowAnonymous();
 app.MapAccountsEndpoints();
 app.MapTaskListsEndpoints();
 app.MapTasksEndpoints();
+app.MapAssistantEndpoints();
 
 app.Run();

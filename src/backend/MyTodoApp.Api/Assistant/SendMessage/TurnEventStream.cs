@@ -10,13 +10,14 @@ namespace MyTodoApp.Api.Assistant.SendMessage;
 /// a cancelled token and disposes it: the model is not called and the turn ends as <c>Interrupted</c>, instead of
 /// blocking the user's next message for two minutes (SPEC 11.7).
 /// Can be read once. Not thread-safe: it is read, then disposed, by the same request.
+/// It does not stop a running turn: the handler got <c>RequestAborted</c> as its token, and that is the only token
+/// that cancels the model call. A reader's token is ignored (the event stream result doesn't pass one on anyway).
 /// </summary>
 internal sealed class TurnEventStream
     : IAsyncEnumerable<AssistantEvent>, IAsyncEnumerator<AssistantEvent>, IAsyncDisposable
 {
     private readonly CancellationTokenSource _stop = new();
     private readonly IAsyncEnumerator<AssistantEvent> _events;
-    private CancellationTokenRegistration _readerStopped;
     private bool _taken;
     private bool _started;
     private bool _ended;
@@ -25,12 +26,13 @@ internal sealed class TurnEventStream
     {
         ArgumentNullException.ThrowIfNull(events);
 
-        // Creating the enumerator runs nothing yet. Its token is ours, so an unread stream can be started cancelled.
+        // Creating the enumerator runs nothing yet. Its token is ours, used only to start an unread stream cancelled.
         _events = events.GetAsyncEnumerator(_stop.Token);
     }
 
     public AssistantEvent Current => _events.Current;
 
+    /// <param name="cancellationToken">Ignored: the handler's token (<c>RequestAborted</c>) stops the turn.</param>
     public IAsyncEnumerator<AssistantEvent> GetAsyncEnumerator(CancellationToken cancellationToken = default)
     {
         if (_taken || _ended)
@@ -39,7 +41,6 @@ internal sealed class TurnEventStream
         }
 
         _taken = true;
-        _readerStopped = cancellationToken.Register(static stop => ((CancellationTokenSource)stop!).Cancel(), _stop);
         return this;
     }
 
@@ -80,7 +81,6 @@ internal sealed class TurnEventStream
         {
             // After a first step, this runs the handler's finally if it is still waiting at an event.
             await _events.DisposeAsync();
-            await _readerStopped.DisposeAsync();
             _stop.Dispose();
         }
     }

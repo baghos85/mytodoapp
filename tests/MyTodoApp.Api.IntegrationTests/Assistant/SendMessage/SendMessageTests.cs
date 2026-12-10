@@ -170,6 +170,32 @@ public sealed class SendMessageTests(ApiFactory factory) : IClassFixture<ApiFact
         await AuthApi.ReadProblemAsync(response, HttpStatusCode.Unauthorized);
     }
 
+    // The other device's cookie outlives the account by up to 5 minutes (SPEC 7.2); the new turn's foreign key fails.
+    [Fact]
+    public async Task SendMessage_AccountDeletedWithCookieStillValid_Returns401AndStoresNothing()
+    {
+        await using var host = CreateHost();
+        var (other, user) = await host.SignInAsync();
+        using var otherDevice = other;
+        using var client = host.App.CreateCookieClient(factory.Time);
+        using (var login = await client.Http.LoginAsync(user.Email))
+        {
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        }
+
+        using (var deleted = await other.Http.DeleteMeWithPasswordAsync(user.Password))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        }
+
+        using var response = await client.Http.SendMessageAsync("Hi");
+
+        var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.Unauthorized);
+        Assert.False(problem.TryGetProperty("detail", out _));
+        Assert.Empty(await AssistantApi.TurnIdsOfAsync(host.App, user.Id));
+        Assert.Equal(0, host.ModelCalls);
+    }
+
     [Fact]
     public async Task SendMessage_NotAllowed_Returns403AndStoresNothing()
     {

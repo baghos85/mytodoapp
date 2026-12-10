@@ -29,7 +29,8 @@ internal sealed class TurnStreamResult(TurnEventStream events) : IResult
 
             // Sets text/event-stream and "Cache-Control: no-cache,no-store", turns off response buffering, and writes
             // each event as one "data:" line of JSON with the app's JSON options (camelCase; the "type" discriminator
-            // of AssistantEvent). Its token is RequestAborted.
+            // of AssistantEvent). It stops writing when the client leaves, but that doesn't reach the turn: only the
+            // handler's own token, RequestAborted, stops the turn and its model call.
             await TypedResults.ServerSentEvents<AssistantEvent>(events).ExecuteAsync(httpContext);
         }
         finally

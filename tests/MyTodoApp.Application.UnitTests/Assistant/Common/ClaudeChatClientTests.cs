@@ -84,6 +84,38 @@ public sealed class ClaudeChatClientTests
     }
 
     [Fact]
+    public async Task Stream_OverloadedAfterTheEmptyStartEvents_ThrowsBusy()
+    {
+        // The stream has started (empty updates), but nothing was said yet: still busy.
+        var start = Answer[..Answer.IndexOf("event: content_block_delta", StringComparison.Ordinal)];
+        var server = new FakeServer(HttpStatusCode.OK, "text/event-stream", start + Event("error", Overloaded));
+
+        await Assert.ThrowsAsync<AssistantBusyException>(() => StreamAsync(server));
+    }
+
+    [Fact]
+    public async Task Stream_RateLimitedAsTheFirstEvent_ThrowsBusy()
+    {
+        var rateLimited = """{"type":"error","error":{"type":"rate_limit_error","message":"Secret: Add milk"}}""";
+        var server = new FakeServer(HttpStatusCode.OK, "text/event-stream", Event("error", rateLimited));
+
+        await Assert.ThrowsAsync<AssistantBusyException>(() => StreamAsync(server));
+    }
+
+    [Fact]
+    public async Task Stream_OverloadedAfterAToolCall_IsNotBusy()
+    {
+        var toolCall = string.Concat(
+            Event("message_start", """{"type":"message_start","message":{"id":"m1","type":"message","role":"assistant","model":"claude","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}"""),
+            Event("content_block_start", """{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call-1","name":"get_lists","input":{}}}"""),
+            Event("content_block_delta", """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{}"}}"""),
+            Event("content_block_stop", """{"type":"content_block_stop","index":0}"""));
+        var server = new FakeServer(HttpStatusCode.OK, "text/event-stream", toolCall + Event("error", Overloaded));
+
+        await Assert.ThrowsAsync<AnthropicSseException>(() => StreamAsync(server));
+    }
+
+    [Fact]
     public async Task Stream_OverloadedAfterSomeText_IsNotBusy()
     {
         var cut = Answer[..Answer.IndexOf("event: content_block_stop", StringComparison.Ordinal)];
@@ -128,7 +160,7 @@ public sealed class ClaudeChatClientTests
     private sealed class FakeAzureToken : TokenCredential
     {
         public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken) =>
-            new("fake-azure-token", DateTimeOffset.UtcNow.AddHours(1));
+            new("fake-azure-token", DateTimeOffset.MaxValue);
 
         public override ValueTask<AccessToken> GetTokenAsync(
             TokenRequestContext requestContext, CancellationToken cancellationToken) =>

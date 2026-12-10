@@ -951,11 +951,13 @@ Application references only `Microsoft.Extensions.AI.Abstractions`; the pipeline
 The meeting point is the standard `IChatClient` plus **three exceptions of ours**, all created in issue 3. The engine turns them into `error` events (11.5); none of them comes from the provider's SDK, so neither side needs to know it. The function invocation layer passes them on unchanged (measured with 10.11.1, also when a later model call of the same turn throws).
 | Exception | Layer and folder | Thrown by | Caught by | Result |
 |---|---|---|---|---|
-| `AssistantBusyException` | Application, `Assistant/Common/` | Claude client (Owner, 6a), when the provider answers 429, 503 or 529 **before any output** of that call | budget client: refunds and rethrows; then the engine | event "The assistant is busy" |
+| `AssistantBusyException` | Application, `Assistant/Common/` | Claude client (Owner, 6a), when the provider answers 429, 503 or 529, or sends an overloaded or rate-limit error event, **before any output** (text or tool call) of that call | budget client: refunds and rethrows; then the engine | event "The assistant is busy" |
 | `AssistantLimitReachedException` (a `DomainException`; which limit, and the reset date) | Domain, `Assistant/` | budget client (reserve); also `SendMessage`'s check before the stream | engine during the stream; `ExceptionHandler` before it | event "Monthly limit reached"; before the stream `429` `userLimit` / `appLimit` |
 | `AssistantInputTooLargeException` | Application, `Assistant/Common/` | budget client, before reserving | engine | event "That is too much at once" |
 
 529, Anthropic's "overloaded", counts like 503 (owner, 2026-12-01).
+
+Measured with `Anthropic.Foundry` 1.0.0 against a fake server (#109): 429 arrives as `AnthropicRateLimitException`, 503 and 529 as `Anthropic5xxException`, all with the status code; an overloaded error event inside a 200 stream as `AnthropicSseException`. A stream starts with empty updates, so "output" is the first text or tool call. The budget client refunds only when no update at all arrived, so a busy error after the stream started keeps its reservation (the safe side). The Claude client logs only the exception type and status code.
 
 **Registration (dependency injection).**
 - **Layer 3** is a keyed `IChatClient` (`"assistant-model"`), always registered through a **factory** (issue 3): with `UseFakeModel` the scripted model; otherwise a small client that can be created but whose **call** throws `InvalidOperationException` ("not configured"). So the API starts in Development (`ValidateOnBuild`) and answers `403` normally before 6a. If it is called anyway (someone was allowed without a model), the turn ends with "Something went wrong" and the reservation is kept, like any failed call. 6a replaces this branch with Claude when `ResourceName` is set.

@@ -1,3 +1,4 @@
+using Anthropic;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,6 +43,50 @@ public sealed class AssistantModelRegistrationTests
 
         Assert.Throws<OptionsValidationException>(
             () => provider.GetRequiredKeyedService<IChatClient>(AssistantModel.ServiceKey));
+    }
+
+    [Fact]
+    public void Model_ClaudeConfigured_IsClaudeOnTheResourceWithoutRetriesOrTelemetry()
+    {
+        using var provider = Build(new() { ["Assistant:ResourceName"] = "mytodoapp-ai", ["Assistant:Model"] = "claude" });
+
+        var model = provider.GetRequiredKeyedService<IChatClient>(AssistantModel.ServiceKey);
+
+        Assert.IsType<ClaudeChatClient>(model);
+        var metadata = model.GetService<ChatClientMetadata>()!;
+        Assert.Equal(new Uri("https://mytodoapp-ai.services.ai.azure.com/anthropic"), metadata.ProviderUri);
+        Assert.Equal("claude", metadata.DefaultModelId);
+        var anthropic = model.GetService<IAnthropicClient>()!;
+        Assert.Equal(0, anthropic.MaxRetries);
+        Assert.False(anthropic.OpenTelemetry?.Traces?.Enabled);
+    }
+
+    [Fact]
+    public void Model_ClaudeConfiguredOutsideDevelopment_IsCreatedWithTheManagedIdentity()
+    {
+        using var provider = Build(
+            new()
+            {
+                ["Assistant:ResourceName"] = "mytodoapp-ai",
+                ["Assistant:Model"] = "claude",
+                ["Assistant:ManagedIdentityClientId"] = "00000000-0000-0000-0000-000000000001",
+            },
+            Environments.Production);
+
+        Assert.IsType<ClaudeChatClient>(provider.GetRequiredKeyedService<IChatClient>(AssistantModel.ServiceKey));
+    }
+
+    [Fact]
+    public void Model_FakeModelAndClaudeConfigured_IsTheScriptedOne()
+    {
+        using var provider = Build(new()
+        {
+            ["Assistant:UseFakeModel"] = "true",
+            ["Assistant:ResourceName"] = "mytodoapp-ai",
+            ["Assistant:Model"] = "claude",
+        });
+
+        Assert.IsType<ScriptedChatClient>(provider.GetRequiredKeyedService<IChatClient>(AssistantModel.ServiceKey));
     }
 
     [Fact]

@@ -9,7 +9,8 @@ namespace MyTodoApp.Api.IntegrationTests.Assistant.GetAssistantStatus;
 
 /// <summary>
 /// Endpoint 25, <c>GET /api/v1/assistant/status</c> (SPEC 11.4). The base factory allows nobody; allowed users get a
-/// host with <c>Assistant:AllowedUsers:0</c> set to their id (default limits: the user $2, the app $10).
+/// host with <c>Assistant:AllowedUsers:0</c> set to their id and Claude configured, because without a resource nobody is
+/// allowed (SPEC 11.11). Nothing calls Claude here. Default limits: the user $2, the app $10.
 /// </summary>
 public sealed class GetAssistantStatusTests(ApiFactory factory) : IClassFixture<ApiFactory>
 {
@@ -90,8 +91,10 @@ public sealed class GetAssistantStatusTests(ApiFactory factory) : IClassFixture<
         using var registering = factory.CreateCookieClient();
         var user = await registering.RegisterAndLoginAsync(factory);
 
-        var host = factory.WithWebHostBuilder(builder =>
-            builder.UseSetting("Assistant:AllowedUsers:0", user.Id.ToString()));
+        var host = factory.WithWebHostBuilder(builder => builder
+            .UseSetting("Assistant:AllowedUsers:0", user.Id.ToString())
+            .UseSetting("Assistant:ResourceName", "mytodoapp-ai")
+            .UseSetting("Assistant:Model", "claude"));
         var client = host.CreateCookieClient(factory.Time);
         using (var login = await client.Http.LoginAsync(user.Email))
         {

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Options;
 using MyTodoApp.Application.Assistant.Common;
+using MyTodoApp.Infrastructure.Assistant;
 using MyTodoApp.Infrastructure.Common;
 
 namespace MyTodoApp.Application.UnitTests.Assistant.Common;
@@ -21,9 +22,22 @@ public sealed class AssistantAccessTests
     }
 
     [Fact]
-    public void IsAllowed_UserInAllowedUsers_OnlyThatUserIsAllowed()
+    public void IsAllowed_UserInAllowedUsersButClaudeNotConfigured_IsNotAllowed()
     {
         using var provider = Build(new() { ["Assistant:AllowedUsers:0"] = Owner.ToString() });
+
+        Assert.False(provider.GetRequiredService<IAssistantAccess>().IsAllowed(Owner));
+    }
+
+    [Fact]
+    public void IsAllowed_UserInAllowedUsersAndClaudeConfigured_OnlyThatUserIsAllowed()
+    {
+        using var provider = Build(new()
+        {
+            ["Assistant:AllowedUsers:0"] = Owner.ToString(),
+            ["Assistant:ResourceName"] = "mytodoapp-ai",
+            ["Assistant:Model"] = "claude",
+        });
         var access = provider.GetRequiredService<IAssistantAccess>();
 
         Assert.True(access.IsAllowed(Owner));
@@ -84,6 +98,35 @@ public sealed class AssistantAccessTests
         using var provider = Build(new() { [key] = value });
 
         Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<AssistantOptions>>().Value);
+    }
+
+    [Fact]
+    public void ClaudeOptions_ResourceWithoutModel_FailValidation()
+    {
+        using var provider = Build(new() { ["Assistant:ResourceName"] = "mytodoapp-ai" });
+
+        var exception = Assert.Throws<OptionsValidationException>(
+            () => provider.GetRequiredService<IOptions<ClaudeOptions>>().Value);
+
+        Assert.Contains("Assistant:Model is required when Assistant:ResourceName is set.", exception.Failures);
+    }
+
+    [Fact]
+    public void ClaudeOptions_ResourceOutsideDevelopmentWithoutIdentity_FailValidation()
+    {
+        using var provider = Build(
+            new() { ["Assistant:ResourceName"] = "mytodoapp-ai", ["Assistant:Model"] = "claude" },
+            Environments.Production);
+
+        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<ClaudeOptions>>().Value);
+    }
+
+    [Fact]
+    public void ClaudeOptions_ResourceInDevelopmentWithoutIdentity_IsValid()
+    {
+        using var provider = Build(new() { ["Assistant:ResourceName"] = "mytodoapp-ai", ["Assistant:Model"] = "claude" });
+
+        Assert.True(provider.GetRequiredService<IOptions<ClaudeOptions>>().Value.IsConfigured);
     }
 
     // The real registration (AddInfrastructure), with the given settings and environment.

@@ -2,10 +2,12 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using MyTodoApp.Api.IntegrationTests.Common;
 using MyTodoApp.Application.Assistant.Common;
 using MyTodoApp.Domain.Assistant;
 using MyTodoApp.Domain.Common;
+using MyTodoApp.Infrastructure.Assistant;
 using MyTodoApp.Infrastructure.Identity;
 using MyTodoApp.Infrastructure.Persistence;
 
@@ -79,6 +81,30 @@ public sealed class AssistantBudgetSqlServerTests(ApiFactory factory) : IClassFi
     }
 
     [Fact]
+    public async Task ReserveAsync_MonthRowCreatedByAnotherRequestMeanwhile_IgnoresTheDuplicateAndReserves()
+    {
+        factory.Time.UtcNow = new DateTimeOffset(2030, 4, 15, 12, 0, 0, TimeSpan.Zero);
+        var userId = await AddUserAsync();
+        // Right before the budget inserts the user's month row, another request inserts it first.
+        var race = new ConcurrentWriteInterceptor(
+            factory.ConnectionString, sql => sql.StartsWith("INSERT INTO [AssistantUsage]", StringComparison.Ordinal))
+        {
+            Sql = $"INSERT INTO AssistantUsage (UserId, Month, CostNanoUsd) VALUES ('{userId}', '2030-04-01', 0)",
+        };
+        var budget = new AssistantBudget(
+            new InterceptedContexts(factory.ConnectionString, race, factory.Time),
+            factory.Services.GetRequiredService<IAssistantAccess>(),
+            factory.Time,
+            NullLogger<AssistantBudget>.Instance);
+
+        var reservation = await budget.ReserveAsync(userId, 100, Ct);
+
+        Assert.Equal(1, race.Fired);
+        Assert.Equal(100, reservation.NanoUsd);
+        Assert.Equal(100, await UserUsageAsync(userId, new DateOnly(2030, 4, 1)));
+    }
+
+    [Fact]
     public void AddInfrastructure_Budget_IsOneSharedInstance()
     {
         var first = factory.Services.GetRequiredService<IAssistantBudget>();
@@ -91,6 +117,21 @@ public sealed class AssistantBudgetSqlServerTests(ApiFactory factory) : IClassFi
         factory.WithWebHostBuilder(builder => builder
             .UseSetting("Assistant:UserMonthlyLimitUsd", userLimitUsd)
             .UseSetting("Assistant:AppMonthlyLimitUsd", appLimitUsd));
+
+    // The budget's contexts on this database, with an interceptor.
+    private sealed class InterceptedContexts(
+        string connectionString, ConcurrentWriteInterceptor interceptor, TimeProvider time) : IBudgetDbContextFactory
+    {
+        public AppDbContext CreateForReserve() => Create();
+
+        public AppDbContext CreateForSettle() => Create();
+
+        private AppDbContext Create() =>
+            new(new DbContextOptionsBuilder<AppDbContext>()
+                .UseSqlServer(connectionString)
+                .AddInterceptors(interceptor)
+                .Options, time);
+    }
 
     // Null when reserved, otherwise the limit that was reached.
     private static async Task<AssistantLimit?> TryReserveAsync(IAssistantBudget budget, Guid userId, long nanoUsd)

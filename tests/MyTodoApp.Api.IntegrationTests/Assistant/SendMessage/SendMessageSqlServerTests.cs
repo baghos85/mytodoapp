@@ -103,6 +103,23 @@ public sealed class SendMessageSqlServerTests(ApiFactory factory) : IClassFixtur
     }
 
     [Fact]
+    public async Task HandleAsync_HistoryFailsAfterTheTurnWasStored_EndsItAndRethrows()
+    {
+        var userId = await AddUserAsync();
+        var hook = new CommandHook(
+            sql => sql.Contains("[AssistantTurns]", StringComparison.Ordinal)
+                && sql.Contains("<> @newTurnId", StringComparison.Ordinal),
+            () => throw new InvalidOperationException("The database is down."));
+        await using var host = CreateHost(userId, interceptor: hook);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => HandleAsync(host, Command("Hi"), Ct));
+
+        Assert.Equal(1, hook.Fired);
+        Assert.Equal(AssistantTurnStatus.Interrupted, (await SingleTurnAsync(userId)).Status);
+        Assert.Null(await TryHandleAsync(host, Command("Hello again")));
+    }
+
+    [Fact]
     public async Task Stream_FinalSaveFails_SendsNoDoneAndLogsIt()
     {
         var userId = await AddUserAsync();
@@ -132,10 +149,12 @@ public sealed class SendMessageSqlServerTests(ApiFactory factory) : IClassFixtur
             await context.SaveChangesAsync(Ct);
         }
 
-        // Right before the stuck turn is set to Interrupted, Clear on another device deletes it.
+        // Right before the stuck turn is set to Interrupted (however that UPDATE is written), Clear on another device
+        // deletes it.
         var race = new ConcurrentWriteInterceptor(
             factory.ConnectionString,
-            sql => sql.StartsWith("UPDATE [a]", StringComparison.Ordinal) && sql.Contains("[AssistantTurns]", StringComparison.Ordinal))
+            sql => sql.StartsWith("UPDATE", StringComparison.Ordinal)
+                && sql.Contains("[AssistantTurns]", StringComparison.Ordinal))
         {
             Sql = $"DELETE FROM AssistantTurns WHERE UserId = '{userId}'",
         };

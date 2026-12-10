@@ -87,6 +87,7 @@ public sealed class AssistantChatPipelineTests
             pipeline,
             request.ServiceProvider.GetRequiredService<TaskTools>(),
             turn,
+            request.ServiceProvider.GetRequiredService<ICurrentUser>(),
             Options.Create(new AssistantOptions()),
             new FixedTimeProvider(),
             new CapturingLogger<DotNetAssistantEngine>());

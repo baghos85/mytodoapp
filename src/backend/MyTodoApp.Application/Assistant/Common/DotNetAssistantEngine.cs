@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using MyTodoApp.Application.Common;
 using MyTodoApp.Domain.Assistant;
 
 namespace MyTodoApp.Application.Assistant.Common;
@@ -11,6 +12,7 @@ public sealed partial class DotNetAssistantEngine(
     IChatClient chatClient,
     TaskTools tools,
     AssistantTurnContext turn,
+    ICurrentUser currentUser,
     IOptions<AssistantOptions> assistantOptions,
     TimeProvider timeProvider,
     ILogger<DotNetAssistantEngine> logger) : IAssistantEngine
@@ -43,6 +45,9 @@ public sealed partial class DotNetAssistantEngine(
             MaxOutputTokens = MaxOutputTokens,
             Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
         };
+
+        // Whose budget every model call of this turn uses; the budget client removes it before the model (SPEC 11.9).
+        AssistantChatOptions.SetUserId(options, currentUser.UserId);
 
         // The turn's time limit (SPEC 11.7): it cancels the model call, like Stop does, but ends with an error event.
         var timeLimit = TimeSpan.FromSeconds(assistantOptions.Value.TurnTimeoutSeconds);

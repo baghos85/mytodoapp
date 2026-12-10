@@ -66,6 +66,20 @@ public sealed class DotNetAssistantEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAsync_TurnWithATool_EveryModelCallCarriesTheUserId()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var model = new FakeChatClient(
+            new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call-1", "get_lists")]),
+            new ChatMessage(ChatRole.Assistant, "You have one list."));
+
+        await RunAsync(userId, model, "Which lists do I have?", Ct);
+
+        Assert.Equal(2, model.Options.Count);
+        Assert.All(model.Options, options => Assert.Equal(userId, AssistantChatOptions.GetUserId(options)));
+    }
+
+    [Fact]
     public async Task RunAsync_ModelUsesATool_ReportsItBeforeTheAnswer()
     {
         var userId = await _database.AddUserAsync(Ct);
@@ -212,6 +226,7 @@ public sealed class DotNetAssistantEngineTests : IDisposable
             chat,
             request.ServiceProvider.GetRequiredService<TaskTools>(),
             turn,
+            request.ServiceProvider.GetRequiredService<ICurrentUser>(),
             Options.Create(new AssistantOptions { TurnTimeoutSeconds = timeLimitSeconds }),
             _database.Time,
             _logger);

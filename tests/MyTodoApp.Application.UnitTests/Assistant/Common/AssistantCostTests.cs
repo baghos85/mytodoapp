@@ -48,6 +48,17 @@ public sealed class AssistantCostTests
     }
 
     [Fact]
+    public void InputBytes_Instructions_AreCounted()
+    {
+        List<ChatMessage> messages = [new(ChatRole.User, "Hi")];
+        const string Instructions = "Answer in one short sentence.";
+
+        var withInstructions = AssistantCost.InputBytes(messages, new ChatOptions { Instructions = Instructions });
+
+        Assert.Equal(AssistantCost.InputBytes(messages, null) + Encoding.UTF8.GetByteCount(Instructions), withInstructions);
+    }
+
+    [Fact]
     public void WorstCase_MoreThanTheCap_ThrowsInputTooLarge()
     {
         List<ChatMessage> messages = [new(ChatRole.User, new string('a', AssistantCost.MaxInputBytes))];

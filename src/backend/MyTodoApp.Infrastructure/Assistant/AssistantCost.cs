@@ -50,12 +50,16 @@ internal sealed class AssistantCost(decimal inputUsdPerMillionTokens, decimal ou
     }
 
     /// <summary>
-    /// The UTF-8 bytes of everything sent: the messages as JSON (system prompt, history, tool calls and results) and
-    /// each tool's name, description and schema. JSON adds quotes and escapes, so this only ever counts too much.
+    /// The UTF-8 bytes of everything sent: the messages as JSON (system prompt, history, tool calls and results),
+    /// <see cref="ChatOptions.Instructions"/>, and each tool's name, description and schema. JSON adds quotes and
+    /// escapes, so this only ever counts too much.
     /// </summary>
     public static int InputBytes(IEnumerable<ChatMessage> messages, ChatOptions? options)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(messages.ToList(), AIJsonUtilities.DefaultOptions).Length;
+        bytes += Encoding.UTF8.GetByteCount(options?.Instructions ?? string.Empty);
+
+
         foreach (var tool in options?.Tools ?? [])
         {
             bytes += Encoding.UTF8.GetByteCount(tool.Name) + Encoding.UTF8.GetByteCount(tool.Description);

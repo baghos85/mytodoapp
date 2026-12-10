@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using MyTodoApp.Domain.Assistant;
 
 namespace MyTodoApp.Application.Assistant.Common;
@@ -10,6 +11,7 @@ public sealed partial class DotNetAssistantEngine(
     IChatClient chatClient,
     TaskTools tools,
     AssistantTurnContext turn,
+    IOptions<AssistantOptions> assistantOptions,
     TimeProvider timeProvider,
     ILogger<DotNetAssistantEngine> logger) : IAssistantEngine
 {
@@ -22,6 +24,9 @@ public sealed partial class DotNetAssistantEngine(
     private static readonly ErrorEvent Busy = new("The assistant is busy", "Please try again in a minute.");
 
     private static readonly ErrorEvent TooMuch = new("That is too much at once", "Clear the conversation or ask for less.");
+
+    private static readonly ErrorEvent TookTooLong =
+        new("That took too long", "Anything already done stays done. Please try again.");
 
     public async IAsyncEnumerable<AssistantEvent> RunAsync(
         IReadOnlyList<ChatMessage> history, string message, [EnumeratorCancellation] CancellationToken ct)
@@ -39,7 +44,15 @@ public sealed partial class DotNetAssistantEngine(
             Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
         };
 
-        await using var updates = chatClient.GetStreamingResponseAsync(messages, options, ct).GetAsyncEnumerator(ct);
+        // The turn's time limit (SPEC 11.7): it cancels the model call, like Stop does, but ends with an error event.
+        var timeLimit = TimeSpan.FromSeconds(assistantOptions.Value.TurnTimeoutSeconds);
+        using var timeLimitReached = new CancellationTokenSource(timeLimit, timeProvider);
+        using var stopOrTimeLimit = CancellationTokenSource.CreateLinkedTokenSource(ct, timeLimitReached.Token);
+
+        await using var updates = chatClient
+            .GetStreamingResponseAsync(messages, options, stopOrTimeLimit.Token)
+            .GetAsyncEnumerator(stopOrTimeLimit.Token);
+
         while (true)
         {
             // C# allows no "yield return" inside a try that has a catch: so wait for the next update in the try,
@@ -54,6 +67,12 @@ public sealed partial class DotNetAssistantEngine(
             {
                 // The user left or pressed Stop: nobody is listening any more.
                 throw;
+            }
+            catch (OperationCanceledException) when (timeLimitReached.IsCancellationRequested)
+            {
+                LogTimeLimitReached(timeLimit.TotalSeconds);
+                hasUpdate = false;
+                error = TookTooLong;
             }
             catch (Exception exception)
             {
@@ -109,6 +128,9 @@ public sealed partial class DotNetAssistantEngine(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Assistant turn failed with {ExceptionType}")]
     private partial void LogTurnFailed(string exceptionType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Assistant turn stopped by the time limit of {Seconds} s")]
+    private partial void LogTimeLimitReached(double seconds);
 
     // Expected endings, not bugs: no error log.
     [LoggerMessage(Level = LogLevel.Information, Message = "Assistant turn ended with {ExceptionType}")]

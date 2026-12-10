@@ -1,5 +1,6 @@
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using MyTodoApp.Application.Assistant.Common;
 using MyTodoApp.Application.Common;
 using MyTodoApp.Application.UnitTests.Common;
@@ -86,6 +87,7 @@ public sealed class AssistantChatPipelineTests
             pipeline,
             request.ServiceProvider.GetRequiredService<TaskTools>(),
             turn,
+            Options.Create(new AssistantOptions()),
             new FixedTimeProvider(),
             new CapturingLogger<DotNetAssistantEngine>());
 

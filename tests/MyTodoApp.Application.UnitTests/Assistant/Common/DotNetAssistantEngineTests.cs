@@ -1,12 +1,14 @@
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using MyTodoApp.Application.Assistant.Common;
 using MyTodoApp.Application.Common;
 using MyTodoApp.Application.UnitTests.Common;
 using MyTodoApp.Application.UnitTests.TaskLists.Common;
 using MyTodoApp.Application.UnitTests.Tasks.Common;
 using MyTodoApp.Domain.Assistant;
+using MyTodoApp.Infrastructure.Assistant;
 
 namespace MyTodoApp.Application.UnitTests.Assistant.Common;
 
@@ -152,6 +154,30 @@ public sealed class DotNetAssistantEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAsync_ModelTakesLongerThanTheTimeLimit_EndsWithTookTooLong()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        // A limit of 0 seconds and a model that waits until it is cancelled: no real waiting (SPEC 11.16).
+        var events = await RunAsync(userId, new ScriptedChatClient(), "[slow]", Ct, timeLimitSeconds: 0);
+
+        Assert.Equal([new ErrorEvent("That took too long", "Anything already done stays done. Please try again.")], events);
+        Assert.Equal(LogLevel.Information, Assert.Single(_logger.Entries).Level);
+    }
+
+    [Fact]
+    public async Task RunAsync_StoppedDuringASlowCall_ThrowsInsteadOfAnError()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        var run = RunAsync(userId, new ScriptedChatClient(), "[slow]", stop.Token);
+        await stop.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+    }
+
+    [Fact]
     public async Task RunAsync_Cancelled_ThrowsInsteadOfAnError()
     {
         var userId = await _database.AddUserAsync(Ct);
@@ -163,7 +189,12 @@ public sealed class DotNetAssistantEngineTests : IDisposable
     }
 
     private async Task<List<AssistantEvent>> RunAsync(
-        Guid userId, FakeChatClient model, string message, CancellationToken ct, IReadOnlyList<ChatMessage>? history = null)
+       Guid userId,
+       IChatClient model,
+       string message,
+       CancellationToken ct,
+       IReadOnlyList<ChatMessage>? history = null,
+       int timeLimitSeconds = 60)
     {
         await using var services = new ServiceCollection()
             .AddLogging()
@@ -178,7 +209,12 @@ public sealed class DotNetAssistantEngineTests : IDisposable
 
         using var chat = model.AsBuilder().UseFunctionInvocation().Build();
         var engine = new DotNetAssistantEngine(
-            chat, request.ServiceProvider.GetRequiredService<TaskTools>(), turn, _database.Time, _logger);
+            chat,
+            request.ServiceProvider.GetRequiredService<TaskTools>(),
+            turn,
+            Options.Create(new AssistantOptions { TurnTimeoutSeconds = timeLimitSeconds }),
+            _database.Time,
+            _logger);
 
         var events = new List<AssistantEvent>();
         await foreach (var assistantEvent in engine.RunAsync(history ?? [], message, ct))

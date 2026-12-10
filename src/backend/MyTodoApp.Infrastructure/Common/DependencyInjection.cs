@@ -3,6 +3,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using MyTodoApp.Application.Assistant.Common;
 using MyTodoApp.Application.Common;
 using MyTodoApp.Infrastructure.Assistant;
@@ -27,7 +28,7 @@ public static class DependencyInjection
     /// <c>ConnectionStrings:AppDb</c>, read when the first context is created), <see cref="IAppDbContext"/>, and
     /// Data Protection with its key ring in the database (ADR-020), <see cref="IIdentityService"/>, and the assistant's
     /// settings (<see cref="AssistantOptions"/>, checked at start-up), <see cref="IAssistantAccess"/> and
-    /// <see cref="IAssistantBudget"/>.
+    /// <see cref="IAssistantBudget"/>, and the model (<see cref="AssistantModel.ServiceKey"/>).
     /// Requires a <see cref="TimeProvider"/>, and Identity's <c>UserManager&lt;User&gt;</c> (registered by the Api's
     /// <c>AuthSetup</c> with <c>AddIdentityCore&lt;User&gt;().AddEntityFrameworkStores&lt;AppDbContext&gt;()</c>).
     /// </summary>
@@ -72,9 +73,13 @@ public static class DependencyInjection
 
         services.AddSingleton<IAssistantBudget, AssistantBudget>();
 
-        // Layer 3 of the pipeline (SPEC 11.2), always through a factory. Until a model is configured: one that can be
-        // created, so the API starts, but not called. Singleton, like the pipeline that will use it.
-        services.AddKeyedSingleton<IChatClient>(AssistantModel.ServiceKey, (_, _) => new NotConfiguredChatClient());
+        // Layer 3 of the pipeline (SPEC 11.2), always through a factory that reads the settings: the scripted model
+        // in Development, otherwise one that can be created, so the API starts, but not called. The Claude client (6a)
+        // replaces that second branch. Singleton, like the pipeline that will use it.
+        services.AddKeyedSingleton<IChatClient>(AssistantModel.ServiceKey, (provider, _) =>
+            provider.GetRequiredService<IOptions<AssistantOptions>>().Value.UseFakeModel
+                ? new ScriptedChatClient()
+                : new NotConfiguredChatClient());
 
         return services;
     }

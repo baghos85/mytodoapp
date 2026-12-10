@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.Internal;
+using Microsoft.Extensions.Options;
 using MyTodoApp.Infrastructure.Assistant;
 using MyTodoApp.Infrastructure.Common;
 
@@ -27,6 +28,23 @@ public sealed class AssistantModelRegistrationTests
     }
 
     [Fact]
+    public void Model_FakeModelInDevelopment_IsTheScriptedOne()
+    {
+        using var provider = Build(new() { ["Assistant:UseFakeModel"] = "true" });
+
+        Assert.IsType<ScriptedChatClient>(provider.GetRequiredKeyedService<IChatClient>(AssistantModel.ServiceKey));
+    }
+
+    [Fact]
+    public void Model_FakeModelOutsideDevelopment_IsNeverCreated()
+    {
+        using var provider = Build(new() { ["Assistant:UseFakeModel"] = "true" }, Environments.Production);
+
+        Assert.Throws<OptionsValidationException>(
+            () => provider.GetRequiredKeyedService<IChatClient>(AssistantModel.ServiceKey));
+    }
+
+    [Fact]
     public void Model_ResolvedTwice_IsOneSharedInstance()
     {
         using var provider = Build([]);
@@ -44,12 +62,13 @@ public sealed class AssistantModelRegistrationTests
         Assert.Null(provider.GetService<IChatClient>());
     }
 
-    // The real registration (AddInfrastructure), with the given settings.
-    private static ServiceProvider Build(Dictionary<string, string?> settings)
+    // The real registration (AddInfrastructure), with the given settings and environment.
+    private static ServiceProvider Build(
+        Dictionary<string, string?> settings, string environment = "Development")
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         var services = new ServiceCollection();
-        services.AddSingleton<IHostEnvironment>(new HostingEnvironment { EnvironmentName = Environments.Development });
+        services.AddSingleton<IHostEnvironment>(new HostingEnvironment { EnvironmentName = environment });
         services.AddInfrastructure(configuration);
         return services.BuildServiceProvider();
     }

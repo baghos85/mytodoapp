@@ -3,6 +3,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MyTodoApp.Application.Assistant.Common;
 using MyTodoApp.Application.Common;
@@ -100,7 +101,10 @@ public static class DependencyInjection
 
             var claude = provider.GetRequiredService<IOptions<ClaudeOptions>>().Value;
             return claude.IsConfigured
-                ? ClaudeChatClient.Create(claude, provider.GetRequiredService<IHostEnvironment>())
+                ? ClaudeChatClient.Create(
+                    claude,
+                    provider.GetRequiredService<IHostEnvironment>(),
+                    provider.GetRequiredService<ILogger<ClaudeChatClient>>())
                 : new NotConfiguredChatClient();
         });
 

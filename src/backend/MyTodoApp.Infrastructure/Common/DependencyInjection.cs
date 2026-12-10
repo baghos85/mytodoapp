@@ -88,13 +88,21 @@ public static class DependencyInjection
 
         services.AddSingleton<IAssistantBudget, AssistantBudget>();
 
-        // Layer 3 of the pipeline (SPEC 11.2), always through a factory that reads the settings: the scripted model
-        // in Development, otherwise one that can be created, so the API starts, but not called. The Claude client (6a)
-        // replaces that second branch. Singleton, like the pipeline that will use it.
+        // Layer 3 of the pipeline (SPEC 11.2), always through a factory that reads the settings: the scripted model in
+        // Development; Claude when it is configured; otherwise one that can be created, so the API starts, but not
+        // called. Singleton, like the pipeline that will use it.
         services.AddKeyedSingleton<IChatClient>(AssistantModel.ServiceKey, (provider, _) =>
-            provider.GetRequiredService<IOptions<AssistantOptions>>().Value.UseFakeModel
-                ? new ScriptedChatClient()
-                : new NotConfiguredChatClient());
+        {
+            if (provider.GetRequiredService<IOptions<AssistantOptions>>().Value.UseFakeModel)
+            {
+                return new ScriptedChatClient();
+            }
+
+            var claude = provider.GetRequiredService<IOptions<ClaudeOptions>>().Value;
+            return claude.IsConfigured
+                ? ClaudeChatClient.Create(claude, provider.GetRequiredService<IHostEnvironment>())
+                : new NotConfiguredChatClient();
+        });
 
         // The pipeline (SPEC 11.2): function invocation → budget → model. Singleton like the model: a layer disposes
         // the one below it, so a shorter-lived pipeline would dispose the shared model.

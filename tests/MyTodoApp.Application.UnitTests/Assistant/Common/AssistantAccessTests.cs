@@ -110,7 +110,7 @@ public sealed class AssistantAccessTests
 
         Assert.Contains("Assistant:Model is required when Assistant:ResourceName is set.", exception.Failures);
     }
-    
+
     [Fact]
     public void ClaudeOptions_ResourceOutsideDevelopmentWithoutIdentity_FailValidation()
     {

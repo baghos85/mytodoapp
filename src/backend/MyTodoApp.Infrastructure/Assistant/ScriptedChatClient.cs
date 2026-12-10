@@ -1,0 +1,121 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.AI;
+using MyTodoApp.Application.Assistant.Common;
+
+namespace MyTodoApp.Infrastructure.Assistant;
+
+/// <summary>
+/// A pretend model for Development only (<c>Assistant:UseFakeModel</c>): compose, E2E and integration tests (SPEC
+/// 11.11, 11.16). The last message chooses the script:
+/// <list type="bullet">
+/// <item>a tool result: "Done."</item>
+/// <item><c>[busy]</c>: the provider is busy before any output (<see cref="AssistantBusyException"/>).</item>
+/// <item><c>[slow]</c>: waits until the call is cancelled (time limits).</item>
+/// <item><c>add &lt;title&gt;</c>: asks for <c>create_task</c>; with " today" at the end, due today.</item>
+/// <item>anything else: a short answer.</item>
+/// </list>
+/// Like a real model, text comes in parts and every answer ends with a small usage report.
+/// </summary>
+internal sealed partial class ScriptedChatClient : IChatClient
+{
+    public const string Answer = "Hello from the scripted assistant.";
+    public const string Done = "Done.";
+
+    /// <summary>The tokens every scripted answer reports, so the budget settles like with a real model.</summary>
+    public static UsageDetails Usage => new() { InputTokenCount = 10, OutputTokenCount = 5 };
+
+    public Task<ChatResponse> GetResponseAsync(
+        IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+        GetStreamingResponseAsync(messages, options, cancellationToken).ToChatResponseAsync(cancellationToken);
+
+    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+        IEnumerable<ChatMessage> messages,
+        ChatOptions? options = null,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var sent = messages.ToList();
+        var last = sent.LastOrDefault();
+        var text = last?.Text.Trim() ?? string.Empty;
+
+        // A real model answers over the network: never synchronously.
+        await Task.Yield();
+
+        if (last?.Role == ChatRole.Tool)
+        {
+            foreach (var update in TextUpdates(Done))
+            {
+                yield return update;
+            }
+
+            yield break;
+        }
+
+        if (text.Contains("[busy]", StringComparison.Ordinal))
+        {
+            throw new AssistantBusyException();
+        }
+
+        if (text.Contains("[slow]", StringComparison.Ordinal))
+        {
+            // Throws when the call is cancelled, e.g. by the turn's time limit.
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+
+        if (text.StartsWith("add ", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return ToolCall(text[4..].Trim(), sent);
+            yield break;
+        }
+
+        foreach (var update in TextUpdates(Answer))
+        {
+            yield return update;
+        }
+    }
+
+    public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+    public void Dispose()
+    {
+    }
+
+    // The answer in two parts, then the usage: what a streaming model sends.
+    private static IEnumerable<ChatResponseUpdate> TextUpdates(string answer)
+    {
+        var half = answer.Length / 2;
+        yield return new ChatResponseUpdate(ChatRole.Assistant, answer[..half]);
+        yield return new ChatResponseUpdate(ChatRole.Assistant, answer[half..]);
+        yield return new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(Usage)]);
+    }
+
+    // "Please run create_task with these arguments": a model never runs a tool itself.
+    private static ChatResponseUpdate ToolCall(string title, List<ChatMessage> sent)
+    {
+        var arguments = new Dictionary<string, object?>();
+        const string Today = " today";
+        if (title.EndsWith(Today, StringComparison.OrdinalIgnoreCase) && TodayInSystemPrompt(sent) is { } today)
+        {
+            title = title[..^Today.Length].TrimEnd();
+            arguments["dueDate"] = today;
+        }
+
+        arguments["title"] = title;
+        var callId = Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture);
+        return new ChatResponseUpdate(
+            ChatRole.Assistant,
+            [new FunctionCallContent(callId, "create_task", arguments), new UsageContent(Usage)]);
+    }
+
+    // The system prompt ends with "Today is Friday, 2026-11-27 (time zone ...)." (SPEC 11.8).
+    private static string? TodayInSystemPrompt(List<ChatMessage> sent)
+    {
+        var system = sent.FirstOrDefault(m => m.Role == ChatRole.System)?.Text;
+        var match = system is null ? null : TodayPattern().Match(system);
+        return match is { Success: true } ? match.Groups[1].Value : null;
+    }
+
+    [GeneratedRegex(@"Today is \w+, (\d{4}-\d{2}-\d{2})")]
+    private static partial Regex TodayPattern();
+}

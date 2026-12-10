@@ -1,10 +1,12 @@
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using MyTodoApp.Application.Assistant.Common;
 using MyTodoApp.Application.Common;
 using MyTodoApp.Application.UnitTests.Common;
 using MyTodoApp.Application.UnitTests.TaskLists.Common;
 using MyTodoApp.Application.UnitTests.Tasks.Common;
+using MyTodoApp.Domain.Assistant;
 
 namespace MyTodoApp.Application.UnitTests.Assistant.Common;
 
@@ -111,6 +113,42 @@ public sealed class DotNetAssistantEngineTests : IDisposable
         var entry = Assert.Single(_logger.Entries);
         Assert.Equal("InvalidOperationException", entry.Property("ExceptionType"));
         Assert.DoesNotContain("Secret", entry.Message);
+    }
+
+    [Fact]
+    public async Task RunAsync_ProviderBusy_EndsWithTheBusyError()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var model = new FakeChatClient { FailWhenDone = new AssistantBusyException(new HttpRequestException("Secret")) };
+
+        var events = await RunAsync(userId, model, "Hi", Ct);
+
+        Assert.Equal([new ErrorEvent("The assistant is busy", "Please try again in a minute.")], events);
+    }
+
+    [Fact]
+    public async Task RunAsync_LimitReached_EndsWithTheLimitTextAndNoErrorLog()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var limit = new AssistantLimitReachedException(AssistantLimit.User, new DateOnly(2026, 11, 1));
+        var model = new FakeChatClient { FailWhenDone = limit };
+
+        var events = await RunAsync(userId, model, "Hi", Ct);
+
+        Assert.Equal([new ErrorEvent("Monthly limit reached", limit.Message)], events);
+        var entry = Assert.Single(_logger.Entries);
+        Assert.Equal(LogLevel.Information, entry.Level);
+    }
+
+    [Fact]
+    public async Task RunAsync_InputTooLarge_EndsWithTheTooMuchError()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var model = new FakeChatClient { FailWhenDone = new AssistantInputTooLargeException() };
+
+        var events = await RunAsync(userId, model, "Hi", Ct);
+
+        Assert.Equal([new ErrorEvent("That is too much at once", "Clear the conversation or ask for less.")], events);
     }
 
     [Fact]

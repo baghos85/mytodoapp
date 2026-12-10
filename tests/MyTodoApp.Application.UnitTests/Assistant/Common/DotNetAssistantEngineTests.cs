@@ -1,10 +1,14 @@
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using MyTodoApp.Application.Assistant.Common;
 using MyTodoApp.Application.Common;
 using MyTodoApp.Application.UnitTests.Common;
 using MyTodoApp.Application.UnitTests.TaskLists.Common;
 using MyTodoApp.Application.UnitTests.Tasks.Common;
+using MyTodoApp.Domain.Assistant;
+using MyTodoApp.Infrastructure.Assistant;
 
 namespace MyTodoApp.Application.UnitTests.Assistant.Common;
 
@@ -62,6 +66,20 @@ public sealed class DotNetAssistantEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAsync_TurnWithATool_EveryModelCallCarriesTheUserId()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var model = new FakeChatClient(
+            new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call-1", "get_lists")]),
+            new ChatMessage(ChatRole.Assistant, "You have one list."));
+
+        await RunAsync(userId, model, "Which lists do I have?", Ct);
+
+        Assert.Equal(2, model.Options.Count);
+        Assert.All(model.Options, options => Assert.Equal(userId, AssistantChatOptions.GetUserId(options)));
+    }
+
+    [Fact]
     public async Task RunAsync_ModelUsesATool_ReportsItBeforeTheAnswer()
     {
         var userId = await _database.AddUserAsync(Ct);
@@ -114,6 +132,66 @@ public sealed class DotNetAssistantEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAsync_ProviderBusy_EndsWithTheBusyError()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var model = new FakeChatClient { FailWhenDone = new AssistantBusyException(new HttpRequestException("Secret")) };
+
+        var events = await RunAsync(userId, model, "Hi", Ct);
+
+        Assert.Equal([new ErrorEvent("The assistant is busy", "Please try again in a minute.")], events);
+    }
+
+    [Fact]
+    public async Task RunAsync_LimitReached_EndsWithTheLimitTextAndNoErrorLog()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var limit = new AssistantLimitReachedException(AssistantLimit.User, new DateOnly(2026, 11, 1));
+        var model = new FakeChatClient { FailWhenDone = limit };
+
+        var events = await RunAsync(userId, model, "Hi", Ct);
+
+        Assert.Equal([new ErrorEvent("Monthly limit reached", limit.Message)], events);
+        var entry = Assert.Single(_logger.Entries);
+        Assert.Equal(LogLevel.Information, entry.Level);
+    }
+
+    [Fact]
+    public async Task RunAsync_InputTooLarge_EndsWithTheTooMuchError()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var model = new FakeChatClient { FailWhenDone = new AssistantInputTooLargeException() };
+
+        var events = await RunAsync(userId, model, "Hi", Ct);
+
+        Assert.Equal([new ErrorEvent("That is too much at once", "Clear the conversation or ask for less.")], events);
+    }
+
+    [Fact]
+    public async Task RunAsync_ModelTakesLongerThanTheTimeLimit_EndsWithTookTooLong()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        // A limit of 0 seconds and a model that waits until it is cancelled: no real waiting (SPEC 11.16).
+        var events = await RunAsync(userId, new ScriptedChatClient(), "[slow]", Ct, timeLimitSeconds: 0);
+
+        Assert.Equal([new ErrorEvent("That took too long", "Anything already done stays done. Please try again.")], events);
+        Assert.Equal(LogLevel.Information, Assert.Single(_logger.Entries).Level);
+    }
+
+    [Fact]
+    public async Task RunAsync_StoppedDuringASlowCall_ThrowsInsteadOfAnError()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        var run = RunAsync(userId, new ScriptedChatClient(), "[slow]", stop.Token);
+        await stop.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+    }
+
+    [Fact]
     public async Task RunAsync_Cancelled_ThrowsInsteadOfAnError()
     {
         var userId = await _database.AddUserAsync(Ct);
@@ -125,7 +203,12 @@ public sealed class DotNetAssistantEngineTests : IDisposable
     }
 
     private async Task<List<AssistantEvent>> RunAsync(
-        Guid userId, FakeChatClient model, string message, CancellationToken ct, IReadOnlyList<ChatMessage>? history = null)
+        Guid userId,
+        IChatClient model,
+        string message,
+        CancellationToken ct,
+        IReadOnlyList<ChatMessage>? history = null,
+        int timeLimitSeconds = 60)
     {
         await using var services = new ServiceCollection()
             .AddLogging()
@@ -140,7 +223,13 @@ public sealed class DotNetAssistantEngineTests : IDisposable
 
         using var chat = model.AsBuilder().UseFunctionInvocation().Build();
         var engine = new DotNetAssistantEngine(
-            chat, request.ServiceProvider.GetRequiredService<TaskTools>(), turn, _database.Time, _logger);
+            chat,
+            request.ServiceProvider.GetRequiredService<TaskTools>(),
+            turn,
+            request.ServiceProvider.GetRequiredService<ICurrentUser>(),
+            Options.Create(new AssistantOptions { TurnTimeoutSeconds = timeLimitSeconds }),
+            _database.Time,
+            _logger);
 
         var events = new List<AssistantEvent>();
         await foreach (var assistantEvent in engine.RunAsync(history ?? [], message, ct))

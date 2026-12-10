@@ -59,7 +59,6 @@ internal sealed class AssistantCost(decimal inputUsdPerMillionTokens, decimal ou
         var bytes = JsonSerializer.SerializeToUtf8Bytes(messages.ToList(), AIJsonUtilities.DefaultOptions).Length;
         bytes += Encoding.UTF8.GetByteCount(options?.Instructions ?? string.Empty);
 
-
         foreach (var tool in options?.Tools ?? [])
         {
             bytes += Encoding.UTF8.GetByteCount(tool.Name) + Encoding.UTF8.GetByteCount(tool.Description);

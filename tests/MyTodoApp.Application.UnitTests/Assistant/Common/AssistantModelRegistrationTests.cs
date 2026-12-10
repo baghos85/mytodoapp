@@ -55,11 +55,27 @@ public sealed class AssistantModelRegistrationTests
     }
 
     [Fact]
-    public void Model_WithoutTheKey_IsNotRegistered()
+    public void Pipeline_Resolved_IsFunctionInvocationOverTheBudgetOverTheModel()
     {
         using var provider = Build([]);
 
-        Assert.Null(provider.GetService<IChatClient>());
+        var pipeline = provider.GetRequiredService<IChatClient>();
+
+        // Each layer answers GetService for itself and asks the layer below for anything else.
+        Assert.IsType<FunctionInvokingChatClient>(pipeline);
+        var budget = Assert.IsType<BudgetChatClient>(pipeline.GetService(typeof(BudgetChatClient)));
+        Assert.Null(budget.GetService(typeof(FunctionInvokingChatClient)));
+        Assert.Same(
+            provider.GetRequiredKeyedService<IChatClient>(AssistantModel.ServiceKey),
+            budget.GetService(typeof(NotConfiguredChatClient)));
+    }
+
+    [Fact]
+    public void Pipeline_ResolvedTwice_IsOneSharedInstance()
+    {
+        using var provider = Build([]);
+
+        Assert.Same(provider.GetRequiredService<IChatClient>(), provider.GetRequiredService<IChatClient>());
     }
 
     // The real registration (AddInfrastructure), with the given settings and environment.
@@ -69,6 +85,8 @@ public sealed class AssistantModelRegistrationTests
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         var services = new ServiceCollection();
         services.AddSingleton<IHostEnvironment>(new HostingEnvironment { EnvironmentName = environment });
+        services.AddSingleton(TimeProvider.System);
+        services.AddLogging();
         services.AddInfrastructure(configuration);
         return services.BuildServiceProvider();
     }

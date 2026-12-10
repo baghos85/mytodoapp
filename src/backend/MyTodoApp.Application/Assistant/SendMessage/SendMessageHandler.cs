@@ -1,4 +1,7 @@
+using System.Runtime.CompilerServices;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using MyTodoApp.Application.Assistant.Common;
 using MyTodoApp.Application.Common;
@@ -11,12 +14,14 @@ namespace MyTodoApp.Application.Assistant.SendMessage;
 /// <summary>
 /// Sends one message to the assistant (SPEC 11.4, 11.7). <see cref="HandleAsync"/> runs every check and stores the
 /// new turn as <c>Running</c> before the stream starts, so a failed check is a normal error response; the returned
-/// stream then runs the turn.
+/// stream then runs the turn, passes every event on, and always stores the result.
 /// </summary>
 public sealed partial class SendMessageHandler(
     IAppDbContext db,
     ICurrentUser currentUser,
     IAssistantAccess access,
+    IAssistantEngine engine,
+    AssistantTurnContext turnContext,
     TimeProvider timeProvider,
     ILogger<SendMessageHandler> logger)
     : ICommandHandler<SendMessageCommand, IAsyncEnumerable<AssistantEvent>>
@@ -63,8 +68,78 @@ public sealed partial class SendMessageHandler(
 
         await TrimAsync(userId, ct);
 
-        // Step 3: run the turn.
-        return AsyncEnumerable.Empty<AssistantEvent>();
+        var history = await AssistantHistory.BuildAsync(db, userId, turn.Id, ct);
+        turnContext.TimeZone = command.TimeZone;
+        return RunTurnAsync(turn, history, ct);
+    }
+
+    /// <summary>
+    /// The turn itself. Ends with exactly one <c>done</c> or one <c>error</c>, unless it is cancelled (nobody is
+    /// listening any more). Whatever happens, the turn is stored at the end: Completed, Failed or Interrupted, with the
+    /// text so far and the actions that were done.
+    /// </summary>
+    private async IAsyncEnumerable<AssistantEvent> RunTurnAsync(
+        AssistantTurn turn, IReadOnlyList<ChatMessage> history, [EnumeratorCancellation] CancellationToken ct)
+    {
+        var answer = new StringBuilder();
+
+        // Until the engine finishes: a cancelled or broken stream ends as Interrupted.
+        var status = AssistantTurnStatus.Interrupted;
+        try
+        {
+            await foreach (var assistantEvent in engine.RunAsync(history, turn.UserText, ct))
+            {
+                switch (assistantEvent)
+                {
+                    case TextDeltaEvent text:
+                        answer.Append(text.Text);
+                        break;
+                    case ErrorEvent:
+                        status = AssistantTurnStatus.Failed;
+                        break;
+                    case DataChangedEvent:
+                        // Something was written: record it now, so a crash later can't lose it.
+                        await SaveAsync(turn, answer, finalStatus: null);
+                        break;
+                }
+
+                yield return assistantEvent;
+            }
+
+            if (status != AssistantTurnStatus.Failed)
+            {
+                status = AssistantTurnStatus.Completed;
+            }
+        }
+        finally
+        {
+            await SaveAsync(turn, answer, status);
+        }
+
+        if (status == AssistantTurnStatus.Completed)
+        {
+            yield return new DoneEvent(turn.Id);
+        }
+    }
+
+    // Records the answer so far and, at the end, the status. Never cancelled: a write that happened must be recorded.
+    // If the row is gone (account deleted, or cleared after the 2-minute mark), that is logged and ignored.
+    private async Task SaveAsync(AssistantTurn turn, StringBuilder answer, AssistantTurnStatus? finalStatus)
+    {
+        try
+        {
+            turn.Record(answer.ToString(), turnContext.ActionsDone, turnContext.ConfirmTaskId);
+            if (finalStatus is { } status)
+            {
+                turn.Finish(status);
+            }
+
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            LogSaveFailed(exception, turn.Id);
+        }
     }
 
     // At most one turn at a time. A running turn older than StuckAfter is released as Interrupted, in its own save.
@@ -123,6 +198,9 @@ public sealed partial class SendMessageHandler(
             LogTrimFailed(exception, userId);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Saving assistant turn {TurnId} failed")]
+    private partial void LogSaveFailed(Exception exception, Guid turnId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Trimming the assistant conversation of user {UserId} failed")]
     private partial void LogTrimFailed(Exception exception, Guid userId);

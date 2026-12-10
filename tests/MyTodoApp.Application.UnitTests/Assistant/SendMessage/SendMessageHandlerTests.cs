@@ -1,9 +1,12 @@
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
 using MyTodoApp.Application.Assistant.Common;
 using MyTodoApp.Application.Assistant.SendMessage;
 using MyTodoApp.Application.UnitTests.Common;
 using MyTodoApp.Domain.Assistant;
 using MyTodoApp.Domain.Common;
+using MyTodoApp.Infrastructure.Persistence;
 
 namespace MyTodoApp.Application.UnitTests.Assistant.SendMessage;
 
@@ -11,6 +14,9 @@ public sealed class SendMessageHandlerTests : IDisposable
 {
     private readonly SqliteTestDatabase _database = new();
     private readonly FixedAccess _access = new();
+
+    private readonly AssistantTurnContext _turnContext = new();
+    private readonly CapturingLogger<SendMessageHandler> _logger = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -146,19 +152,157 @@ public sealed class SendMessageHandlerTests : IDisposable
         Assert.Contains(turns, t => t.ClientMessageId == command.ClientMessageId);
     }
 
+    [Fact]
+    public async Task Stream_Answer_PassesItOnStoresCompletedThenSendsDone()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var engine = new FakeEngine(new TextDeltaEvent("Hel"), new TextDeltaEvent("lo!"));
+
+        var events = await RunAsync(userId, Command("Hi"), engine, Ct);
+
+        var turn = Assert.Single(await TurnsOfAsync(userId));
+        Assert.Equal([new TextDeltaEvent("Hel"), new TextDeltaEvent("lo!"), new DoneEvent(turn.Id)], events);
+        Assert.Equal(AssistantTurnStatus.Completed, turn.Status);
+        Assert.Equal("Hello!", turn.AssistantText);
+    }
+
+    [Fact]
+    public async Task Stream_AnyTurn_GivesTheEngineTheHistoryTheTrimmedMessageAndTheTimeZone()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        await AddTurnAsync(userId, Guid.CreateVersion7(), AssistantTurnStatus.Completed, minutesAgo: 5);
+        var engine = new FakeEngine();
+
+        await RunAsync(userId, Command("  Add milk  "), engine, Ct);
+
+        Assert.Equal([ChatRole.User, ChatRole.Assistant], engine.History!.Select(m => m.Role));
+        Assert.Equal("Add milk", engine.Message);
+        Assert.Equal("Europe/Paris", _turnContext.TimeZone);
+    }
+
+    [Fact]
+    public async Task Stream_EngineReportsAnError_StoresFailedWithTheTextSoFarAndSendsNoDone()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var error = new ErrorEvent("Something went wrong", "Anything already done stays done. Please try again.");
+        var engine = new FakeEngine(new TextDeltaEvent("I'll add "), error);
+
+        var events = await RunAsync(userId, Command("Add milk"), engine, Ct);
+
+        Assert.Equal([new TextDeltaEvent("I'll add "), error], events);
+        var turn = Assert.Single(await TurnsOfAsync(userId));
+        Assert.Equal(AssistantTurnStatus.Failed, turn.Status);
+        Assert.Equal("I'll add ", turn.AssistantText);
+    }
+
+    [Fact]
+    public async Task Stream_ToolsWroteAndAskedToDelete_StoresTheActionsAndTheTask()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var taskId = Guid.CreateVersion7();
+        var engine = new FakeEngine(new DataChangedEvent(["tasks", "lists"]), new TextDeltaEvent("Done."))
+        {
+            WhileRunning = turn =>
+            {
+                turn.ActionsDone.Add("create_task");
+                turn.ConfirmTaskId = taskId;
+            },
+        };
+
+        await RunAsync(userId, Command("Add milk, delete bread"), engine, Ct);
+
+        var stored = Assert.Single(await TurnsOfAsync(userId));
+        Assert.Equal("create_task", stored.ActionsDone);
+        Assert.Equal(taskId, stored.ConfirmTaskId);
+    }
+
+    [Fact]
+    public async Task Stream_AfterAWrite_IsSavedBeforeTheTurnEnds()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        AssistantTurn? seenMidTurn = null;
+        var engine = new FakeEngine(new DataChangedEvent(["tasks", "lists"]), new TextDeltaEvent("Done."))
+        {
+            WhileRunning = turn => turn.ActionsDone.Add("create_task"),
+            AfterFirstEvent = async () => seenMidTurn = Assert.Single(await TurnsOfAsync(userId)),
+        };
+
+        await RunAsync(userId, Command("Add milk"), engine, Ct);
+
+        Assert.Equal("create_task", seenMidTurn!.ActionsDone);
+        Assert.Equal(AssistantTurnStatus.Running, seenMidTurn.Status);
+    }
+
+    [Fact]
+    public async Task Stream_Cancelled_StoresInterruptedWithWhatWasDoneAndThrows()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var engine = new FakeEngine(new TextDeltaEvent("Adding "), new DataChangedEvent(["tasks", "lists"]))
+        {
+            WhileRunning = turn => turn.ActionsDone.Add("create_task"),
+            WaitForCancellationAtTheEnd = true,
+        };
+
+        var run = RunAsync(userId, Command("Add milk"), engine, stop.Token);
+        await engine.Waiting.Task;
+        await stop.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        var turn = Assert.Single(await TurnsOfAsync(userId));
+        Assert.Equal(AssistantTurnStatus.Interrupted, turn.Status);
+        Assert.Equal("Adding ", turn.AssistantText);
+        Assert.Equal("create_task", turn.ActionsDone);
+    }
+
+    [Fact]
+    public async Task Stream_TurnDeletedMeanwhile_LogsItAndStillEnds()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var engine = new FakeEngine(new TextDeltaEvent("Hi"))
+        {
+            AfterFirstEvent = async () =>
+            {
+                await using var other = _database.CreateContext();
+                await other.AssistantTurns.Where(t => t.UserId == userId).ExecuteDeleteAsync(Ct);
+            },
+        };
+
+        var events = await RunAsync(userId, Command("Hi"), engine, Ct);
+
+        Assert.IsType<DoneEvent>(events[^1]);
+        Assert.Empty(await TurnsOfAsync(userId));
+        Assert.Contains(_logger.Entries, e => e.Message.StartsWith("Saving assistant turn", StringComparison.Ordinal));
+    }
+
     private static SendMessageCommand Command(string message) => new(Guid.CreateVersion7(), message, "Europe/Paris");
 
+    // Only the checks and the stored turn: the stream is not read.
     private async Task HandleAsync(Guid userId, SendMessageCommand command)
     {
         await using var context = _database.CreateContext();
-        var handler = new SendMessageHandler(
-            context,
-            new FakeCurrentUser(userId),
-            _access,
-            _database.Time,
-            new CapturingLogger<SendMessageHandler>());
-        await handler.HandleAsync(command, Ct);
+        await CreateHandler(context, userId, new FakeEngine()).HandleAsync(command, Ct);
     }
+
+    // The whole turn: the checks, then every event of the stream.
+    private async Task<List<AssistantEvent>> RunAsync(
+        Guid userId, SendMessageCommand command, FakeEngine engine, CancellationToken token)
+    {
+        await using var context = _database.CreateContext();
+        engine.TurnContext = _turnContext;
+        var stream = await CreateHandler(context, userId, engine).HandleAsync(command, token);
+
+        var events = new List<AssistantEvent>();
+        await foreach (var assistantEvent in stream.WithCancellation(token))
+        {
+            events.Add(assistantEvent);
+        }
+
+        return events;
+    }
+
+    private SendMessageHandler CreateHandler(AppDbContext context, Guid userId, FakeEngine engine) =>
+        new(context, new FakeCurrentUser(userId), _access, engine, _turnContext, _database.Time, _logger);
 
     private async Task<AssistantTurn> AddTurnAsync(
         Guid userId, Guid clientMessageId, AssistantTurnStatus status, int minutesAgo)
@@ -191,6 +335,51 @@ public sealed class SendMessageHandlerTests : IDisposable
         await context.SaveChangesAsync(Ct);
         await context.AssistantUsage.ExecuteUpdateAsync(s => s.SetProperty(u => u.CostNanoUsd, userNanoUsd), Ct);
         await context.AssistantAppUsage.ExecuteUpdateAsync(s => s.SetProperty(a => a.CostNanoUsd, appNanoUsd), Ct);
+    }
+
+    /// <summary>A pretend engine: yields the given events, and can act like the tools while it runs.</summary>
+    private sealed class FakeEngine(params AssistantEvent[] events) : IAssistantEngine
+    {
+        public AssistantTurnContext? TurnContext { get; set; }
+
+        public Action<AssistantTurnContext>? WhileRunning { get; init; }
+
+        public Func<Task>? AfterFirstEvent { get; init; }
+
+        public bool WaitForCancellationAtTheEnd { get; init; }
+
+        public TaskCompletionSource Waiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public IReadOnlyList<ChatMessage>? History { get; private set; }
+
+        public string? Message { get; private set; }
+
+        public async IAsyncEnumerable<AssistantEvent> RunAsync(
+            IReadOnlyList<ChatMessage> history, string message, [EnumeratorCancellation] CancellationToken ct)
+        {
+            History = history;
+            Message = message;
+            await Task.Yield();
+            if (TurnContext is not null)
+            {
+                WhileRunning?.Invoke(TurnContext);
+            }
+
+            for (var i = 0; i < events.Length; i++)
+            {
+                yield return events[i];
+                if (i == 0 && AfterFirstEvent is not null)
+                {
+                    await AfterFirstEvent();
+                }
+            }
+
+            if (WaitForCancellationAtTheEnd)
+            {
+                Waiting.SetResult();
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+        }
     }
 
     private sealed class FixedAccess : IAssistantAccess

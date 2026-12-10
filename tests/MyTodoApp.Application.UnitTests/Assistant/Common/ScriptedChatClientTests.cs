@@ -86,6 +86,15 @@ public sealed class ScriptedChatClientTests
         Assert.Equal(ScriptedChatClient.Answer, response.Text);
     }
 
+    [Fact]
+    public void GetService_ItsOwnType_ReturnsItselfButNotWithAKey()
+    {
+        Assert.Same(_model, _model.GetService(typeof(ScriptedChatClient)));
+        Assert.Same(_model, _model.GetService(typeof(IChatClient)));
+        Assert.Null(_model.GetService(typeof(ScriptedChatClient), "some-key"));
+        Assert.Null(_model.GetService(typeof(string)));
+    }
+
     private async Task<FunctionCallContent> SingleToolCallAsync(List<ChatMessage> messages)
     {
         var updates = await StreamAsync(messages, Ct);

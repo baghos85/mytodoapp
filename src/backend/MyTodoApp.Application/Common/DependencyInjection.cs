@@ -18,6 +18,8 @@ public static class DependencyInjection
         services.AddScoped<AssistantTurnContext>();
         services.AddScoped<ToolRunner>();
         services.AddScoped<TaskTools>();
+        services.AddScoped<IAssistantEngine, DotNetAssistantEngine>();
+
         return services.AddHandlersFromAssembly(typeof(DependencyInjection).Assembly);
     }
 

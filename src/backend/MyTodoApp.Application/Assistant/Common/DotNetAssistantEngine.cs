@@ -22,7 +22,6 @@ public sealed partial class DotNetAssistantEngine(
     private static readonly ErrorEvent SomethingWentWrong =
         new("Something went wrong", "Anything already done stays done. Please try again.");
 
-
     private static readonly ErrorEvent Busy = new("The assistant is busy", "Please try again in a minute.");
 
     private static readonly ErrorEvent TooMuch = new("That is too much at once", "Clear the conversation or ask for less.");

@@ -203,12 +203,12 @@ public sealed class DotNetAssistantEngineTests : IDisposable
     }
 
     private async Task<List<AssistantEvent>> RunAsync(
-       Guid userId,
-       IChatClient model,
-       string message,
-       CancellationToken ct,
-       IReadOnlyList<ChatMessage>? history = null,
-       int timeLimitSeconds = 60)
+        Guid userId,
+        IChatClient model,
+        string message,
+        CancellationToken ct,
+        IReadOnlyList<ChatMessage>? history = null,
+        int timeLimitSeconds = 60)
     {
         await using var services = new ServiceCollection()
             .AddLogging()

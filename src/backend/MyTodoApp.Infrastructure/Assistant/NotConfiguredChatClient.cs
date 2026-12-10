@@ -19,7 +19,12 @@ internal sealed class NotConfiguredChatClient : IChatClient
         IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
         throw new InvalidOperationException(Message);
 
-    public object? GetService(Type serviceType, object? serviceKey = null) => null;
+    // The usual convention: a caller asking for this type (and no key) gets this object.
+    public object? GetService(Type serviceType, object? serviceKey = null)
+    {
+        ArgumentNullException.ThrowIfNull(serviceType);
+        return serviceKey is null && serviceType.IsInstanceOfType(this) ? this : null;
+    }
 
     public void Dispose()
     {

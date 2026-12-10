@@ -28,7 +28,8 @@ public static class DependencyInjection
     /// <c>ConnectionStrings:AppDb</c>, read when the first context is created), <see cref="IAppDbContext"/>, and
     /// Data Protection with its key ring in the database (ADR-020), <see cref="IIdentityService"/>, and the assistant's
     /// settings (<see cref="AssistantOptions"/>, checked at start-up), <see cref="IAssistantAccess"/> and
-    /// <see cref="IAssistantBudget"/>, and the model (<see cref="AssistantModel.ServiceKey"/>).
+    /// <see cref="IAssistantBudget"/>, the model (<see cref="AssistantModel.ServiceKey"/>) and the assistant's
+    /// pipeline (the <see cref="IChatClient"/> without a key).
     /// Requires a <see cref="TimeProvider"/>, and Identity's <c>UserManager&lt;User&gt;</c> (registered by the Api's
     /// <c>AuthSetup</c> with <c>AddIdentityCore&lt;User&gt;().AddEntityFrameworkStores&lt;AppDbContext&gt;()</c>).
     /// </summary>
@@ -80,6 +81,14 @@ public static class DependencyInjection
             provider.GetRequiredService<IOptions<AssistantOptions>>().Value.UseFakeModel
                 ? new ScriptedChatClient()
                 : new NotConfiguredChatClient());
+
+        // The pipeline (SPEC 11.2): function invocation → budget → model. Singleton like the model: a layer disposes
+        // the one below it, so a shorter-lived pipeline would dispose the shared model.
+        services.AddSingleton<IChatClient>(provider => AssistantChatPipeline.Create(
+            provider.GetRequiredKeyedService<IChatClient>(AssistantModel.ServiceKey)
+                .AsBuilder()
+                .UseAssistantBudget()
+                .Build(provider)));
 
         return services;
     }

@@ -66,6 +66,20 @@ public static class DependencyInjection
                 "Assistant:UseFakeModel is only allowed in Development.")
             .ValidateOnStart();
 
+        // SPEC 11.11: Claude's settings. A resource without a model, or (outside Development) without the managed
+        // identity's client id, stops the API at start-up.
+        services.AddOptions<ClaudeOptions>()
+            .Bind(configuration.GetSection(ClaudeOptions.SectionName))
+            .Validate(
+                claude => !claude.IsConfigured || !string.IsNullOrWhiteSpace(claude.Model),
+                "Assistant:Model is required when Assistant:ResourceName is set.")
+            .Validate<IHostEnvironment>(
+                (claude, environment) => !claude.IsConfigured
+                    || environment.IsDevelopment()
+                    || !string.IsNullOrWhiteSpace(claude.ManagedIdentityClientId),
+                "Assistant:ManagedIdentityClientId is required outside Development when Assistant:ResourceName is set.")
+            .ValidateOnStart();
+
         services.AddSingleton<IAssistantAccess, AssistantAccess>();
 
         // The configuration passed in, like AddDbContext above (the connection string is read on first use).

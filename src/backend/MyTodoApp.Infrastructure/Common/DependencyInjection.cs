@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -68,7 +69,12 @@ public static class DependencyInjection
         // The configuration passed in, like AddDbContext above (the connection string is read on first use).
         services.AddSingleton<IBudgetDbContextFactory>(provider =>
             new SqlServerBudgetDbContextFactory(configuration, provider.GetRequiredService<TimeProvider>()));
+
         services.AddSingleton<IAssistantBudget, AssistantBudget>();
+
+        // Layer 3 of the pipeline (SPEC 11.2), always through a factory. Until a model is configured: one that can be
+        // created, so the API starts, but not called. Singleton, like the pipeline that will use it.
+        services.AddKeyedSingleton<IChatClient>(AssistantModel.ServiceKey, (_, _) => new NotConfiguredChatClient());
 
         return services;
     }

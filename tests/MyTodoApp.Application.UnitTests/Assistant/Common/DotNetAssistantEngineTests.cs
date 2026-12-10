@@ -140,6 +140,8 @@ public sealed class DotNetAssistantEngineTests : IDisposable
         var events = await RunAsync(userId, model, "Hi", Ct);
 
         Assert.Equal([new ErrorEvent("The assistant is busy", "Please try again in a minute.")], events);
+        Assert.Equal(LogLevel.Information, Assert.Single(_logger.Entries).Level);
+
     }
 
     [Fact]
@@ -165,6 +167,19 @@ public sealed class DotNetAssistantEngineTests : IDisposable
         var events = await RunAsync(userId, model, "Hi", Ct);
 
         Assert.Equal([new ErrorEvent("That is too much at once", "Clear the conversation or ask for less.")], events);
+    }
+
+
+    [Fact]
+    public async Task RunAsync_StoppedWhenTheTimeLimitIsAlsoOver_ThrowsBecauseStopWins()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        using var stop = new CancellationTokenSource();
+        await stop.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => RunAsync(userId, new ScriptedChatClient(), "[slow]", stop.Token, timeLimitSeconds: 0));
+        Assert.Empty(_logger.Entries);
     }
 
     [Fact]

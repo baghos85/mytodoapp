@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
 using MyTodoApp.Application.Common;
 using MyTodoApp.Infrastructure.Common;
 using MyTodoApp.Infrastructure.Identity;
@@ -77,6 +79,7 @@ public sealed class DependencyInjectionTests
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(new FixedTimeProvider());
         services.AddLogging();
+        services.AddSingleton<IHostEnvironment>(new HostingEnvironment { EnvironmentName = Environments.Development });
         services.AddScoped<ICurrentUser, FakeCurrentUser>(_ => new FakeCurrentUser());
         services.AddIdentityCore<User>().AddEntityFrameworkStores<AppDbContext>();
         var configuration = new ConfigurationBuilder()

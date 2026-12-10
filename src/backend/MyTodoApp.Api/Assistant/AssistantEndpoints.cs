@@ -1,6 +1,7 @@
 using MyTodoApp.Api.Assistant.ClearConversation;
 using MyTodoApp.Api.Assistant.GetAssistantStatus;
 using MyTodoApp.Api.Assistant.GetConversation;
+using MyTodoApp.Api.Assistant.SendMessage;
 
 namespace MyTodoApp.Api.Assistant;
 
@@ -19,7 +20,7 @@ public static class AssistantEndpoints
             .WithTags("Assistant")
             .RequireAuthorization();
 
-        // Endpoint 22, POST /messages (the event stream, SPEC 11.4 and 11.5), is mapped here by issue 7a.
+        SendMessageEndpoint.Map(group);
         GetConversationEndpoint.Map(group);
         ClearConversationEndpoint.Map(group);
         GetAssistantStatusEndpoint.Map(group);

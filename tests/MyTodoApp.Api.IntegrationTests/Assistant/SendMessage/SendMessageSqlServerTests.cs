@@ -1,7 +1,9 @@
+using System.Data.Common;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -26,6 +28,8 @@ public sealed class SendMessageSqlServerTests(ApiFactory factory) : IClassFixtur
 
     private static readonly string[] NotRunAgain = ["This message was already sent.", "The assistant is still answering."];
 
+    private static readonly DateTimeOffset Now = new(2030, 6, 15, 10, 0, 0, TimeSpan.Zero);
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -33,6 +37,7 @@ public sealed class SendMessageSqlServerTests(ApiFactory factory) : IClassFixtur
     {
         var userId = await AddUserAsync();
         await using var host = CreateHost(userId);
+        _ = host.Services; // Start the host once, before the parallel calls.
 
         var results = await Task.WhenAll(Enumerable.Range(0, Parallel).Select(_ => Task.Run(
             () => TryHandleAsync(host, new SendMessageCommand(Guid.CreateVersion7(), "Hi", "UTC")))));
@@ -47,6 +52,7 @@ public sealed class SendMessageSqlServerTests(ApiFactory factory) : IClassFixtur
     {
         var userId = await AddUserAsync();
         await using var host = CreateHost(userId);
+        _ = host.Services; // Start the host once, before the parallel calls.
         var command = new SendMessageCommand(Guid.CreateVersion7(), "Add milk", "UTC");
 
         var results = await Task.WhenAll(
@@ -80,10 +86,104 @@ public sealed class SendMessageSqlServerTests(ApiFactory factory) : IClassFixtur
         Assert.DoesNotContain(logs.Entries, e => e.Message.Contains("7f3c", StringComparison.Ordinal));
     }
 
-    // The app on the same database, with the scripted model, the user signed in, and optionally every log captured.
-    private WebApplicationFactory<Program> CreateHost(Guid userId, CapturingLoggerProvider? logs = null)
+    [Fact]
+    public async Task HandleAsync_CancelledAfterTheTurnWasStored_EndsItSoTheNextSendIsNotBlocked()
     {
-        factory.Time.UtcNow = new DateTimeOffset(2030, 6, 15, 10, 0, 0, TimeSpan.Zero);
+        var userId = await AddUserAsync();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        // The user leaves right when the conversation is trimmed: after the turn was stored, before the stream.
+        var hook = new CommandHook(sql => sql.Contains("OFFSET", StringComparison.Ordinal), () => stop.Cancel());
+        await using var host = CreateHost(userId, interceptor: hook);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => HandleAsync(host, Command("Hi"), stop.Token));
+
+        Assert.Equal(1, hook.Fired);
+        Assert.Equal(AssistantTurnStatus.Interrupted, (await SingleTurnAsync(userId)).Status);
+        Assert.Null(await TryHandleAsync(host, Command("Hello again")));
+    }
+
+    [Fact]
+    public async Task HandleAsync_HistoryFailsAfterTheTurnWasStored_EndsItAndRethrows()
+    {
+        var userId = await AddUserAsync();
+        var hook = new CommandHook(
+            sql => sql.Contains("[AssistantTurns]", StringComparison.Ordinal)
+                && sql.Contains("<> @newTurnId", StringComparison.Ordinal),
+            () => throw new InvalidOperationException("The database is down."));
+        await using var host = CreateHost(userId, interceptor: hook);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => HandleAsync(host, Command("Hi"), Ct));
+
+        Assert.Equal(1, hook.Fired);
+        Assert.Equal(AssistantTurnStatus.Interrupted, (await SingleTurnAsync(userId)).Status);
+        Assert.Null(await TryHandleAsync(host, Command("Hello again")));
+    }
+
+    [Fact]
+    public async Task Stream_FinalSaveFails_SendsNoDoneAndLogsIt()
+    {
+        var userId = await AddUserAsync();
+        var logs = new CapturingLoggerProvider();
+        var hook = new CommandHook(
+            sql => sql.Contains("UPDATE [AssistantTurns]", StringComparison.Ordinal),
+            () => throw new InvalidOperationException("The database is down."));
+        await using var host = CreateHost(userId, logs, hook);
+
+        var events = await RunAsync(host, Command("Hi"));
+
+        Assert.NotEmpty(events);
+        Assert.DoesNotContain(events, e => e is DoneEvent or ErrorEvent);
+        Assert.Equal(AssistantTurnStatus.Running, (await SingleTurnAsync(userId)).Status);
+        Assert.Contains(logs.Entries, e => e.OriginalFormat == "Saving assistant turn {TurnId} failed");
+    }
+
+    [Fact]
+    public async Task HandleAsync_StuckTurnClearedWhileBeingReleased_StoresTheNewTurn()
+    {
+        var userId = await AddUserAsync();
+        factory.Time.UtcNow = Now;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            context.AssistantTurns.Add(AssistantTurn.Start(userId, Guid.CreateVersion7(), "Stuck", Now.AddMinutes(-3)));
+            await context.SaveChangesAsync(Ct);
+        }
+
+        // Right before the stuck turn is set to Interrupted (however that UPDATE is written), Clear on another device
+        // deletes it.
+        var race = new ConcurrentWriteInterceptor(
+            factory.ConnectionString,
+            sql => sql.StartsWith("UPDATE", StringComparison.Ordinal)
+                && sql.Contains("[AssistantTurns]", StringComparison.Ordinal))
+        {
+            Sql = $"DELETE FROM AssistantTurns WHERE UserId = '{userId}'",
+        };
+        await using var host = CreateHost(userId, interceptor: race);
+
+        Assert.Null(await TryHandleAsync(host, Command("Hi")));
+
+        Assert.Equal(1, race.Fired);
+        var turn = await SingleTurnAsync(userId);
+        Assert.Equal("Hi", turn.UserText);
+        Assert.Equal(AssistantTurnStatus.Running, turn.Status);
+    }
+
+    private static SendMessageCommand Command(string message) => new(Guid.CreateVersion7(), message, "UTC");
+
+    private static async Task HandleAsync(WebApplicationFactory<Program> host, SendMessageCommand command, CancellationToken ct)
+    {
+        await using var request = host.Services.CreateAsyncScope();
+        var handler = request.ServiceProvider
+            .GetRequiredService<ICommandHandler<SendMessageCommand, IAsyncEnumerable<AssistantEvent>>>();
+        await handler.HandleAsync(command, ct);
+    }
+
+    // The app on the same database, with the scripted model, the user signed in, and optionally every log captured
+    // and an interceptor on its database commands.
+    private WebApplicationFactory<Program> CreateHost(
+        Guid userId, CapturingLoggerProvider? logs = null, IInterceptor? interceptor = null)
+    {
+        factory.Time.UtcNow = Now;
         return factory.WithWebHostBuilder(builder => builder
             .UseSetting("Assistant:UseFakeModel", "true")
             .ConfigureLogging(logging =>
@@ -98,6 +198,10 @@ public sealed class SendMessageSqlServerTests(ApiFactory factory) : IClassFixtur
             {
                 services.RemoveAll<ICurrentUser>();
                 services.AddScoped<ICurrentUser>(_ => new SignedIn(userId));
+                if (interceptor is not null)
+                {
+                    services.ConfigureDbContext<AppDbContext>(options => options.AddInterceptors(interceptor));
+                }
             }));
     }
 
@@ -166,4 +270,40 @@ public sealed class SendMessageSqlServerTests(ApiFactory factory) : IClassFixtur
     }
 
     private sealed record SignedIn(Guid UserId) : ICurrentUser;
+
+    /// <summary>Runs <paramref name="onMatch"/> once, right before the first command that matches.</summary>
+    private sealed class CommandHook(Func<string, bool> matches, Action onMatch) : DbCommandInterceptor
+    {
+        private int _fired;
+
+        public int Fired => Volatile.Read(ref _fired);
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Before(command);
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            Before(command);
+            return ValueTask.FromResult(result);
+        }
+
+        private void Before(DbCommand command)
+        {
+            if (matches(command.CommandText) && Interlocked.Exchange(ref _fired, 1) == 0)
+            {
+                onMatch();
+            }
+        }
+    }
 }

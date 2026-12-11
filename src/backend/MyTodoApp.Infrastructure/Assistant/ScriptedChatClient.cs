@@ -13,6 +13,8 @@ namespace MyTodoApp.Infrastructure.Assistant;
 /// <item>a tool result: "Done."</item>
 /// <item><c>[busy]</c>: the provider is busy before any output (<see cref="AssistantBusyException"/>).</item>
 /// <item><c>[slow]</c>: waits until the call is cancelled (time limits).</item>
+/// <item><c>[pause]</c>: sends the first part of the answer, then waits until the call is cancelled (streaming through
+/// nginx: that part must arrive while the stream is still open).</item>
 /// <item><c>add &lt;title&gt;</c>: asks for <c>create_task</c>; with " today" at the end, due today.</item>
 /// <item>anything else: a short answer.</item>
 /// </list>
@@ -60,6 +62,14 @@ internal sealed partial class ScriptedChatClient : IChatClient
         if (text.Contains("[slow]", StringComparison.Ordinal))
         {
             // Throws when the call is cancelled, e.g. by the turn's time limit.
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+
+        if (text.Contains("[pause]", StringComparison.Ordinal))
+        {
+            yield return TextUpdates(Answer).First();
+
+            // Throws when the call is cancelled: the client left, or the turn's time limit.
             await Task.Delay(Timeout.Infinite, cancellationToken);
         }
 

@@ -53,6 +53,8 @@ Stop and remove the stack (and the database volume) with `docker compose down -v
 - The compose `api` service raises the auth rate limit (`RateLimiting__Auth__PermitLimit`, default 1000,
   override with `AUTH_RATE_LIMIT_PERMIT`), because the suite registers many users from one IP. Production
   keeps 10 per minute (SPEC 5.6).
+- The compose `api` service sets `Assistant__UseFakeModel` (Development only): the assistant uses the scripted
+  model (`ScriptedChatClient`; the message text picks the script, e.g. `[pause]`) and every user may use it.
 
 ## Covered journeys
 
@@ -71,6 +73,7 @@ Stop and remove the stack (and the database volume) with `docker compose down -v
 | `isolation.spec.ts` | A second user (own browser context) never sees the first user's tasks, not even by id |
 | `sidebar-layout.spec.ts` | 100 lists (seeded via API): desktop sidebar and tablet drawer don't scroll as a whole; only the Lists section does, Privacy / Close stay in view (desktop project only) |
 | `drawer-focus.spec.ts` | Tablet drawer → "+ New list" → Save: the new list's heading has focus, not "Open navigation" (#54, desktop project only) |
+| `assistant-streaming.spec.ts` | Assistant `[pause]` (scripted model) through nginx: `text/event-stream`, not gzipped, the first `textDelta` arrives while the stream is open; leaving ends the turn (`interrupted`), the next send streams to `done` (SPEC 11.13, #111; desktop project only) |
 | `accessibility.spec.ts` | axe on `/login`, `/register`, `/privacy`, `/today`, `/upcoming` (+ task dialog), `/completed`, `/account` |
 | `lists.spec.ts` (1) | `/lists` "+ New list" → opens the new list; listed in `/lists` and (desktop) the sidebar with count "0" |
 | `lists.spec.ts` (2) | Quick add two tasks in a list, date one for today → counts in `/lists` / sidebar; the undated one only in the list view, not in Today / Upcoming |

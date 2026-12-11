@@ -7,6 +7,10 @@ export interface ProblemDetails {
   /** Validation errors keyed by camelCase field name (or Identity error code for register). */
   errors?: Record<string, string[]>;
   traceId?: string;
+  /** Extension `code`, e.g. `rateLimit`, `userLimit` or `appLimit` on the assistant's `429` (SPEC 11.4). */
+  code?: string;
+  /** Extension `resetsAt` (ISO 8601 UTC) on the assistant's `429` `userLimit` / `appLimit` (SPEC 11.4). */
+  resetsAt?: string;
 }
 
 /** The API answered with a non-2xx status. */
@@ -16,6 +20,8 @@ export class ApiError extends Error {
   readonly detail?: string;
   readonly errors?: Record<string, string[]>;
   readonly traceId?: string;
+  readonly code?: string;
+  readonly resetsAt?: string;
 
   constructor(status: number, problem: ProblemDetails = {}) {
     const title = problem.title ?? `Request failed with status ${status}`;
@@ -26,6 +32,8 @@ export class ApiError extends Error {
     this.detail = problem.detail;
     this.errors = problem.errors;
     this.traceId = problem.traceId;
+    this.code = problem.code;
+    this.resetsAt = problem.resetsAt;
   }
 }
 
@@ -93,5 +101,7 @@ export function toProblemDetails(value: unknown): ProblemDetails {
     detail: str('detail'),
     errors: toErrors(value.errors),
     traceId: str('traceId'),
+    code: str('code'),
+    resetsAt: str('resetsAt'),
   };
 }

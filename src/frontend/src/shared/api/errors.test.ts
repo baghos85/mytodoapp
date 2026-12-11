@@ -34,6 +34,23 @@ describe('toProblemDetails', () => {
     });
   });
 
+  it('toProblemDetails_AssistantLimit_KeepsCodeAndResetsAt', () => {
+    const problem = toProblemDetails({
+      status: 429,
+      detail: 'You have used your assistant allowance for this month.',
+      code: 'userLimit',
+      resetsAt: '2027-01-01T00:00:00Z',
+    });
+    const error = new ApiError(429, problem);
+
+    expect(error.code).toBe('userLimit');
+    expect(error.resetsAt).toBe('2027-01-01T00:00:00Z');
+    expect(toProblemDetails({ code: 7, resetsAt: false })).toMatchObject({
+      code: undefined,
+      resetsAt: undefined,
+    });
+  });
+
   it('toProblemDetails_NotAnObject_ReturnsEmpty', () => {
     expect(toProblemDetails('oops')).toEqual({});
   });

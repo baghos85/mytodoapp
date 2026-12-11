@@ -67,6 +67,60 @@ public sealed class SendMessageTests(ApiFactory factory) : IClassFixture<ApiFact
     }
 
     [Fact]
+    public async Task SendMessage_DeleteMyTask_StreamsTheConfirmationAndDeletesNothing()
+    {
+        await using var host = CreateHost();
+        var (client, user) = await host.SignInAsync();
+        using var _ = client;
+        var inbox = await client.Http.GetInboxAsync();
+        var task = await client.Http.CreateTaskOkAsync(inbox.Id, "Buy milk");
+
+        using var response = await client.Http.SendMessageAsync($"delete {task.Id}");
+
+        var events = await AssistantApi.ReadEventsAsync(response);
+        var turnId = Assert.Single(await AssistantApi.TurnIdsOfAsync(host.App, user.Id));
+        Assert.Equal(["confirmationRequired", "toolCalled", "textDelta", "textDelta", "done"], AssistantApi.Types(events));
+        using (var confirmation = JsonDocument.Parse(events[0]))
+        {
+            var root = confirmation.RootElement;
+            Assert.Equal("deleteTask", root.GetProperty("action").GetString());
+            Assert.Equal(task.Id, root.GetProperty("taskId").GetGuid());
+            Assert.Equal($"Delete \"Buy milk\" ({inbox.Name})?", root.GetProperty("summary").GetString());
+        }
+
+        Assert.Equal("""{"type":"toolCalled","tool":"delete_task","status":"succeeded"}""", events[1]);
+        Assert.Equal($$"""{"type":"done","turnId":"{{turnId}}"}""", events[^1]);
+
+        // Only the card: the task is still there, and the stored turn shows the card again.
+        Assert.Equal("Buy milk", (await client.Http.GetTaskOkAsync(task.Id)).Title);
+        var turn = Assert.Single(await client.Http.GetTurnsOkAsync());
+        Assert.Equal("Done.", turn.GetProperty("assistantText").GetString());
+        Assert.Empty(turn.GetProperty("actionsDone").EnumerateArray());
+        Assert.Equal(task.Id, turn.GetProperty("confirmation").GetProperty("taskId").GetGuid());
+    }
+
+    [Fact]
+    public async Task SendMessage_DeleteAnotherUsersTask_ShowsNoConfirmationAndKeepsTheirTask()
+    {
+        await using var host = CreateHost();
+        var (other, _) = await host.SignInAsync();
+        using var __ = other;
+        var otherTask = await other.Http.CreateTaskOkAsync((await other.Http.GetInboxAsync()).Id, "Secret");
+        var (client, _) = await host.SignInAsync();
+        using var _ = client;
+
+        using var response = await client.Http.SendMessageAsync($"delete {otherTask.Id}");
+
+        var events = await AssistantApi.ReadEventsAsync(response);
+        Assert.Equal(["toolCalled", "textDelta", "textDelta", "done"], AssistantApi.Types(events));
+        Assert.Equal("""{"type":"toolCalled","tool":"delete_task","status":"failed"}""", events[0]);
+        Assert.DoesNotContain(events, e => e.Contains(otherTask.Id.ToString(), StringComparison.OrdinalIgnoreCase));
+        var turn = Assert.Single(await client.Http.GetTurnsOkAsync());
+        Assert.Equal(JsonValueKind.Null, turn.GetProperty("confirmation").ValueKind);
+        Assert.Equal("Secret", (await other.Http.GetTaskOkAsync(otherTask.Id)).Title);
+    }
+
+    [Fact]
     public async Task SendMessage_Question_StreamsTheAnswerAndDoneWithTheStoredTurn()
     {
         await using var host = CreateHost();

@@ -16,6 +16,8 @@ namespace MyTodoApp.Infrastructure.Assistant;
 /// <item><c>[pause]</c>: sends the first part of the answer, then waits until the call is cancelled (streaming through
 /// nginx: that part must arrive while the stream is still open).</item>
 /// <item><c>add &lt;title&gt;</c>: asks for <c>create_task</c>; with " today" at the end, due today.</item>
+/// <item><c>delete &lt;taskId&gt;</c>: asks for <c>delete_task</c> with that text as <c>taskId</c>, unchecked, so the
+/// tool decides (a confirmation for the user's own task, an error result otherwise).</item>
 /// <item>anything else: a short answer.</item>
 /// </list>
 /// Like a real model, text comes in parts and every answer ends with a small usage report.
@@ -75,7 +77,13 @@ internal sealed partial class ScriptedChatClient : IChatClient
 
         if (text.StartsWith("add ", StringComparison.OrdinalIgnoreCase))
         {
-            yield return ToolCall(text[4..].Trim(), sent);
+            yield return CreateTaskCall(text[4..].Trim(), sent);
+            yield break;
+        }
+
+        if (text.StartsWith("delete ", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return ToolCall("delete_task", new Dictionary<string, object?> { ["taskId"] = text[7..].Trim() });
             yield break;
         }
 
@@ -105,8 +113,8 @@ internal sealed partial class ScriptedChatClient : IChatClient
         yield return new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(Usage)]);
     }
 
-    // "Please run create_task with these arguments": a model never runs a tool itself.
-    private static ChatResponseUpdate ToolCall(string title, List<ChatMessage> sent)
+    // create_task with the title, and today's date for " today" at the end.
+    private static ChatResponseUpdate CreateTaskCall(string title, List<ChatMessage> sent)
     {
         var arguments = new Dictionary<string, object?>();
         const string Today = " today";
@@ -117,10 +125,16 @@ internal sealed partial class ScriptedChatClient : IChatClient
         }
 
         arguments["title"] = title;
+        return ToolCall("create_task", arguments);
+    }
+
+    // "Please run this tool with these arguments": a model never runs a tool itself.
+    private static ChatResponseUpdate ToolCall(string name, Dictionary<string, object?> arguments)
+    {
         var callId = Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture);
         return new ChatResponseUpdate(
             ChatRole.Assistant,
-            [new FunctionCallContent(callId, "create_task", arguments), new UsageContent(Usage)]);
+            [new FunctionCallContent(callId, name, arguments), new UsageContent(Usage)]);
     }
 
     // The system prompt ends with "Today is Friday, 2026-11-27 (time zone ...)." (SPEC 11.8).

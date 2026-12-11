@@ -1,6 +1,6 @@
 // Core infrastructure (deploy.yml step 2, ADR-023): Log Analytics, Container Apps environment,
-// container registry, managed identities + AcrPull, Azure SQL. Apps and the migration job are in apps.bicep.
-// The deploy identity has Contributor on the resource group and may assign only AcrPull (ADR-005).
+// container registry, managed identities + AcrPull, Azure SQL, Foundry with Claude (ADR-032). Apps and the migration job are in apps.bicep.
+// The deploy identity has Contributor on the resource group and may assign only AcrPull, and Cognitive Services User to the API identity (ADR-005, ADR-033).
 targetScope = 'resourceGroup'
 
 import { names, uniqueSuffix } from 'modules/naming.bicep'
@@ -15,6 +15,18 @@ param sqlAdminGroupObjectId string
 
 @description('Display name of the SQL Entra admin group.')
 param sqlAdminGroupName string = 'sg-mytodoapp-sql-admins'
+
+@description('Organization name for the Claude Marketplace terms (GitHub secret CLAUDE_ORGANIZATION_NAME).')
+@secure()
+param claudeOrganizationName string
+
+@description('Two-letter country code for the Claude Marketplace terms (GitHub secret CLAUDE_COUNTRY_CODE).')
+@secure()
+param claudeCountryCode string
+
+@description('Industry for the Claude Marketplace terms, lowercase (GitHub secret CLAUDE_INDUSTRY).')
+@secure()
+param claudeIndustry string
 
 @description('Tags for every resource.')
 param tags object = {
@@ -75,6 +87,24 @@ module sql 'modules/sql.bicep' = {
     adminGroupName: sqlAdminGroupName
     adminGroupObjectId: sqlAdminGroupObjectId
   }
+}
+
+module foundry 'modules/foundry.bicep' = {
+  name: 'foundry'
+  params: {
+    name: '${names.foundryPrefix}${suffix}'
+    location: 'swedencentral'
+    tags: tags
+    apiIdentityName: names.apiIdentity
+    deploymentName: names.assistantModelDeployment
+    capacity: 20
+    organizationName: claudeOrganizationName
+    countryCode: claudeCountryCode
+    industry: claudeIndustry
+  }
+  dependsOn: [
+    identities
+  ]
 }
 
 output registryName string = registry.outputs.name

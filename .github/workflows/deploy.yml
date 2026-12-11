@@ -62,11 +62,14 @@ jobs:
           az extension add --name containerapp --upgrade --only-show-errors
           az bicep install
 
-      # 2. Core infrastructure: Log Analytics, environment, registry, identities + AcrPull, SQL.
+      # 2. Core infrastructure: Log Analytics, environment, registry, identities + AcrPull, SQL, Foundry + Claude.
       - name: Deploy core infrastructure (infra/core.bicep)
         id: core
         env:
           SQL_ADMIN_GROUP_OBJECT_ID: ${{ vars.SQL_ADMIN_GROUP_OBJECT_ID }}
+          CLAUDE_ORGANIZATION_NAME: ${{ secrets.CLAUDE_ORGANIZATION_NAME }}
+          CLAUDE_COUNTRY_CODE: ${{ secrets.CLAUDE_COUNTRY_CODE }}
+          CLAUDE_INDUSTRY: ${{ secrets.CLAUDE_INDUSTRY }}
         run: |
           set -euo pipefail
           az deployment group create \

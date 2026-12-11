@@ -1147,7 +1147,7 @@ Every tool calls an existing handler. No tool has a user id parameter. **Every p
 - Microsoft documents that Foundry bills Claude with Anthropic's published token rates (converted to Claude Consumption Units); compare with the first invoice. A spending limit at the provider is added if there is one (not verified).
 
 ### 11.10 Rate limit
-**10 requests per minute per user** on 22, fixed window, config `RateLimiting:Assistant`. It is an **endpoint filter** with a built-in `PartitionedRateLimiter` keyed by `ICurrentUser.UserId`, not a policy of the existing rate limiter: that one runs **before** authentication on purpose (`Program.cs`) and can't see the user. It counts per replica (worst case 20 per minute with 2 replicas, accepted: the budget is the hard limit).
+**10 requests per minute per user** on 22, fixed window, config `RateLimiting:Assistant`. It is an **endpoint filter** with a built-in `PartitionedRateLimiter` keyed by `ICurrentUser.UserId`, not a policy of the existing rate limiter: that one runs **before** authentication on purpose (`Program.cs`) and can't see the user. It counts per replica (worst case 20 per minute with 2 replicas, accepted: the budget is the hard limit). Config keys `PermitLimit` / `Window` (defaults 10 / 1 min), like `RateLimiting:Auth`. Windows are aligned to multiples of `Window` and taken from `TimeProvider` (the window number is part of the partition key), so tests move to the next window with their clock. Requests rejected by validation (`400`, it runs before the filter) or by the limit itself use no permit. `Retry-After` is the whole seconds (at least 1) until the next window; the log line is the auth limit's Warning, without the user.
 
 ### 11.11 Access and configuration
 Off by default: with an empty list, nobody is allowed (checked by `IAssistantAccess`, issue 3). 6a adds the second condition: without a `ResourceName` nobody is allowed either (except with `UseFakeModel`). The settings belong to `AssistantOptions` (issue 3, Application, because the engine needs the time limit), except the three Claude ones, which 6a adds as `ClaudeOptions`.
@@ -1186,7 +1186,7 @@ The owner's user id is not a credential, but it should not be public, and a repo
 | Time limits | turn 60 s < nginx read timeout 120 s < Container Apps 240 s (normal case; slow SQL: 11.7) |
 | Heartbeats | none: normally no gap inside a stream is longer than 60 s. With slow SQL a write can take longer and nginx may cut the stream; the client then loads 23. Add a `ping` event (clients ignore it) if the mobile app needs one |
 | Cold start | the checks run before the stream, so a SQL resume delays the first byte (as 10.9). The client gives up after 90 s **without any byte**, not 90 s in total |
-| Service worker | caches only `GET`, so 22 is never cached; the `api-v1` matcher in `vite.config.ts` must **exclude** `/api/v1/assistant/`, so that 23 and 25 aren't cached either |
+| Service worker | caches only `GET`, so 22 is never cached; the `api-v1` matcher in `src/frontend/src/shared/pwa/apiCacheMatcher.ts` (used by `vite.config.ts`) must **exclude** `/api/v1/assistant/`, so that 23 and 25 aren't cached either |
 | Deployment / scale-in | may cut a stream; the turn ends as `Interrupted` |
 
 ### 11.14 UI

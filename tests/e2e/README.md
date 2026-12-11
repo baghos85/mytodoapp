@@ -74,7 +74,12 @@ Stop and remove the stack (and the database volume) with `docker compose down -v
 | `sidebar-layout.spec.ts` | 100 lists (seeded via API): desktop sidebar and tablet drawer don't scroll as a whole; only the Lists section does, Privacy / Close stay in view (desktop project only) |
 | `drawer-focus.spec.ts` | Tablet drawer → "+ New list" → Save: the new list's heading has focus, not "Open navigation" (#54, desktop project only) |
 | `assistant-streaming.spec.ts` | Assistant `[pause]` (scripted model) through nginx: `text/event-stream`, not gzipped, the first `textDelta` arrives while the stream is open; leaving ends the turn (`interrupted`), the next send streams to `done` (SPEC 11.13, #111; desktop project only) |
-| `accessibility.spec.ts` | axe on `/login`, `/register`, `/privacy`, `/today`, `/upcoming` (+ task dialog), `/completed`, `/account` |
+| `assistant.spec.ts` (1) | Assistant (scripted model): `add Buy bread today` → "Added a task", "Done.", focus stays in the field → the task is in Today; axe |
+| `assistant.spec.ts` (2) | `[pause]` → partial text and Stop (axe) → Stop: Send is back, no alert; the stored turn shows "This answer was not finished."; the next message is answered |
+| `assistant.spec.ts` (3) | `[busy]` → "The assistant is busy" alert, the turn stays as not finished; axe |
+| `assistant.spec.ts` (4) | Clear conversation: Cancel keeps it (axe on the dialog), Clear empties it and focuses the field, still empty after a reload |
+| `assistant.spec.ts` (5) | Offline: field, Send and Clear disabled with the reason, the conversation stays (axe); online again a message is answered |
+| `accessibility.spec.ts` | axe on `/login`, `/register`, `/privacy`, `/today`, `/upcoming` (+ task dialog), `/completed`, `/account`, `/assistant` (empty, with an answer) |
 | `lists.spec.ts` (1) | `/lists` "+ New list" → opens the new list; listed in `/lists` and (desktop) the sidebar with count "0" |
 | `lists.spec.ts` (2) | Quick add two tasks in a list, date one for today → counts in `/lists` / sidebar; the undated one only in the list view, not in Today / Upcoming |
 | `lists.spec.ts` (3) | Complete a task in a list → leaves the open tasks; expand "Completed" → there; uncomplete → back |

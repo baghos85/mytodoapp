@@ -58,13 +58,19 @@ export function useConversation({ enabled = true, poll = true } = {}) {
 
 /**
  * After every end of a turn (also Stop and errors) tasks, lists, the conversation and the status are
- * refetched, because an event can be lost (SPEC 11.14).
+ * refetched, because an event can be lost (SPEC 11.14). `conversation` settles when the conversation's
+ * refetch has arrived, `all` when every refetch has.
  */
-export function refreshAfterTurn(queryClient: QueryClient): Promise<unknown> {
-  return Promise.all([
+export function refreshAfterTurn(queryClient: QueryClient) {
+  const conversation = queryClient.invalidateQueries({
+    queryKey: queryKeys.assistant.conversation,
+  });
+  const all = Promise.all([
     invalidateTaskData(queryClient),
-    queryClient.invalidateQueries({ queryKey: queryKeys.assistant.all }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.assistant.status }),
+    conversation,
   ]);
+  return { conversation, all };
 }
 
 /** `DELETE /assistant/conversation`; the conversation is refetched when it settles. */
@@ -93,6 +99,11 @@ export interface LiveTurn {
    * conversation that is still being refetched says `running`.
    */
   finished: boolean;
+  /**
+   * The refetch after the end (SPEC 11.14) has arrived. Until then, after a lost connection, the cached
+   * conversation may not have this turn yet, or only an old `running` copy of it.
+   */
+  refreshed: boolean;
 }
 
 interface SendVariables extends Pick<SendMessageOptions, 'onEvent' | 'onOpen'> {
@@ -158,6 +169,7 @@ export function useAssistantChat() {
       accepted: false,
       answering: true,
       finished: false,
+      refreshed: false,
     });
 
     let answer = '';
@@ -226,7 +238,10 @@ export function useAssistantChat() {
       if (controllerRef.current === controller) controllerRef.current = null;
       const finished = end === 'done' || end === 'error';
       update((turn) => ({ ...turn, answering: false, finished }));
-      await refreshAfterTurn(queryClient);
+      const refresh = refreshAfterTurn(queryClient);
+      await refresh.conversation;
+      update((turn) => ({ ...turn, refreshed: true }));
+      await refresh.all;
     }
   }, [draft, mutateAsync, queryClient, reset, timeZone]);
 

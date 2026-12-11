@@ -186,12 +186,24 @@ export function AssistantPage() {
   // moment later). After a lost connection it is not: the server is still answering.
   const storedRunningIsStale =
     live !== null && (live.finished || stoppedId === live.clientMessageId);
+  // After a lost connection the server is still answering, but until the refetch after the end has
+  // arrived the cache may not have the turn yet, or only an older `running` copy (e.g. from a window-focus
+  // refetch during the stream). Until then this tab's turn counts as running and its live text is shown.
+  const lostAwaitingRefetch =
+    live !== null &&
+    live.accepted &&
+    !live.answering &&
+    !live.finished &&
+    !live.refreshed &&
+    stoppedId !== live.clientMessageId &&
+    (liveStoredTurn === undefined || liveStoredTurn.status === 'running');
   // While this tab streams a turn, its live version wins; afterwards the stored one, once it is there.
-  // A stored turn that is still `running` replaces the live one only after a lost connection, where the
-  // polls bring its newer text.
+  // A stored turn that is still `running` replaces the live one only after a lost connection, once the
+  // refetch after the end has arrived; then the polls bring its newer text.
   const showLive =
     live !== null &&
     (live.answering ||
+      lostAwaitingRefetch ||
       liveStoredTurn === undefined ||
       (liveStoredTurn.status === 'running' && storedRunningIsStale));
   const turns = [
@@ -204,8 +216,9 @@ export function AssistantPage() {
   // not for this tab's own turn when its stored copy is out of date (see above).
   const otherRunning =
     !chat.isAnswering &&
-    lastTurnRunning(conversation.data) &&
-    !(storedRunningIsStale && stored.at(-1)?.clientMessageId === live?.clientMessageId);
+    (lostAwaitingRefetch ||
+      (lastTurnRunning(conversation.data) &&
+        !(storedRunningIsStale && stored.at(-1)?.clientMessageId === live?.clientMessageId)));
 
   // Only the last turn's card is live (SPEC 11.6): the streamed one, else the stored one.
   const lastStored = stored.at(-1);

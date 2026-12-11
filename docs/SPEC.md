@@ -407,12 +407,13 @@ Where validation lives: format/length rules are DataAnnotations (plus `IValidata
 
 **Privacy (`/privacy`)**: static page, reachable signed in or out, precached for offline. Plain-language content that must cover:
 - **What is stored:** email address, password hash (never the password itself), and the lists and tasks you create (names, titles, notes, due dates, priorities, completion state, timestamps). A sign-in cookie is used only to keep you signed in (strictly necessary, no tracking or analytics cookies).
-- **Why:** only to provide the app (your account and your tasks). No sharing, selling, advertising or analytics.
-- **Where:** Microsoft Azure, EU region **France Central**.
+- **Why:** only to provide the app (your account and your tasks). No selling, advertising or analytics; shared only with the AI provider, and only if you use the assistant (11.15).
+- **Where:** Microsoft Azure, EU region **France Central**. What the AI assistant sends may be processed outside the EU (11.15, ADR-032).
 - **Retention:** until you delete your account. After deletion, the data is removed from the live database immediately, and backups are deleted automatically within about **14 days**.
 - **Logs:** application logs contain technical data (ids, errors, request metadata) and **no email addresses or task/list content**. Logs are kept for **30 days**.
 - **How to delete your account:** Account page → "Delete my account" → confirm with your password. Deletion is immediate and permanent.
 - Data export is not available yet.
+- **AI assistant (only if you use it):** the section of 11.15, without bracketed placeholders.
 
 **Today (`/today`)**: two sections, "Overdue" (only if not empty) and "Today". Each task row: completion checkbox, title, priority indicator (icon + text label, not colour only), list name, and due-date label for overdue tasks. Inline **quick add** at the top (title + Enter) creates the task in the **Inbox** with `dueDate = today`. Empty state: "Nothing due today. Enjoy your day!"
 
@@ -503,8 +504,8 @@ Latest two major versions of Chrome, Edge, Firefox and Safari (macOS and iOS/iPa
 - `/health` endpoint as in 4.8 for liveness/readiness probes.
 
 ### 7.8 Privacy (GDPR)
-- Data is stored only in Azure, EU region France Central (Azure SQL, Log Analytics).
-- Data minimisation: only email, password hash (plus Identity's security fields) and the user's own lists and tasks. No analytics, tracking or third-party scripts.
+- Data is stored only in Azure, EU region France Central (Azure SQL, Log Analytics), including the stored chat and assistant usage. Exception for assistant users: their messages and the tasks it looks up are sent to Claude through Microsoft Foundry (Sweden Central, Global Standard), where processing may take place outside the EU (ADR-032, 11.15).
+- Data minimisation: only email, password hash (plus Identity's security fields) and the user's own lists and tasks (plus, for assistant users, the last 25 turns and monthly usage, 11.3). No analytics, tracking or third-party scripts. Shared with no one, except the AI provider for assistant users (11.15).
 - Right to erasure: self-service account deletion (A6, endpoint 21), effective immediately in the live database. Backups are deleted automatically within **about 14 days**: point-in-time restore (PITR) retention is **7 days**, and Azure keeps the backup files needed for that window for up to a week longer (Azure SQL automated backups, "Backup storage consumption"). The technical setting stays **7-day PITR** (fixed by the free offer, 10.1); the privacy notice (6.3) states "within about 14 days". If PITR retention ever changes, update the privacy notice in the same PR (ADR-014).
 - Right to be informed: the public `/privacy` page (6.3).
 - Logs contain no email addresses or task/list content (7.7) and are kept for 30 days (Log Analytics retention, 10.11), as stated in the privacy notice.
@@ -1204,6 +1205,8 @@ Changes in issue 9, **before** anyone is allowed; **step 11 checks that no brack
 > **AI assistant (only if you use it).** Your messages, your recent chat, and the lists and tasks the assistant looks up (names, titles, due dates, priorities and whether they are done; not the notes of your tasks), and today's date, are sent to the AI model Claude. Anthropic operates it on Microsoft Azure infrastructure [confirm at deployment: hosted on Azure]. **The processing may take place outside the EU.** Your email address and password are never sent. Anthropic may keep content that its safety systems flag, for review; it is stored on Azure. Operational data without your text (such as usage figures) is stored by Anthropic outside Azure. [How long unflagged and flagged content is kept, and whether it is used for training.] We store your last 50 messages and your monthly usage in Azure, France Central. You can clear the chat at any time; deleting your account deletes the chat and your usage from our database (backups: within about 14 days). **This does not delete copies the AI provider may still keep.** Don't type anything you don't want to send to an AI provider.
 
 "Why" becomes: "...Your data is not sold or used for advertising or analytics. It is shared only with the AI provider, and only if you use the assistant."
+
+**No bracketed placeholder is published**, in any step (not only step 11): a bracketed part, and the sentence it qualifies, stay off the page until they are verified. `PrivacyPage.test.tsx` fails if the page's text contains `[` or `]`. Issue 9 (#114) published the text above without "Anthropic operates it on Microsoft Azure infrastructure" (its bracket asks for confirmation) and without the retention and training sentence; "Where" on the page adds that what the assistant sends may be processed outside the EU. Step 11 (#116) adds both sentences once verified, then removes the brackets here.
 
 ### 11.16 Tests and evals
 - **Unit** (`FakeChatClient`, `FixedTimeProvider`): each tool (happy, not found, other user's, bad value, caps); no tool result contains notes, and `update_task` keeps them; delete never deletes; the sixth call runs nothing; **through the real function invocation pipeline: a tool that throws runs once and ends the turn; every tool called without arguments runs its own checks (no binding error); a wrong JSON type runs nothing and ends the turn; an unknown name stops after at most 7 model calls**; a failed write doesn't break the next one; every `error` cause, including the three exceptions of 11.2; a cancelled call keeps its reservation, busy before any output refunds, after the first output it doesn't (budget client with a fake `IAssistantBudget`); cancel and failure leave a consistent turn; history (10 turns, added lines, confirm result, a turn with nothing in it); time limits without waiting: `TurnTimeoutSeconds = 0` with a fake model that waits for cancellation (`FixedTimeProvider` has no timers), and the 2-minute mark with `FixedTimeProvider`; "today" near midnight; no content in the logs.

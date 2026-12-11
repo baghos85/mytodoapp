@@ -599,6 +599,7 @@ All resources live in **`rg-mytodoapp`** (France Central). `<sfx>` = `take(uniqu
 | SQL logical server | `sql-mytodoapp-<sfx>` | **Entra-only auth**, min TLS 1.2, public network access with the "Allow Azure services" rule only (ADR-019) |
 | SQL database | `sqldb-mytodoapp` | Serverless `GP_S_Gen5`, capacity (max vCores) 2, as in Microsoft's free-offer template; max size, min capacity and auto-pause delay are **not set** in Bicep (setting them fails on the free offer): max size is the free-offer default of 32 GB and auto-pause is fixed by the free offer at 15 min; PITR **7 days** (fixed by the free offer), backup storage redundancy **Local** (keeps backups in France Central, matches the privacy notice). **Azure SQL Database free offer** (`useFreeLimit: true`, `freeLimitExhaustionBehavior: 'AutoPause'`, never `BillOverUsage`), see below |
 | Managed identities (user-assigned) | `id-mytodoapp-web`, `id-mytodoapp-api`, `id-mytodoapp-migrate` | Each: AcrPull on the registry. SQL rights: see 10.6 |
+| Foundry (v2, ADR-032, ADR-033) | `aif-mytodoapp-<sfx>`, deployment `claude-haiku-5-5` | **Sweden Central**, kind `AIServices` S0, public network access, **no keys** (`disableLocalAuth`); model `claude-haiku-5-5` version 2, Global Standard, capacity 20, no automatic upgrade; Marketplace details from GitHub secrets; `Cognitive Services User` for `id-mytodoapp-api` on this resource only |
 
 Images in ACR: `mytodoapp-web`, `mytodoapp-api`, `mytodoapp-migrate`, tagged with the full commit SHA (never `latest`).
 

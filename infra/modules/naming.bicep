@@ -14,6 +14,8 @@ var names = {
   webIdentity: 'id-mytodoapp-web'
   apiIdentity: 'id-mytodoapp-api'
   migrateIdentity: 'id-mytodoapp-migrate'
+  foundryPrefix: 'aif-mytodoapp-'
+  assistantModelDeployment: 'claude-haiku-5-5'
 }
 
 @export()

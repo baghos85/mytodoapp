@@ -18,7 +18,7 @@ ca-mytodoapp-web     nginx, external ingress
 caj-mytodoapp-migrate   Container Apps Job: runs EF Core migrations before each new version goes live
 acrmytodoapp<sfx>       container images (tagged with the commit SHA)
 log-mytodoapp           logs from all containers
-Foundry (v2)            Claude for the AI assistant, Sweden Central
+aif-mytodoapp-<sfx>     Foundry: Claude Haiku 5.5 for the AI assistant, Sweden Central, no keys
 ```
 
 Everything is in resource group **`rg-mytodoapp`** (France Central), except the Foundry resource: same resource group, Sweden Central (ADR-032). Full diagram and resource table: [SPEC §10.1](SPEC.md#101-runtime-overview).

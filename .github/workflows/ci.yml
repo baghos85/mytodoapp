@@ -123,6 +123,9 @@ jobs:
         env:
           # Dummy values so the .bicepparam files compile; deploy.yml sets the real ones.
           SQL_ADMIN_GROUP_OBJECT_ID: 00000000-0000-0000-0000-000000000000
+          CLAUDE_ORGANIZATION_NAME: ci
+          CLAUDE_COUNTRY_CODE: XX
+          CLAUDE_INDUSTRY: other
           API_IMAGE_TAG: ci
           WEB_IMAGE_TAG: ci
           MIGRATE_IMAGE_TAG: ci

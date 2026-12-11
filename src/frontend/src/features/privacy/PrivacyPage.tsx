@@ -3,8 +3,8 @@ import { useMe } from '../auth/hooks';
 import styles from './PrivacyPage.module.css';
 
 /**
- * Privacy notice (SPEC 6.3, 7.8, ADR-014): static, public, precached for offline. If retention, region or
- * logging change, this text changes in the same PR.
+ * Privacy notice (SPEC 6.3, 7.8, 11.15, ADR-014, ADR-032): static, public, precached for offline. If
+ * retention, region, logging or the AI provider change, this text changes in the same PR.
  */
 export function PrivacyPage() {
   const { data: user } = useMe();
@@ -36,14 +36,18 @@ export function PrivacyPage() {
       <section>
         <h2>Why</h2>
         <p>
-          Only to provide the app: your account and your tasks. Your data is not shared, sold, or
-          used for advertising or analytics.
+          Only to provide the app: your account and your tasks. Your data is not sold or used for
+          advertising or analytics. It is shared only with the AI provider, and only if you use the
+          assistant.
         </p>
       </section>
 
       <section>
         <h2>Where</h2>
-        <p>In Microsoft Azure, in the EU region France Central.</p>
+        <p>
+          In Microsoft Azure, in the EU region France Central. If you use the AI assistant, what it
+          sends may be processed outside the EU (see below).
+        </p>
       </section>
 
       <section>
@@ -60,6 +64,30 @@ export function PrivacyPage() {
           Application logs contain technical data only (ids, errors and request metadata). They
           contain no email addresses and no task or list content. Logs are kept for 30 days.
         </p>
+      </section>
+
+      {/* SPEC 11.15: no bracketed placeholder, and no sentence a bracket still qualifies, is published. */}
+      <section>
+        <h2>AI assistant (only if you use it)</h2>
+        <p>
+          Your messages, your recent chat, and the lists and tasks the assistant looks up (names,
+          titles, due dates, priorities and whether they are done; not the notes of your tasks), and
+          today&rsquo;s date, are sent to the AI model Claude.{' '}
+          <strong>The processing may take place outside the EU.</strong> Your email address and
+          password are never sent.
+        </p>
+        <p>
+          Anthropic may keep content that its safety systems flag, for review; it is stored on
+          Azure. Operational data without your text (such as usage figures) is stored by Anthropic
+          outside Azure.
+        </p>
+        <p>
+          We store your last 50 messages and your monthly usage in Azure, France Central. You can
+          clear the chat at any time; deleting your account deletes the chat and your usage from our
+          database (backups: within about 14 days).{' '}
+          <strong>This does not delete copies the AI provider may still keep.</strong>
+        </p>
+        <p>Don&rsquo;t type anything you don&rsquo;t want to send to an AI provider.</p>
       </section>
 
       <section>

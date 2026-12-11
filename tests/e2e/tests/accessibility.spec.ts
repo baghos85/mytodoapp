@@ -60,6 +60,21 @@ test.describe('signed in', () => {
     await expectNoSeriousA11yViolations(page);
   });
 
+  test('/assistant with an answer has no serious accessibility violations', async ({ page }) => {
+    // Compose sets `Assistant__UseFakeModel`, so every user may use the scripted assistant (SPEC 11.16).
+    await page.goto('/assistant');
+    await expect(pageHeading(page, 'Assistant')).toBeVisible();
+    const field = page.getByRole('textbox', { name: 'Message' });
+    await expectNoSeriousA11yViolations(page);
+
+    await field.fill('Hello');
+    await field.press('Enter');
+    const conversation = page.getByRole('region', { name: 'Conversation' });
+    await expect(conversation.getByText('Hello from the scripted assistant.')).toBeVisible();
+    await expect(page.getByRole('main').getByRole('button', { name: 'Send' })).toBeVisible();
+    await expectNoSeriousA11yViolations(page);
+  });
+
   test('/privacy while signed in has no serious accessibility violations', async ({ page }) => {
     await page.goto('/privacy');
     await expect(pageHeading(page, 'Privacy')).toBeVisible();

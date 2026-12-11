@@ -1,14 +1,15 @@
 import { NavLink } from 'react-router';
 import styles from './BottomNav.module.css';
 import { Icon } from '../../shared/ui/Icon';
-import { navItems } from './navItems';
+import { navItems, useNavItems } from './navItems';
 
 /** Mobile bottom navigation (SPEC 6.2): icon + visible label, 44 px+ touch targets. */
 export function BottomNav() {
+  const items = useNavItems(navItems);
   return (
     <nav aria-label="Main" className={styles.bottomNav}>
       <ul className={styles.list}>
-        {navItems.map((item) => (
+        {items.map((item) => (
           <li key={item.to} className={styles.item}>
             <NavLink
               to={item.to}

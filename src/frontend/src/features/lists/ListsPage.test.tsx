@@ -125,8 +125,12 @@ describe('ListsPage', () => {
     expect(api.callsTo('POST /task-lists').map((r) => r.body)).toEqual([{ name: 'Groceries' }]);
     // `['lists']` was invalidated: refetched once after the create.
     expect(api.callsTo('GET /task-lists')).toHaveLength(2);
-    // The desktop sidebar's Today count asks for `/tasks/today`, which this lists-only stub doesn't serve.
-    expect(api.unhandled.filter((route) => !route.startsWith('GET /tasks/today'))).toEqual([]);
+    // The desktop sidebar's Today count asks for `/tasks/today`, and the navigation for
+    // `/assistant/status` (SPEC 11.14), which this lists-only stub doesn't serve.
+    const shellRoutes = ['GET /tasks/today', 'GET /assistant/status'];
+    expect(
+      api.unhandled.filter((route) => !shellRoutes.some((shell) => route.startsWith(shell))),
+    ).toEqual([]);
   });
 
   it('ListsPage_NewListCancelled_ClosesWithoutRequestAndReturnsFocus', async () => {

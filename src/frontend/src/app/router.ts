@@ -77,6 +77,14 @@ export const appRoutes: RouteObject[] = [
                 ),
               },
               {
+                path: 'assistant',
+                handle: handle('Assistant'),
+                lazy: page(
+                  () => import('../features/assistant/AssistantPage'),
+                  (m) => m.AssistantPage,
+                ),
+              },
+              {
                 path: 'account',
                 handle: handle('Account'),
                 lazy: page(

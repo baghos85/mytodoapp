@@ -1,3 +1,4 @@
+import { useAssistantStatus } from '../../features/assistant/hooks';
 import type { IconName } from '../../shared/ui/Icon';
 
 export interface NavItem {
@@ -19,3 +20,19 @@ export const navItems: readonly NavItem[] = [
  * sidebar's own "Lists" section instead of a link to `/lists`.
  */
 export const sidebarNavItems: readonly NavItem[] = navItems.filter((item) => item.to !== '/lists');
+
+/** The AI assistant (SPEC 11.14): last in both navigations, only when `GET /assistant/status` allows it. */
+export const assistantNavItem: NavItem = {
+  to: '/assistant',
+  label: 'Assistant',
+  icon: 'assistant',
+};
+
+/**
+ * `items` plus "Assistant" when the user may use it (SPEC 11.14, AI6). Without access, or until the status
+ * has loaded (or when it failed), the navigation is exactly as before.
+ */
+export function useNavItems(items: readonly NavItem[]): readonly NavItem[] {
+  const { data } = useAssistantStatus();
+  return data?.available ? [...items, assistantNavItem] : items;
+}

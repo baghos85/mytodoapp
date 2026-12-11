@@ -8,7 +8,7 @@ import { useToday } from '../../shared/hooks/useToday';
 import { CountLabel } from '../../shared/ui/CountLabel';
 import { Icon } from '../../shared/ui/Icon';
 import { SidebarAccount } from './AccountMenu';
-import { sidebarNavItems } from './navItems';
+import { sidebarNavItems, useNavItems } from './navItems';
 import styles from './Sidebar.module.css';
 
 interface SidebarProps {
@@ -18,12 +18,13 @@ interface SidebarProps {
 
 /** Desktop sidebar, also the content of the tablet drawer (SPEC 6.2). */
 export function Sidebar({ onNavigate }: SidebarProps) {
+  const items = useNavItems(sidebarNavItems);
   return (
     <div className={styles.sidebar}>
       <p className={styles.brand}>MyTodoApp</p>
       <nav aria-label="Main">
         <ul className={styles.list}>
-          {sidebarNavItems.map((item) => (
+          {items.map((item) => (
             <li key={item.to}>
               <NavLink
                 to={item.to}

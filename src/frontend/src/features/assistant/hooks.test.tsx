@@ -11,6 +11,7 @@ import { CONNECTION_LOST_MESSAGE } from './messages';
 import type { SendMessageRequest } from './types';
 
 const SEND = 'POST /assistant/messages';
+const CONVERSATION = 'GET /assistant/conversation';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** Every key the end of a turn refetches, seeded so their invalidation can be seen. */
@@ -60,6 +61,13 @@ function typeAndSend(result: ChatResult, text: string): Promise<void> {
 
 function sentBodies(api: ReturnType<typeof stubFetch>): SendMessageRequest[] {
   return api.callsTo(SEND).map((r) => r.body as SendMessageRequest);
+}
+
+/** Answers sends in order, one each. */
+function nextAnswer(answers: (() => Response)[]): Response {
+  const answer = answers.shift();
+  if (!answer) throw new Error('No answer left for this send.');
+  return answer();
 }
 
 afterEach(() => {
@@ -236,6 +244,120 @@ describe('useAssistantChat', () => {
     expect(ids).toHaveLength(3);
     expect(ids[1]).toBe(ids[0]);
     expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  it('Send_NoResponseThen429_KeepsIdUntilAccepted', async () => {
+    const answers: (() => Response)[] = [
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+      () => problem(429, { detail: 'Too many requests. Try again later.', code: 'rateLimit' }),
+      () => problem(403, { detail: 'The assistant is not available for your account.' }),
+      () => streamResponse([sseEvent({ type: 'done', turnId: 't' })]),
+      () => streamResponse([sseEvent({ type: 'done', turnId: 'u' })]),
+    ];
+    const { api, result } = renderChat({ [SEND]: () => nextAnswer(answers) });
+
+    for (let i = 0; i < 5; i++) await typeAndSend(result, 'Hello');
+
+    const ids = sentBodies(api).map((b) => b.clientMessageId);
+    // No response, 429 and 403: the API may have stored the first one, so the id stays until accepted.
+    expect(new Set(ids.slice(0, 4)).size).toBe(1);
+    // Accepted: the next message is a new one.
+    expect(ids[4]).not.toBe(ids[0]);
+  });
+
+  it('Send_FailedThenOtherText_GetsNewId', async () => {
+    let fail = true;
+    const { api, result } = renderChat({
+      [SEND]: () =>
+        fail
+          ? problem(429, { detail: 'Too many requests. Try again later.' })
+          : streamResponse([sseEvent({ type: 'done', turnId: 't' })]),
+    });
+
+    await typeAndSend(result, 'Hello');
+    fail = false;
+    await typeAndSend(result, 'Hello there');
+
+    const [first, second] = sentBodies(api).map((b) => b.clientMessageId);
+    expect(second).not.toBe(first);
+  });
+
+  it('Send_AlreadySentAfterNoResponse_SameTextLaterIsANewMessage', async () => {
+    const answers: (() => Response)[] = [
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+      () => problem(409, { detail: 'This message was already sent.' }),
+      () => streamResponse([sseEvent({ type: 'done', turnId: 't' })]),
+    ];
+    const { api, result } = renderChat({ [SEND]: () => nextAnswer(answers) });
+
+    await typeAndSend(result, 'Hello');
+    await typeAndSend(result, 'Hello');
+    expect(result.current.draft).toBe('');
+    await typeAndSend(result, 'Hello');
+
+    const ids = sentBodies(api).map((b) => b.clientMessageId);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  it('Stop_BeforeAccepted_RemovesLiveTurnKeepsTextAndId', async () => {
+    let release!: (response: Response) => void;
+    const { api, result } = renderChat({
+      [SEND]: () =>
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
+    });
+
+    const sending = startSend(result, 'Hello');
+    await waitFor(() => expect(api.callsTo(SEND)).toHaveLength(1));
+    expect(result.current.live?.userText).toBe('Hello');
+    act(() => result.current.stop());
+    // The stubbed fetch ignores the abort signal: answer it after the abort, like a late response.
+    release(streamResponse([sseEvent({ type: 'done', turnId: 't' })]));
+    await act(() => sending);
+
+    // Shown once: in the field, not also as a live turn.
+    expect(result.current.live).toBeNull();
+    expect(result.current.draft).toBe('Hello');
+    expect(result.current.notice).toBeNull();
+
+    api.routes[SEND] = () => streamResponse([sseEvent({ type: 'done', turnId: 't' })]);
+    await typeAndSend(result, 'Hello');
+    const [first, second] = sentBodies(api).map((b) => b.clientMessageId);
+    expect(second).toBe(first);
+  });
+
+  it('Send_StreamEnded_AnsweringEndsBeforeTheRefetchFinishes', async () => {
+    const api = stubFetch({
+      [SEND]: () => streamResponse([sseEvent({ type: 'done', turnId: 't' })]),
+      // The refetch after the turn hangs (a lossy network).
+      [CONVERSATION]: () => new Promise<Response>(() => undefined),
+    });
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(queryKeys.assistant.conversation, { turns: [] });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(
+      () => ({ chat: useAssistantChat(), conversation: useConversation() }),
+      { wrapper },
+    );
+    const chat = {
+      get current() {
+        return result.current.chat;
+      },
+    };
+
+    void startSend(chat, 'Hello');
+
+    await waitFor(() => expect(api.callsTo(CONVERSATION).length).toBeGreaterThan(0));
+    await waitFor(() => expect(result.current.chat.live?.answering).toBe(false));
+    expect(result.current.chat.isAnswering).toBe(false);
   });
 
   it('Stop_WhileStreaming_AbortsKeepsPartialTextAndShowsNoError', async () => {

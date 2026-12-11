@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { API_TIMEOUT_MS } from '../../shared/api/client';
 import { ApiError, NetworkError, UnexpectedResponseError } from '../../shared/api/errors';
 import { isOnline, reportNetworkSuccess } from '../../shared/lib/connectivity';
 import { liveStream, sseEvent, streamResponse } from '../../test/assistantApi';
@@ -176,7 +177,8 @@ describe('assistant api', () => {
     expect(isOnline()).toBe(false);
   });
 
-  it('SendMessage_NoByteWithinTimeLimit_RejectsWithTimeout', async () => {
+  it('SendMessage_NoResponseWithinTimeLimit_RejectsWithTimeout', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     vi.stubGlobal(
       'fetch',
       vi.fn(
@@ -189,23 +191,27 @@ describe('assistant api', () => {
       ),
     );
 
-    const error: unknown = await send({ firstByteTimeoutMs: 10 }).result.catch((e: unknown) => e);
+    const result = send().result.catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(API_TIMEOUT_MS);
+    const error: unknown = await result;
 
     expect(error).toBeInstanceOf(NetworkError);
     expect(error).toMatchObject({ kind: 'timeout' });
   });
 
-  it('SendMessage_FirstByteArrived_NoTimeLimitAfterwards', async () => {
+  it('SendMessage_HeadersArrived_NoTimeLimitAfterwards', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const stream = liveStream();
     stubFetch({ [SEND]: () => stream.response });
 
-    const { events, result } = send({ firstByteTimeoutMs: 20 });
-    stream.send({ type: 'textDelta', text: 'Thinking' });
-    await vi.waitFor(() => expect(events).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    // The `200` came, but no event yet (SPEC 11.13: the headers are bytes too).
+    const { events, result } = send();
+    await vi.advanceTimersByTimeAsync(API_TIMEOUT_MS * 2);
     stream.send({ type: 'done', turnId: 't' });
 
     await expect(result).resolves.toBe('done');
+    expect(events).toEqual([{ type: 'done', turnId: 't' }]);
+    expect(stream.isCancelled()).toBe(true);
   });
 
   it('SendMessage_OkButNotAnEventStream_RejectsWithUnexpectedResponse', async () => {

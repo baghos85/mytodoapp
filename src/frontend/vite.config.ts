@@ -2,7 +2,7 @@ import react from '@vitejs/plugin-react';
 import { loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
-import type { RuntimeCaching } from 'workbox-build';
+import { apiCacheMatcher } from './src/shared/pwa/apiCacheMatcher.ts';
 import { apiCacheSessionPlugin } from './src/shared/pwa/apiCacheSessionPlugin.ts';
 
 // App palette (SPEC 7.5). Keep in sync with --color-primary / --color-bg in shared/styles/global.css.
@@ -10,28 +10,6 @@ const themeColor = '#1d4ed8';
 const backgroundColor = '#ffffff';
 
 const DEFAULT_API_BASE_URL = '/api/v1';
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-type RouteMatcher = Extract<RuntimeCaching['urlPattern'], (...args: never[]) => unknown>;
-
-/**
- * Workbox route for the read-only offline cache (SPEC 7.5, 10.8), built from VITE_API_BASE_URL so the
- * API path is never hard-coded twice. A relative base matches same-origin requests only; an absolute
- * base matches exactly that origin and path.
- */
-function apiCacheMatcher(apiBaseUrl: string): RegExp | RouteMatcher {
-  const base = apiBaseUrl.replace(/\/+$/, '');
-  if (/^https?:\/\//.test(base)) return new RegExp(`^${escapeRegExp(base)}/`);
-  // Workbox writes the matcher into sw.js with String(fn), so a closure over `base` would be lost.
-  // Build the function from source instead, with the prefix as a literal. Build time only.
-  return new Function(
-    '{ url, sameOrigin }',
-    `return sameOrigin && url.pathname.startsWith(${JSON.stringify(`${base}/`)});`,
-  ) as RouteMatcher;
-}
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', 'VITE_');

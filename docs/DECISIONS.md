@@ -69,6 +69,7 @@ Format: `## ADR-NNN: Title` → **Status** (Proposed / Accepted / Superseded by 
 - Entra app registration **`gh-mytodoapp-deploy`** with a federated credential trusting only `repo:baghos85/mytodoapp:ref:refs/heads/main`.
   - *Update (2026-11-27):* GitHub now issues OIDC subjects with immutable ids: `repo:<owner>@<ownerId>/<repo>@<repoId>:ref:refs/heads/main`. The first deployment failed with `AADSTS700213` (no matching federated identity record). The owner added a second federated credential **`gh-main-immutable`** with that subject format; the original credential is kept. Both still trust only `main`.
 - Roles, scoped to `rg-mytodoapp` only: **Contributor**, plus **Role Based Access Control Administrator** with a condition that allows assigning or removing **only the AcrPull role** (so Bicep can let the container apps pull images).
+- *Update (2026-12-11):* widened once to also allow `Cognitive Services User`, only for the API identity (ADR-033).
 - GitHub repo secrets: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (identifiers, not passwords).
 - Agents and humans never run `az deployment ... create`; the agent permission rules block it.
 
@@ -504,6 +505,8 @@ A request that starts after the new marker is cached normally: after sign-out an
 **Alternatives:** Small Azure OpenAI models (listed in France Central as Global Standard; EU Data Zone and prices not confirmed): the fallback, and the first option to look at when reconsidering. The Claude API directly: not chosen, because it would add a provider outside Azure and, as far as we know, a stored key. Assigning the role by hand: no wider condition, but a manual step outside Bicep.
 
 **Consequences:** For allowed users, chat and looked-up tasks may be processed outside the EU, unlike everything else in the app. The quota is shared by the whole subscription, per model and version: Microsoft's table says 40 requests, 40,000 input and 8,000 output tokens per minute by default, while Azure reports a limit of 80 (unit not stated) for this subscription. Either limits how many people can chat at once. **Checked without deploying** (read with `az`, 2026-12-01): the offer is a paid Pay-As-You-Go one, the billing country is on the supported lists, and the Cognitive Services provider is registered. **The first deployment is still the proof.** **Not verified:** that version 2 is Azure-hosted for us, retention period and training terms as they apply to Foundry, a spending limit, the exact Bicep schema, whether Marketplace acceptance needs subscription rights that the deploy identity (scoped to the resource group) doesn't have, and any real call (streaming, tools, usage reporting).
+
+---
 
 ## ADR-033: The deploy identity may also assign Cognitive Services User, only to the API identity
 **Status:** Accepted (2026-12-11, owner; made by the owner in the portal, as agreed in ADR-032)

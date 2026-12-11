@@ -45,6 +45,9 @@ services:
       # (10 per minute, SPEC 5.6) would reject with 429. Production keeps the default; the 429 behaviour is
       # covered by the API integration tests.
       RateLimiting__Auth__PermitLimit: ${AUTH_RATE_LIMIT_PERMIT:-1000}
+      # Local/CI only (SPEC 11.11, 11.16): the scripted model instead of Claude, and every user may use the assistant.
+      # The API refuses to start with it outside Development; Azure gets its settings from Bicep, never from here.
+      Assistant__UseFakeModel: "true"
     ports:
       - "5080:8080"
     depends_on:

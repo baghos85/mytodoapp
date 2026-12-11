@@ -42,6 +42,25 @@ public sealed class ScriptedChatClientTests
     }
 
     [Fact]
+    public async Task Stream_Pause_SendsTheFirstPartThenWaitsUntilCancelled()
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        await using var stream = _model
+            .GetStreamingResponseAsync([new(ChatRole.User, "Say hi [pause]")], cancellationToken: cancellation.Token)
+            .GetAsyncEnumerator(cancellation.Token);
+
+        Assert.True(await stream.MoveNextAsync());
+        Assert.Equal(ScriptedChatClient.Answer[..(ScriptedChatClient.Answer.Length / 2)], stream.Current.Text);
+
+        var next = stream.MoveNextAsync().AsTask();
+        Assert.False(next.IsCompleted);
+
+        await cancellation.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => next);
+    }
+
+    [Fact]
     public async Task Stream_Add_AsksForCreateTaskWithTheTitle()
     {
         var call = await SingleToolCallAsync([new(ChatRole.User, "add Buy milk")]);

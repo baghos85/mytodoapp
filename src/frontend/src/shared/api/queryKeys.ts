@@ -23,6 +23,12 @@ export const queryKeys = {
     completed: ['tasks', 'completed'] as const,
     detail: (taskId: string) => ['tasks', 'detail', taskId] as const,
   },
+  /** SPEC 11.14. */
+  assistant: {
+    all: ['assistant'] as const,
+    conversation: ['assistant', 'conversation'] as const,
+    status: ['assistant', 'status'] as const,
+  },
 };
 
 /**

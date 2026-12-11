@@ -23,6 +23,10 @@ param migrateImageTag string
 @minValue(1)
 param forwardLimit int = 3
 
+@description('User id allowed to use the AI assistant (GitHub secret ASSISTANT_ALLOWED_USER). Empty: nobody.')
+@secure()
+param assistantAllowedUser string = ''
+
 @description('Tags for every resource.')
 param tags object = {
   project: 'mytodoapp'
@@ -61,6 +65,11 @@ var apiInternalFqdn = '${names.apiApp}.internal.${containerAppsEnv.properties.de
 func sqlConnectionString(serverFqdn string, database string, clientId string) string =>
   'Server=tcp:${serverFqdn},1433;Database=${database};Authentication=Active Directory Managed Identity;User Id=${clientId};Encrypt=True;Connect Timeout=60'
 
+// The allowed user id is a Container App secret, so it never shows in the repo or in the env list.
+var assistantAccess = empty(assistantAllowedUser) ? [] : [
+  { name: 'Assistant__AllowedUsers__0', secretRef: 'assistant-allowed-user' }
+]
+
 module api 'modules/container-app.bicep' = {
   name: 'app-api'
   params: {
@@ -75,7 +84,9 @@ module api 'modules/container-app.bicep' = {
     probePath: '/health'
     // AllowedHosts is the internal FQDN, so probes must send it as Host (else host filtering returns 400).
     probeHost: apiInternalFqdn
-    env: [
+    secretName: empty(assistantAllowedUser) ? '' : 'assistant-allowed-user'
+    secretValue: assistantAllowedUser
+    env: concat([
       { name: 'ASPNETCORE_ENVIRONMENT', value: 'Production' }
       {
         name: 'ConnectionStrings__AppDb'
@@ -85,11 +96,10 @@ module api 'modules/container-app.bicep' = {
       { name: 'ForwardedHeaders__ForwardLimit', value: string(forwardLimit) }
       { name: 'Logging__Console__FormatterName', value: 'json' }
       // AI assistant (ADR-032): the Foundry resource and model deployment from core.bicep. No key: the API identity signs in.
-      // Assistant__AllowedUsers is not set, so nobody may use the assistant yet.
       { name: 'Assistant__ResourceName', value: '${names.foundryPrefix}${suffix}' }
       { name: 'Assistant__Model', value: names.assistantModelDeployment }
       { name: 'Assistant__ManagedIdentityClientId', value: apiIdentity.properties.clientId }
-    ]
+    ], assistantAccess)
   }
 }
 

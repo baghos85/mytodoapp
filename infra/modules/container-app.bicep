@@ -31,6 +31,13 @@ param probeHost string = ''
 @description('Environment variables for the container.')
 param env array = []
 
+@description('Optional secret name (lowercase letters, digits, -). Use it in env with secretRef. Empty: no secret.')
+param secretName string = ''
+
+@description('Value of that secret.')
+@secure()
+param secretValue string = ''
+
 var targetPort = 8080
 var probeHeaders = empty(probeHost) ? [] : [{ name: 'Host', value: probeHost }]
 var httpGet = {
@@ -54,6 +61,7 @@ resource app 'Microsoft.App/containerApps@2026-01-01' = {
     environmentId: environmentId
     configuration: {
       activeRevisionsMode: 'Single'
+      secrets: empty(secretName) ? [] : [{ name: secretName, value: secretValue }]
       ingress: {
         external: externalIngress
         targetPort: targetPort

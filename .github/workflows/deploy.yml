@@ -109,6 +109,8 @@ jobs:
       #    (new SHA on the first deployment) until the migration has succeeded.
       - name: Deploy apps (infra/apps.bicep)
         id: apps
+        env:
+          ASSISTANT_ALLOWED_USER: ${{ secrets.ASSISTANT_ALLOWED_USER }}
         run: |
           set -euo pipefail
           # Sets variable $2 to the image tag app $1 runs now, or to the new SHA only if the app does not exist

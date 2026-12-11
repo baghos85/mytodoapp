@@ -9,14 +9,16 @@ namespace MyTodoApp.Api.Assistant.SendMessage;
 /// <c>text/event-stream</c>, one <c>data:</c> line of JSON per event (its <c>type</c> from the polymorphic
 /// <see cref="AssistantEvent"/>, camelCase, no <c>event:</c> line). Every check of the handler runs before the stream,
 /// so its failures are normal ProblemDetails: <c>400</c> validation, <c>403</c> not available, <c>409</c> already sent
-/// or still answering, <c>429</c> <c>userLimit</c> / <c>appLimit</c>. A client that leaves (<c>RequestAborted</c>)
-/// stops the model call, and the turn ends as <c>Interrupted</c>.
+/// or still answering, <c>429</c> <c>userLimit</c> / <c>appLimit</c>. Before the handler, the per-user rate limit
+/// (<see cref="SendMessageRateLimitFilter"/>) answers <c>429</c> <c>rateLimit</c>. A client that leaves
+/// (<c>RequestAborted</c>) stops the model call, and the turn ends as <c>Interrupted</c>.
 /// </summary>
 public static class SendMessageEndpoint
 {
     public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
         group.MapPost("/messages", HandleAsync)
             .WithName("SendAssistantMessage")
+            .AddEndpointFilter<SendMessageRateLimitFilter>()
             .Produces<AssistantEvent>(StatusCodes.Status200OK, "text/event-stream")
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status403Forbidden)

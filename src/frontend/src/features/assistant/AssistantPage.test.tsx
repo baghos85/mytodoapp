@@ -379,6 +379,34 @@ describe('AssistantPage', () => {
     expect(main().queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('Send_ConnectionLost_ShowsStoredTextAndDisablesSendWhileRunning', async () => {
+    const stream = liveStream();
+    const { api, state } = stubAssistantApi({ send: () => stream.response });
+    const { user, queryClient } = await renderChatPage();
+
+    await user.type(field(), 'Hello{Enter}');
+    stream.send({ type: 'textDelta', text: 'Partial' });
+    await conversation().findByText('Partial');
+    // The connection is cut; the server is still answering and has saved more of the text.
+    const { clientMessageId } = api.callsTo(SEND)[0]?.body as { clientMessageId: string };
+    const running = turn({ clientMessageId, userText: 'Hello', assistantText: 'Partial and more' });
+    state.turns = [{ ...running, status: 'running' }];
+    stream.close();
+
+    expect(await main().findByRole('alert')).toHaveTextContent('The connection was lost.');
+    expect(await conversation().findByText('Partial and more')).toBeInTheDocument();
+    const send = main().getByRole('button', { name: 'Send' });
+    expect(send).toBeDisabled();
+    expect(send).toHaveAccessibleDescription('The assistant is still answering. Please wait.');
+
+    // The next poll finds it finished.
+    state.turns = [{ ...running, assistantText: 'Partial and more. Done.' }];
+    await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.assistant.conversation }));
+
+    expect(await conversation().findByText('Partial and more. Done.')).toBeInTheDocument();
+    expect(main().getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
   it('Stop_StoredTurnStillRunning_KeepsPartialTextAndSendEnabled', async () => {
     const stream = liveStream();
     const { api, state } = stubAssistantApi({ send: () => stream.response });

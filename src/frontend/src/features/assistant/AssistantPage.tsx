@@ -110,6 +110,8 @@ export function AssistantPage() {
   const [dismissedCards, setDismissedCards] = useState<ReadonlySet<string>>(new Set());
   /** "This task no longer exists." after a card's Delete got `404`; the card itself is gone by then. */
   const [cardNotice, setCardNotice] = useState<string | null>(null);
+  /** The `clientMessageId` of the turn this tab stopped (Stop), if any. */
+  const [stoppedId, setStoppedId] = useState<string | null>(null);
   const focusFieldAfterClear = useRef(false);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const reasonId = useId();
@@ -179,22 +181,28 @@ export function AssistantPage() {
   const liveStoredTurn = live
     ? stored.find((t) => t.clientMessageId === live.clientMessageId)
     : undefined;
-  // While this tab streams a turn, its live version wins. Afterwards the stored one, once it is there and
-  // finished: after Stop the server may still have it as `running` without its text for a moment.
+  const stoppedHere = live !== null && stoppedId === live.clientMessageId;
+  // While this tab streams a turn, its live version wins; afterwards the stored one, once it is there.
+  // A stored turn that is still `running` replaces the live one only if this tab didn't stop it (after
+  // Stop the server may still have it as `running` without its text for a moment): after a lost
+  // connection the server is still answering, and the polls bring its newer text.
   const showLive =
     live !== null &&
-    (live.answering || liveStoredTurn === undefined || liveStoredTurn.status === 'running');
+    (live.answering ||
+      liveStoredTurn === undefined ||
+      (liveStoredTurn.status === 'running' && stoppedHere));
   const turns = [
     ...stored
       .filter((t) => !(showLive && t.clientMessageId === live.clientMessageId))
       .map(fromStored),
     ...(showLive ? [fromLive(live)] : []),
   ];
-  // A running last turn that this tab streamed and stopped is not "another" turn: don't block Send for it.
+  // While the last turn is `running` (another tab, a lost connection), sending is disabled (SPEC 11.14);
+  // not for a turn this tab stopped itself, which the server is only about to save.
   const otherRunning =
     !chat.isAnswering &&
     lastTurnRunning(conversation.data) &&
-    stored.at(-1)?.clientMessageId !== live?.clientMessageId;
+    !(stoppedHere && stored.at(-1)?.clientMessageId === live?.clientMessageId);
 
   // Only the last turn's card is live (SPEC 11.6): the streamed one, else the stored one.
   const lastStored = stored.at(-1);
@@ -359,7 +367,14 @@ export function AssistantPage() {
             </p>
           )}
           {chat.isAnswering ? (
-            <Button variant="secondary" onClick={chat.stop} className={styles.sendButton}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setStoppedId(live?.clientMessageId ?? null);
+                chat.stop();
+              }}
+              className={styles.sendButton}
+            >
               Stop
             </Button>
           ) : (

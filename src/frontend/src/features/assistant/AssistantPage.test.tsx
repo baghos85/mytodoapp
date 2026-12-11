@@ -407,6 +407,61 @@ describe('AssistantPage', () => {
     expect(main().getByRole('button', { name: 'Send' })).toBeEnabled();
   });
 
+  it('Send_ConnectionLostWhileRefetchIsSlow_KeepsLiveTextAndSendDisabledUntilItArrives', async () => {
+    const stream = liveStream();
+    const { api, state } = stubAssistantApi({ send: () => stream.response });
+    const { user } = await renderChatPage();
+
+    await user.type(field(), 'Hello{Enter}');
+    stream.send({ type: 'textDelta', text: 'Partial' });
+    await conversation().findByText('Partial');
+    // The refetch after the end hangs (a slow network); the cache doesn't have this turn yet.
+    let arrive: (() => void) | undefined;
+    api.routes[CONVERSATION] = () =>
+      new Promise<Response>((resolve) => {
+        arrive = () => resolve(json({ turns: state.turns }));
+      });
+    stream.close();
+
+    expect(await main().findByRole('alert')).toHaveTextContent('The connection was lost.');
+    const send = main().getByRole('button', { name: 'Send' });
+    expect(send).toBeDisabled();
+    expect(send).toHaveAccessibleDescription('The assistant is still answering. Please wait.');
+    expect(conversation().getByText('Partial')).toBeInTheDocument();
+
+    // The refetch arrives: the server has finished the turn meanwhile.
+    const { clientMessageId } = api.callsTo(SEND)[0]?.body as { clientMessageId: string };
+    state.turns = [turn({ clientMessageId, userText: 'Hello', assistantText: 'Partial. Done.' })];
+    await waitFor(() => expect(arrive).toBeDefined());
+    act(() => arrive?.());
+
+    expect(await conversation().findByText('Partial. Done.')).toBeInTheDocument();
+    expect(main().getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
+  it('Send_ConnectionLostWithStaleRunningCopy_KeepsLiveTextUntilRefetchArrives', async () => {
+    const stream = liveStream();
+    const { api, state } = stubAssistantApi({ send: () => stream.response });
+    const { user, queryClient } = await renderChatPage();
+
+    await user.type(field(), 'Hello{Enter}');
+    stream.send({ type: 'textDelta', text: 'Partial' });
+    await conversation().findByText('Partial');
+    // A refetch during the stream (e.g. window focus) cached the turn as `running` without text.
+    const { clientMessageId } = api.callsTo(SEND)[0]?.body as { clientMessageId: string };
+    const running = turn({ clientMessageId, userText: 'Hello', status: 'running' });
+    state.turns = [{ ...running, assistantText: '' }];
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.assistant.conversation }));
+    // The refetch after the end never answers.
+    api.routes[CONVERSATION] = () => new Promise<Response>(() => undefined);
+    stream.close();
+
+    expect(await main().findByRole('alert')).toHaveTextContent('The connection was lost.');
+    expect(conversation().getByText('Partial')).toBeInTheDocument();
+    expect(conversation().queryByText('Answering…')).not.toBeInTheDocument();
+    expect(main().getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+
   it('Send_DoneWhileRefetchIsSlow_StaleRunningCopyDoesNotHideAnswerOrBlockSend', async () => {
     const stream = liveStream();
     const { api, state } = stubAssistantApi({ send: () => stream.response });

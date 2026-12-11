@@ -84,6 +84,59 @@ public sealed class ScriptedChatClientTests
     }
 
     [Fact]
+    public async Task Stream_Delete_AsksForDeleteTaskWithTheIdAndReportsUsage()
+    {
+        var taskId = Guid.NewGuid().ToString();
+
+        var updates = await StreamAsync([new(ChatRole.User, $"  delete {taskId}  ")], Ct);
+
+        var update = Assert.Single(updates);
+        Assert.Equal(string.Empty, update.Text);
+        var call = Assert.IsType<FunctionCallContent>(update.Contents[0]);
+        Assert.Equal("delete_task", call.Name);
+        Assert.False(string.IsNullOrEmpty(call.CallId));
+        Assert.Equal(new Dictionary<string, object?> { ["taskId"] = taskId }, call.Arguments);
+        var usage = Assert.IsType<UsageContent>(update.Contents[1]);
+        Assert.Equal(10, usage.Details.InputTokenCount);
+        Assert.Equal(5, usage.Details.OutputTokenCount);
+    }
+
+    [Fact]
+    public async Task Stream_DeleteWithANonId_PassesTheTextOnForTheToolToReject()
+    {
+        var call = await SingleToolCallAsync([new(ChatRole.User, "DELETE not-an-id")]);
+
+        Assert.Equal("delete_task", call.Name);
+        Assert.Equal("not-an-id", call.Arguments!["taskId"]);
+    }
+
+    [Fact]
+    public async Task Stream_DeleteWithoutAnId_IsAnOrdinaryAnswer()
+    {
+        var updates = await StreamAsync([new(ChatRole.User, "delete ")], Ct);
+
+        Assert.Empty(updates.SelectMany(u => u.Contents).OfType<FunctionCallContent>());
+        Assert.Equal(ScriptedChatClient.Answer, string.Concat(updates.Select(u => u.Text)));
+    }
+
+    [Fact]
+    public async Task Stream_AfterADeleteToolResult_SaysDone()
+    {
+        var result = JsonSerializer.SerializeToElement(new { confirmationShown = true, deleted = false });
+
+        var updates = await StreamAsync(
+        [
+            new(ChatRole.User, $"delete {Guid.NewGuid()}"),
+            new(ChatRole.Assistant, [new FunctionCallContent("call-1", "delete_task")]),
+            new(ChatRole.Tool, [new FunctionResultContent("call-1", result)]),
+        ],
+            Ct);
+
+        Assert.Equal(ScriptedChatClient.Done, string.Concat(updates.Select(u => u.Text)));
+        Assert.Empty(updates.SelectMany(u => u.Contents).OfType<FunctionCallContent>());
+    }
+
+    [Fact]
     public async Task Stream_AfterAToolResult_SaysDone()
     {
         var updates = await StreamAsync(

@@ -1,6 +1,6 @@
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
-import { ApiError } from '../../shared/api/errors';
+import { ApiError, NetworkError } from '../../shared/api/errors';
 import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus';
 import { Button } from '../../shared/ui/Button';
 import { Dialog } from '../../shared/ui/Dialog';
@@ -25,6 +25,7 @@ import {
   NOT_FINISHED_MESSAGE,
   OFFLINE_MESSAGE,
   STILL_ANSWERING_MESSAGE,
+  TASK_GONE_MESSAGE,
   usedPercentLabel,
 } from './messages';
 import { MESSAGE_MAX_LENGTH, type AssistantTurnDto, type ConfirmationDto } from './types';
@@ -78,6 +79,7 @@ function Turn({ turn }: { turn: ShownTurn }) {
           {!turn.text && turn.answering && <p className={styles.muted}>Answering…</p>}
           {turn.actions.length > 0 && (
             <ul className={styles.actions}>
+              {/* Index keys: the lines of a turn only ever grow at the end, they are never reordered. */}
               {turn.actions.map((line, i) => (
                 <li key={i}>{line}</li>
               ))}
@@ -106,31 +108,38 @@ export function AssistantPage() {
   const clear = useClearConversation();
   const [clearOpen, setClearOpen] = useState(false);
   const [dismissedCards, setDismissedCards] = useState<ReadonlySet<string>>(new Set());
+  /** "This task no longer exists." after a card's Delete got `404`; the card itself is gone by then. */
+  const [cardNotice, setCardNotice] = useState<string | null>(null);
+  const focusFieldAfterClear = useRef(false);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const reasonId = useId();
   const counterId = useId();
   const disclaimerId = useId();
 
-  if (status.isPending || (available && conversation.isPending)) {
-    return (
-      <div className={styles.page}>
-        <h1>Assistant</h1>
-        <p className={styles.muted} role="status">
-          Loading…
-        </p>
-      </div>
-    );
-  }
+  // After a successful Clear the dialog's opener ("Clear conversation") is disabled (nothing to clear), so
+  // the dialog can't return focus to it: the field gets it. Runs after the dialog's own effect closed it.
+  useEffect(() => {
+    if (clearOpen || !focusFieldAfterClear.current) return;
+    focusFieldAfterClear.current = false;
+    fieldRef.current?.focus();
+  }, [clearOpen]);
 
-  if (status.isError || conversation.isError) {
+  // Error and offline states only when there is nothing to show: a failed background refetch (window
+  // focus, a poll, the refetch after a lost stream) keeps the chat (SPEC 11.14), like `TaskQueryState`.
+  const failed = !status.data ? status : available && !conversation.data ? conversation : null;
+  if (failed?.isError) {
+    const offline = !online && failed.error instanceof NetworkError;
     return (
       <div className={styles.page}>
         <h1>Assistant</h1>
-        {online ? (
-          <p className={styles.notice}>
-            Couldn&apos;t load the assistant.{' '}
+        {offline ? (
+          <p className={styles.notice}>{OFFLINE_UNAVAILABLE_MESSAGE}</p>
+        ) : (
+          <div role="alert" className={styles.notice}>
+            <p>Couldn&apos;t load the assistant.</p>
             <Button
               variant="secondary"
+              loading={status.isFetching || conversation.isFetching}
               onClick={() => {
                 void status.refetch();
                 if (available) void conversation.refetch();
@@ -138,10 +147,19 @@ export function AssistantPage() {
             >
               Retry
             </Button>
-          </p>
-        ) : (
-          <p className={styles.notice}>{OFFLINE_UNAVAILABLE_MESSAGE}</p>
+          </div>
         )}
+      </div>
+    );
+  }
+
+  if (!status.data || (available && !conversation.data)) {
+    return (
+      <div className={styles.page}>
+        <h1>Assistant</h1>
+        <p className={styles.muted} role="status">
+          Loading…
+        </p>
       </div>
     );
   }
@@ -158,16 +176,25 @@ export function AssistantPage() {
   const { usedPercent, limitReached, resetsAt } = status.data;
   const stored = conversation.data?.turns ?? [];
   const live = chat.live;
-  // While this tab streams a turn, its live version wins; afterwards the stored one, once it is there.
-  const liveStored = live ? stored.some((t) => t.clientMessageId === live.clientMessageId) : false;
-  const showLive = live !== null && (live.answering || !liveStored);
+  const liveStoredTurn = live
+    ? stored.find((t) => t.clientMessageId === live.clientMessageId)
+    : undefined;
+  // While this tab streams a turn, its live version wins. Afterwards the stored one, once it is there and
+  // finished: after Stop the server may still have it as `running` without its text for a moment.
+  const showLive =
+    live !== null &&
+    (live.answering || liveStoredTurn === undefined || liveStoredTurn.status === 'running');
   const turns = [
     ...stored
       .filter((t) => !(showLive && t.clientMessageId === live.clientMessageId))
       .map(fromStored),
     ...(showLive ? [fromLive(live)] : []),
   ];
-  const otherRunning = !chat.isAnswering && lastTurnRunning(conversation.data);
+  // A running last turn that this tab streamed and stopped is not "another" turn: don't block Send for it.
+  const otherRunning =
+    !chat.isAnswering &&
+    lastTurnRunning(conversation.data) &&
+    stored.at(-1)?.clientMessageId !== live?.clientMessageId;
 
   // Only the last turn's card is live (SPEC 11.6): the streamed one, else the stored one.
   const lastStored = stored.at(-1);
@@ -199,6 +226,7 @@ export function AssistantPage() {
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (!canSend || length === 0) return;
+    setCardNotice(null);
     void chat.send();
     focusField();
   };
@@ -215,6 +243,13 @@ export function AssistantPage() {
     focusField();
   };
 
+  // The refetch after a `404` removes the card (the server sends no confirmation for a task that is gone,
+  // SPEC 11.4), so the message is shown outside it and focus moves to the field.
+  const onCardTaskGone = () => {
+    setCardNotice(TASK_GONE_MESSAGE);
+    closeCard();
+  };
+
   const closeClear = () => {
     setClearOpen(false);
     clear.reset();
@@ -225,6 +260,8 @@ export function AssistantPage() {
       onSuccess: () => {
         chat.forget();
         setDismissedCards(new Set());
+        setCardNotice(null);
+        focusFieldAfterClear.current = true;
         setClearOpen(false);
         clear.reset();
       },
@@ -273,7 +310,13 @@ export function AssistantPage() {
             taskId={card.taskId}
             summary={card.summary}
             onClose={closeCard}
+            onTaskGone={onCardTaskGone}
           />
+        )}
+        {cardNotice && (
+          <p role="alert" className={styles.alert}>
+            {cardNotice}
+          </p>
         )}
         {chat.notice && (
           <div role="alert" className={styles.alert}>

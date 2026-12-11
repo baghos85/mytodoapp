@@ -1,10 +1,12 @@
-/* Takes the room left in the sidebar; only the list itself scrolls (SPEC 6.2: 100 lists). */
+/* Takes the room left in the sidebar; only the list itself scrolls (SPEC 6.2: 100 lists). The minimum
+   (heading + about two lists) is small enough that the tablet drawer still fits 800x700 with every main
+   item, including "Assistant" (SPEC 11.14); check sidebar-layout.spec.ts when changing it. */
 .section {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   gap: var(--space-1);
-  min-height: 10rem;
+  min-height: 7rem;
 }
 
 .heading {

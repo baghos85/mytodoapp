@@ -5,7 +5,7 @@ import { queryKeys } from '../../shared/api/queryKeys';
 import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus';
 import { Button } from '../../shared/ui/Button';
 import { useDeleteTask } from '../tasks/hooks';
-import { OFFLINE_MESSAGE, TASK_GONE_MESSAGE } from './messages';
+import { OFFLINE_MESSAGE } from './messages';
 import styles from './AssistantPage.module.css';
 
 interface ConfirmCardProps {
@@ -14,14 +14,19 @@ interface ConfirmCardProps {
   summary: string;
   /** The card is done (deleted or cancelled); the page hides it and moves focus back to the field. */
   onClose: () => void;
+  /**
+   * Delete got `404`. The conversation is refetched and comes back without this card (SPEC 11.4), so the
+   * page shows "This task no longer exists." itself, outside the card.
+   */
+  onTaskGone: () => void;
 }
 
 /**
  * The delete card (SPEC 11.6, 11.14): **Delete** calls the existing `DELETE /tasks/{id}` (which refreshes
- * tasks and lists), **Cancel** only closes the card. A `404` shows "This task no longer exists.". The
+ * tasks and lists), **Cancel** only closes the card. A `404` is passed to the page (`onTaskGone`). The
  * Delete button's accessible name is the summary without its question mark, so it holds the task title.
  */
-export function ConfirmCard({ taskId, summary, onClose }: ConfirmCardProps) {
+export function ConfirmCard({ taskId, summary, onClose, onTaskGone }: ConfirmCardProps) {
   const queryClient = useQueryClient();
   const online = useOnlineStatus();
   const deleteTask = useDeleteTask();
@@ -42,16 +47,14 @@ export function ConfirmCard({ taskId, summary, onClose }: ConfirmCardProps) {
       onError: (failure) => {
         refreshConversation();
         if (failure instanceof ApiError && failure.status === 401) return;
-        setError(
-          failure instanceof ApiError && failure.status === 404
-            ? TASK_GONE_MESSAGE
-            : "Couldn't delete the task. Please try again.",
-        );
+        if (failure instanceof ApiError && failure.status === 404) {
+          onTaskGone();
+          return;
+        }
+        setError("Couldn't delete the task. Please try again.");
       },
     });
   };
-
-  const gone = error === TASK_GONE_MESSAGE;
 
   return (
     <div className={styles.card} role="group" aria-labelledby={summaryId}>
@@ -64,20 +67,18 @@ export function ConfirmCard({ taskId, summary, onClose }: ConfirmCardProps) {
         </p>
       )}
       <div className={styles.cardActions}>
-        {!gone && (
-          <Button
-            variant="danger"
-            aria-label={summary.replace(/\?\s*$/, '')}
-            loading={deleteTask.isPending}
-            disabled={!online}
-            aria-describedby={online ? undefined : offlineId}
-            onClick={onDelete}
-          >
-            Delete
-          </Button>
-        )}
+        <Button
+          variant="danger"
+          aria-label={summary.replace(/\?\s*$/, '')}
+          loading={deleteTask.isPending}
+          disabled={!online}
+          aria-describedby={online ? undefined : offlineId}
+          onClick={onDelete}
+        >
+          Delete
+        </Button>
         <Button variant="secondary" onClick={onClose}>
-          {gone ? 'Close' : 'Cancel'}
+          Cancel
         </Button>
       </div>
       {!online && (

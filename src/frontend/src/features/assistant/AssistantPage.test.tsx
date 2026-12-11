@@ -254,22 +254,30 @@ describe('AssistantPage', () => {
     expect(field()).toHaveFocus();
   });
 
-  it('ConfirmCard_DeleteGets404_SaysTaskNoLongerExists', async () => {
-    const { api } = stubAssistantApi({
-      turns: [
-        turn({
-          assistantText: 'Please confirm.',
-          confirmation: { action: 'deleteTask', taskId: TASK_ID, summary: SUMMARY },
-        }),
-      ],
+  it('ConfirmCard_DeleteGets404_KeepsTaskGoneMessageAfterRefetchAndFocusesField', async () => {
+    const asked = turn({
+      assistantText: 'Please confirm.',
+      confirmation: { action: 'deleteTask', taskId: TASK_ID, summary: SUMMARY },
     });
-    api.routes[`DELETE /tasks/${TASK_ID}`] = () => problem(404, { detail: 'Task not found.' });
+    const { api, state } = stubAssistantApi({ turns: [asked] });
+    api.routes[`DELETE /tasks/${TASK_ID}`] = () => {
+      // Like the server (SPEC 11.4, 23): no confirmation for a task that no longer exists.
+      state.turns = [{ ...asked, confirmation: null }];
+      return problem(404, { detail: 'Task not found.' });
+    };
     const { user } = await renderChatPage();
+    const calls = api.callsTo(CONVERSATION).length;
 
     const card = main().getByRole('group', { name: SUMMARY });
     await user.click(within(card).getByRole('button', { name: /Buy milk/ }));
 
-    expect(await within(card).findByRole('alert')).toHaveTextContent('This task no longer exists.');
+    expect(await main().findByRole('alert')).toHaveTextContent('This task no longer exists.');
+    await waitFor(() => expect(api.callsTo(CONVERSATION).length).toBeGreaterThan(calls));
+    await waitFor(() =>
+      expect(main().queryByRole('group', { name: SUMMARY })).not.toBeInTheDocument(),
+    );
+    expect(main().getByRole('alert')).toHaveTextContent('This task no longer exists.');
+    expect(field()).toHaveFocus();
   });
 
   it('ConfirmCard_Cancel_ClosesWithoutRequest', async () => {
@@ -371,6 +379,29 @@ describe('AssistantPage', () => {
     expect(main().queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('Stop_StoredTurnStillRunning_KeepsPartialTextAndSendEnabled', async () => {
+    const stream = liveStream();
+    const { api, state } = stubAssistantApi({ send: () => stream.response });
+    const { user } = await renderChatPage();
+
+    await user.type(field(), 'Hello{Enter}');
+    stream.send({ type: 'textDelta', text: 'Partial' });
+    await conversation().findByText('Partial');
+    // The server saves the stopped turn a moment later: the refetch after Stop still sees it running.
+    const { clientMessageId } = api.callsTo(SEND)[0]?.body as { clientMessageId: string };
+    state.turns = [
+      turn({ clientMessageId, userText: 'Hello', assistantText: '', status: 'running' }),
+    ];
+    const calls = api.callsTo(CONVERSATION).length;
+    await user.click(main().getByRole('button', { name: 'Stop' }));
+
+    await waitFor(() => expect(api.callsTo(CONVERSATION).length).toBeGreaterThan(calls));
+    const send = await main().findByRole('button', { name: 'Send' });
+    expect(conversation().getByText('Partial')).toBeInTheDocument();
+    expect(conversation().queryByText('Answering…')).not.toBeInTheDocument();
+    expect(send).toBeEnabled();
+  });
+
   it('AssistantPage_Offline_DisablesFieldAndButtonsWithReason', async () => {
     stubAssistantApi({ turns: [turn()] });
     await renderChatPage();
@@ -386,6 +417,40 @@ describe('AssistantPage', () => {
     expect(send).toBeDisabled();
     expect(send).toHaveAccessibleDescription(reason);
     expect(main().getByRole('button', { name: 'Clear conversation' })).toBeDisabled();
+  });
+
+  it('AssistantPage_RefetchFailsOffline_KeepsChatWithFieldDisabled', async () => {
+    const { api } = stubAssistantApi({ turns: [turn({ assistantText: 'Saved answer' })] });
+    const { queryClient } = await renderChatPage();
+
+    // A refetch without a response (e.g. on window focus) fails and switches the app to offline (SPEC 7.5).
+    const noNetwork = () => Promise.reject(new TypeError('Failed to fetch'));
+    api.routes[CONVERSATION] = noNetwork;
+    api.routes['GET /assistant/status'] = noNetwork;
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.assistant.all }));
+
+    expect(queryClient.getQueryState(queryKeys.assistant.conversation)?.status).toBe('error');
+    expect(conversation().getByText('Saved answer')).toBeInTheDocument();
+    expect(field()).toBeDisabled();
+    expect(field()).toHaveAccessibleDescription(
+      expect.stringContaining(
+        "You're offline. You need a connection to use the assistant.",
+      ) as unknown as string,
+    );
+    expect(main().queryByText("This page isn't available offline.")).not.toBeInTheDocument();
+  });
+
+  it('AssistantPage_FirstLoadFails_ShowsAlertWithRetry', async () => {
+    const { api } = stubAssistantApi();
+    api.routes['GET /assistant/status'] = () => problem(500);
+    const { user } = await renderAssistant();
+
+    const alert = await main().findByRole('alert');
+    expect(alert).toHaveTextContent("Couldn't load the assistant.");
+    api.routes['GET /assistant/status'] = () => json(availableStatus);
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+
+    expect(await main().findByRole('textbox', { name: 'Message' })).toBeInTheDocument();
   });
 
   it('AssistantPage_LastTurnRunningElsewhere_DisablesSend', async () => {
@@ -435,6 +500,8 @@ describe('AssistantPage', () => {
     ).toBeInTheDocument();
     expect(api.callsTo('DELETE /assistant/conversation')).toHaveLength(1);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // The opener is disabled now (nothing to clear): focus goes to the field, not to `body`.
+    await waitFor(() => expect(field()).toHaveFocus());
   });
 
   it('ClearConversation_409_ShowsDetailInDialog', async () => {

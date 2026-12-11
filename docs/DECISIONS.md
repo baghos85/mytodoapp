@@ -69,6 +69,7 @@ Format: `## ADR-NNN: Title` → **Status** (Proposed / Accepted / Superseded by 
 - Entra app registration **`gh-mytodoapp-deploy`** with a federated credential trusting only `repo:baghos85/mytodoapp:ref:refs/heads/main`.
   - *Update (2026-11-27):* GitHub now issues OIDC subjects with immutable ids: `repo:<owner>@<ownerId>/<repo>@<repoId>:ref:refs/heads/main`. The first deployment failed with `AADSTS700213` (no matching federated identity record). The owner added a second federated credential **`gh-main-immutable`** with that subject format; the original credential is kept. Both still trust only `main`.
 - Roles, scoped to `rg-mytodoapp` only: **Contributor**, plus **Role Based Access Control Administrator** with a condition that allows assigning or removing **only the AcrPull role** (so Bicep can let the container apps pull images).
+  - *Update (2026-12-11):* widened once to also allow `Cognitive Services User`, only for the API identity (ADR-033).
 - GitHub repo secrets: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (identifiers, not passwords).
 - Agents and humans never run `az deployment ... create`; the agent permission rules block it.
 
@@ -504,3 +505,20 @@ A request that starts after the new marker is cached normally: after sign-out an
 **Alternatives:** Small Azure OpenAI models (listed in France Central as Global Standard; EU Data Zone and prices not confirmed): the fallback, and the first option to look at when reconsidering. The Claude API directly: not chosen, because it would add a provider outside Azure and, as far as we know, a stored key. Assigning the role by hand: no wider condition, but a manual step outside Bicep.
 
 **Consequences:** For allowed users, chat and looked-up tasks may be processed outside the EU, unlike everything else in the app. The quota is shared by the whole subscription, per model and version: Microsoft's table says 40 requests, 40,000 input and 8,000 output tokens per minute by default, while Azure reports a limit of 80 (unit not stated) for this subscription. Either limits how many people can chat at once. **Checked without deploying** (read with `az`, 2026-12-01): the offer is a paid Pay-As-You-Go one, the billing country is on the supported lists, and the Cognitive Services provider is registered. **The first deployment is still the proof.** **Not verified:** that version 2 is Azure-hosted for us, retention period and training terms as they apply to Foundry, a spending limit, the exact Bicep schema, whether Marketplace acceptance needs subscription rights that the deploy identity (scoped to the resource group) doesn't have, and any real call (streaming, tools, usage reporting).
+
+---
+
+## ADR-033: The deploy identity may also assign Cognitive Services User, only to the API identity
+**Status:** Accepted (2026-12-11, owner; made by the owner in the portal, as agreed in ADR-032)
+
+**Context:** The API calls Claude on Foundry with its managed identity (ADR-032), which needs the role `Cognitive Services User` on the Foundry resource. The deploy identity `gh-mytodoapp-deploy` could only assign AcrPull (ADR-005), so Bicep could not create that assignment. ADR-005 says the condition is widened only deliberately, through a new ADR.
+
+**Decision:**
+- The condition on the deploy identity's `Role Based Access Control Administrator` assignment (scope `rg-mytodoapp`) now allows, for both creating and removing role assignments: **AcrPull** for any principal (unchanged), **or** `Cognitive Services User` (`a97b65f3-24c7-4388-baec-2e87135dc908`) **only when the principal is the API identity** `id-mytodoapp-api`. Written in the advanced condition editor (code view); the portal's templates can't express a role limited to one principal next to an unlimited one, and the visual builder can't display it.
+- The principal id is in the condition in Azure only, never in the repository.
+- Bicep assigns the role on the Foundry resource only.
+- **Exception to Bicep-only:** the owner gives their own account `Cognitive Services User` on the Foundry resource by hand, for local runs and evals with `az login`. The deploy identity may not assign it to the owner, and the owner's object id stays out of the repository.
+
+**Alternatives:** Assigning the API's role by hand: a manual step outside Bicep and lost if the resource is recreated. The template "Constrain roles and principals": one principal list for all roles, so AcrPull would be limited too, or the new role could go to the web and migrate identities. A wider role such as `Azure AI User` or `Azure AI Developer`: more than calling the model needs.
+
+**Consequences:** The deploy identity still cannot assign any other role, nor this role to anyone but the API identity. **Accepted limit:** the condition checks role and principal, not scope, so a Bicep change could give the API identity this role on the whole resource group; every Bicep change goes through a PR and review. If `id-mytodoapp-api` is ever recreated, its principal id changes and the owner must update the condition. The owner's own assignment is a manual step to repeat if the Foundry resource is recreated.

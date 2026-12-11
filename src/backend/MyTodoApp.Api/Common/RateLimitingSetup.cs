@@ -3,6 +3,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
+using MyTodoApp.Api.Assistant.SendMessage;
 
 namespace MyTodoApp.Api.Common;
 
@@ -11,11 +12,15 @@ namespace MyTodoApp.Api.Common;
 /// shared by register, login and <c>DELETE /auth/me</c>. <c>PermitLimit</c> / <c>Window</c> come from
 /// <c>RateLimiting:Auth</c> (defaults 10 per minute) so tests can raise them. Rejections are <c>429</c>
 /// ProblemDetails with <c>Retry-After</c>, logged at Warning without the IP (SPEC 10.11).
+/// The assistant's per-user limit (SPEC 11.10) is not a policy here, because this limiter runs before authentication:
+/// it is an endpoint filter on endpoint 22 (<see cref="SendMessageRateLimitFilter"/>), configured from
+/// <c>RateLimiting:Assistant</c> (defaults 10 per minute).
 /// </summary>
 public static partial class RateLimitingSetup
 {
     public const string AuthPolicy = "auth";
     public const string AuthSectionName = "RateLimiting:Auth";
+    public const string AssistantSectionName = "RateLimiting:Assistant";
     public const string RejectedDetail = "Too many requests. Try again later.";
 
     public static IServiceCollection AddApiRateLimiting(this IServiceCollection services)
@@ -24,6 +29,12 @@ public static partial class RateLimitingSetup
             .BindConfiguration(AuthSectionName)
             .Validate(o => o.PermitLimit >= 1 && o.Window > TimeSpan.Zero, $"'{AuthSectionName}' needs PermitLimit >= 1 and a positive Window.")
             .ValidateOnStart();
+
+        services.AddOptions<AssistantRateLimitOptions>()
+            .BindConfiguration(AssistantSectionName)
+            .Validate(o => o.PermitLimit >= 1 && o.Window > TimeSpan.Zero, $"'{AssistantSectionName}' needs PermitLimit >= 1 and a positive Window.")
+            .ValidateOnStart();
+        services.AddSingleton<SendMessageRateLimiter>();
 
         return services.AddRateLimiter(options =>
         {
@@ -72,6 +83,14 @@ public static partial class RateLimitingSetup
 
     /// <summary>Configuration section <c>RateLimiting:Auth</c>.</summary>
     public sealed class AuthRateLimitOptions
+    {
+        public int PermitLimit { get; set; } = 10;
+
+        public TimeSpan Window { get; set; } = TimeSpan.FromMinutes(1);
+    }
+
+    /// <summary>Configuration section <c>RateLimiting:Assistant</c>: requests per user and window on endpoint 22.</summary>
+    public sealed class AssistantRateLimitOptions
     {
         public int PermitLimit { get; set; } = 10;
 

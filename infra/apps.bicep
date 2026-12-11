@@ -84,6 +84,11 @@ module api 'modules/container-app.bicep' = {
       { name: 'AllowedHosts', value: apiInternalFqdn }
       { name: 'ForwardedHeaders__ForwardLimit', value: string(forwardLimit) }
       { name: 'Logging__Console__FormatterName', value: 'json' }
+      // AI assistant (ADR-032): the Foundry resource and model deployment from core.bicep. No key: the API identity signs in.
+      // Assistant__AllowedUsers is not set, so nobody may use the assistant yet.
+      { name: 'Assistant__ResourceName', value: '${names.foundryPrefix}${suffix}' }
+      { name: 'Assistant__Model', value: names.assistantModelDeployment }
+      { name: 'Assistant__ManagedIdentityClientId', value: apiIdentity.properties.clientId }
     ]
   }
 }

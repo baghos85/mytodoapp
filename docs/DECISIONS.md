@@ -506,6 +506,8 @@ A request that starts after the new marker is cached normally: after sign-out an
 
 **Consequences:** For allowed users, chat and looked-up tasks may be processed outside the EU, unlike everything else in the app. The quota is shared by the whole subscription, per model and version: Microsoft's table says 40 requests, 40,000 input and 8,000 output tokens per minute by default, while Azure reports a limit of 80 (unit not stated) for this subscription. Either limits how many people can chat at once. **Checked without deploying** (read with `az`, 2026-12-01): the offer is a paid Pay-As-You-Go one, the billing country is on the supported lists, and the Cognitive Services provider is registered. **The first deployment is still the proof.** **Not verified:** that version 2 is Azure-hosted for us, retention period and training terms as they apply to Foundry, a spending limit, the exact Bicep schema, whether Marketplace acceptance needs subscription rights that the deploy identity (scoped to the resource group) doesn't have, and any real call (streaming, tools, usage reporting).
 
+*Update (2026-12-11, #140):* deployed by `deploy.yml` with Bicep and read back with `az`: version 2 of `claude-haiku-5-5`, format Anthropic, Global Standard, capacity 20, `NoAutoUpgrade`, state Succeeded, in Sweden Central; Microsoft's model table defines version 2 as hosted on Azure. `disableLocalAuth` is `true` on the account. The Marketplace terms were signed through `modelProviderData` by the deploy identity with resource-group rights only, and capacity 20 fit the quota. Not yet proven: a real call (no keys, streaming, tools, usage reporting).
+
 ---
 
 ## ADR-033: The deploy identity may also assign Cognitive Services User, only to the API identity

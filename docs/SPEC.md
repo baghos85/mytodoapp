@@ -1181,7 +1181,7 @@ The owner's user id is not a credential, but it should not be public, and a repo
 | Part | Rule |
 |---|---|
 | API | `TypedResults.ServerSentEvents` sets `no-cache,no-store` and turns off response buffering; the endpoint adds `X-Accel-Buffering: no` |
-| nginx | **no config change**: that header turns off buffering for this response, HTTP/1.1 is already set, and `gzip_types` doesn't include `text/event-stream`. To be proven by a test through the built image |
+| nginx | **no config change**. Measured (#137): events pass through one by one even with `proxy_buffering on`; the `X-Accel-Buffering: no` header from the API is a safeguard so slow clients or later proxy settings don't hold them back. What must not change: `gzip_types` without `text/event-stream` (the API's `Content-Encoding: identity` also makes nginx skip gzip); HTTP/1.1 is already set. Proven by `tests/e2e/tests/assistant-streaming.spec.ts` through the built image |
 | Time limits | turn 60 s < nginx read timeout 120 s < Container Apps 240 s (normal case; slow SQL: 11.7) |
 | Heartbeats | none: normally no gap inside a stream is longer than 60 s. With slow SQL a write can take longer and nginx may cut the stream; the client then loads 23. Add a `ping` event (clients ignore it) if the mobile app needs one |
 | Cold start | the checks run before the stream, so a SQL resume delays the first byte (as 10.9). The client gives up after 90 s **without any byte**, not 90 s in total |

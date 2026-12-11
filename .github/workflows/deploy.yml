@@ -39,14 +39,23 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check repository variables
+      - name: Check repository variables and secrets
         env:
           SQL_ADMIN_GROUP_OBJECT_ID: ${{ vars.SQL_ADMIN_GROUP_OBJECT_ID }}
+          CLAUDE_ORGANIZATION_NAME: ${{ secrets.CLAUDE_ORGANIZATION_NAME }}
+          CLAUDE_COUNTRY_CODE: ${{ secrets.CLAUDE_COUNTRY_CODE }}
+          CLAUDE_INDUSTRY: ${{ secrets.CLAUDE_INDUSTRY }}
         run: |
           if [ -z "$SQL_ADMIN_GROUP_OBJECT_ID" ]; then
             echo "::error::Repository variable SQL_ADMIN_GROUP_OBJECT_ID is not set (object id of sg-mytodoapp-sql-admins, ADR-019)."
             exit 1
           fi
+          for name in CLAUDE_ORGANIZATION_NAME CLAUDE_COUNTRY_CODE CLAUDE_INDUSTRY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository secret $name is not set (Claude Marketplace details, ADR-032)."
+              exit 1
+            fi
+          done
 
       # 1. Azure login (OIDC, no stored credentials). Pinned to the v3.1.0 commit.
       - name: Azure login

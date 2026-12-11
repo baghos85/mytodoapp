@@ -23,6 +23,8 @@ export class SseParser {
 
   /** Adds decoded text; complete events are passed to `onData` at once, in order. */
   push(text: string): void {
+    // An empty piece (e.g. an empty chunk) must not forget a `\r` that may still be followed by `\n`.
+    if (text === '') return;
     let piece = text;
     if (this.skipLineFeed && piece.startsWith('\n')) piece = piece.slice(1);
     this.skipLineFeed = false;

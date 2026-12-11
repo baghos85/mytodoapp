@@ -37,7 +37,7 @@ export interface SendMessageOptions {
   onOpen?: () => void;
   /** Stop: aborts the request; the returned promise then rejects with the abort reason. */
   signal?: AbortSignal;
-  /** Give up when no byte arrived for this long (SPEC 11.13: 90 s without any byte, not in total). */
+  /** Give up when no response (headers) arrived for this long (SPEC 11.13: 90 s without any byte). */
   firstByteTimeoutMs?: number;
 }
 
@@ -111,9 +111,13 @@ export async function sendMessage(
       throw new NetworkError('network', { cause: error });
     }
     reportNetworkSuccess();
+    // Stopped while the response came: the same as a Stop before it (the caller keeps the message's id).
+    if (signal?.aborted) throw abortReason(signal);
+    // The headers are the first bytes (SPEC 11.13: 90 s without any byte): from here on the turn is stored
+    // and only Stop or a cut connection end the stream.
+    stopTimer();
 
     if (!response.ok) {
-      stopTimer();
       throw new ApiError(response.status, toProblemDetails(await readProblem(response)));
     }
     const contentType = response.headers.get('Content-Type');
@@ -140,11 +144,10 @@ export async function sendMessage(
       while (!end) {
         const { done, value } = await reader.read();
         if (done) break;
-        stopTimer();
         parser.push(decoder.decode(value, { stream: true }));
       }
     } catch {
-      // Cut off (network, proxy, time limit before the first byte): the turn was stored when the `200` came.
+      // Cut off (network, proxy): the turn was stored when the `200` came.
       // A Stop is rethrown below.
     } finally {
       parser.end();

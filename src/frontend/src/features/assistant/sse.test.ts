@@ -60,6 +60,10 @@ describe('SseParser', () => {
     }
   });
 
+  it('Push_EmptyPieceBetweenCarriageReturnAndLineFeed_KeepsOneLineEnd', () => {
+    expect(collect(['data: a\r', '', '\ndata: b\r\n\r\n'])).toEqual(['a\nb']);
+  });
+
   it('Push_MultipleDataLines_JoinsThemWithNewLine', () => {
     expect(collect(['data: a\ndata:b\ndata\n\n'])).toEqual(['a\nb\n']);
   });

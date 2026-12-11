@@ -407,6 +407,31 @@ describe('AssistantPage', () => {
     expect(main().getByRole('button', { name: 'Send' })).toBeEnabled();
   });
 
+  it('Send_DoneWhileRefetchIsSlow_StaleRunningCopyDoesNotHideAnswerOrBlockSend', async () => {
+    const stream = liveStream();
+    const { api, state } = stubAssistantApi({ send: () => stream.response });
+    const { user, queryClient } = await renderChatPage();
+
+    await user.type(field(), 'Hello{Enter}');
+    stream.send({ type: 'textDelta', text: 'Partial' });
+    await conversation().findByText('Partial');
+    // A refetch during the stream (e.g. window focus) cached the turn as `running`.
+    const { clientMessageId } = api.callsTo(SEND)[0]?.body as { clientMessageId: string };
+    state.turns = [
+      turn({ clientMessageId, userText: 'Hello', assistantText: '', status: 'running' }),
+    ];
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.assistant.conversation }));
+    // The refetch after the end hangs (a slow network).
+    api.routes[CONVERSATION] = () => new Promise<Response>(() => undefined);
+    stream.send({ type: 'textDelta', text: ' and the rest.' });
+    stream.send({ type: 'done', turnId: 't' });
+
+    const send = await main().findByRole('button', { name: 'Send' });
+    expect(conversation().getByText('Partial and the rest.')).toBeInTheDocument();
+    expect(conversation().queryByText('Answering…')).not.toBeInTheDocument();
+    expect(send).toBeEnabled();
+  });
+
   it('Stop_StoredTurnStillRunning_KeepsPartialTextAndSendEnabled', async () => {
     const stream = liveStream();
     const { api, state } = stubAssistantApi({ send: () => stream.response });

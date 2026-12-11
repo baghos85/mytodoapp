@@ -181,16 +181,19 @@ export function AssistantPage() {
   const liveStoredTurn = live
     ? stored.find((t) => t.clientMessageId === live.clientMessageId)
     : undefined;
-  const stoppedHere = live !== null && stoppedId === live.clientMessageId;
+  // A stored `running` copy of this tab's turn is out of date when the stream ended with `done` or `error`
+  // (the refetch after it may still be on its way), or when this tab stopped it (the server saves it a
+  // moment later). After a lost connection it is not: the server is still answering.
+  const storedRunningIsStale =
+    live !== null && (live.finished || stoppedId === live.clientMessageId);
   // While this tab streams a turn, its live version wins; afterwards the stored one, once it is there.
-  // A stored turn that is still `running` replaces the live one only if this tab didn't stop it (after
-  // Stop the server may still have it as `running` without its text for a moment): after a lost
-  // connection the server is still answering, and the polls bring its newer text.
+  // A stored turn that is still `running` replaces the live one only after a lost connection, where the
+  // polls bring its newer text.
   const showLive =
     live !== null &&
     (live.answering ||
       liveStoredTurn === undefined ||
-      (liveStoredTurn.status === 'running' && stoppedHere));
+      (liveStoredTurn.status === 'running' && storedRunningIsStale));
   const turns = [
     ...stored
       .filter((t) => !(showLive && t.clientMessageId === live.clientMessageId))
@@ -198,11 +201,11 @@ export function AssistantPage() {
     ...(showLive ? [fromLive(live)] : []),
   ];
   // While the last turn is `running` (another tab, a lost connection), sending is disabled (SPEC 11.14);
-  // not for a turn this tab stopped itself, which the server is only about to save.
+  // not for this tab's own turn when its stored copy is out of date (see above).
   const otherRunning =
     !chat.isAnswering &&
     lastTurnRunning(conversation.data) &&
-    !(stoppedHere && stored.at(-1)?.clientMessageId === live?.clientMessageId);
+    !(storedRunningIsStale && stored.at(-1)?.clientMessageId === live?.clientMessageId);
 
   // Only the last turn's card is live (SPEC 11.6): the streamed one, else the stored one.
   const lastStored = stored.at(-1);

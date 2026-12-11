@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, NetworkError } from '../../shared/api/errors';
+import { ApiError } from '../../shared/api/errors';
 import { queryKeys } from '../../shared/api/queryKeys';
 import { useTimeZone } from '../../shared/hooks/useTimeZone';
 import { invalidateTaskData } from '../tasks/hooks';
@@ -23,6 +23,7 @@ import type {
   ConfirmationRequiredEvent,
   ConversationDto,
   SendMessageRequest,
+  StreamEnd,
   ToolCalledEvent,
 } from './types';
 
@@ -87,6 +88,11 @@ export interface LiveTurn {
   accepted: boolean;
   /** The stream is still open. */
   answering: boolean;
+  /**
+   * The stream ended with `done` or `error`: the stored turn is finished, even while a copy of the
+   * conversation that is still being refetched says `running`.
+   */
+  finished: boolean;
 }
 
 interface SendVariables extends Pick<SendMessageOptions, 'onEvent' | 'onOpen'> {
@@ -98,13 +104,15 @@ interface SendVariables extends Pick<SendMessageOptions, 'onEvent' | 'onOpen'> {
  * The chat (SPEC 11.5, 11.14): the typed draft, sending one message with its streamed answer, Stop, and
  * what to show and announce.
  *
- * - A new `clientMessageId` per message; it is reused only when the same text is sent again after a
- *   request that got no response (the API may have stored it; a known id never runs twice). Nothing is
- *   resent automatically.
+ * - A new `clientMessageId` per message. Until the API accepts it, the same text is sent again with the same
+ *   id (SPEC 11.7): after no response or Stop the API may have stored it, and a later failure (e.g. `429`)
+ *   doesn't change that; a known id never runs twice. Nothing is resent automatically.
  * - The draft is cleared when the API accepts the message, or on `409` "already sent" (the message is in
  *   the conversation). On any other failure (`409` "still answering", `429`, `403`, no connection) it is kept.
  * - `dataChanged` invalidates `['tasks']` and `['lists']` at once; every end (done, error, lost, Stop, a
  *   failed request) refetches tasks, lists, the conversation and the status.
+ * - `answering` ends with the stream; the refetch after it runs in the background (on a slow network it can
+ *   take up to the API time limit). The page shows the live turn until the stored one has arrived.
  * - `announcement` is the whole answer once it is finished (for a polite live region; the streamed text
  *   itself is not one). Errors are in `notice`.
  * - The mutation is reset when it settles, so the message doesn't stay in the mutation cache. Leaving the
@@ -149,10 +157,13 @@ export function useAssistantChat() {
       confirmation: null,
       accepted: false,
       answering: true,
+      finished: false,
     });
 
     let answer = '';
     let summary: string | null = null;
+    let accepted = false;
+    let end: StreamEnd | undefined;
     const update = (change: (turn: LiveTurn) => LiveTurn) =>
       setLive((turn) => (turn?.clientMessageId === clientMessageId ? change(turn) : turn));
 
@@ -181,11 +192,12 @@ export function useAssistantChat() {
     };
 
     try {
-      const end = await mutateAsync({
+      end = await mutateAsync({
         request: { clientMessageId, message: text, timeZone },
         signal: controller.signal,
         onEvent,
         onOpen: () => {
+          accepted = true;
           setDraft('');
           update((turn) => ({ ...turn, accepted: true }));
         },
@@ -196,27 +208,25 @@ export function useAssistantChat() {
         setNotice({ detail: CONNECTION_LOST_MESSAGE });
       }
     } catch (error) {
-      if (!isAbortError(error)) {
-        // Not accepted: nothing of this message was stored (except "already sent": it is in the conversation).
-        setLive((turn) =>
-          turn?.clientMessageId === clientMessageId && !turn.accepted ? null : turn,
-        );
-        if (error instanceof NetworkError) retryRef.current = { text, clientMessageId };
-        if (
-          error instanceof ApiError &&
-          error.status === 409 &&
-          error.detail === ALREADY_SENT_DETAIL
-        ) {
-          setDraft('');
-        }
-        // 401: the global handler ends the session and goes to sign-in.
-        if (!(error instanceof ApiError && error.status === 401)) setNotice(sendErrorNotice(error));
+      if (!accepted) {
+        // The text is still in the field, so the live turn goes (it would show the message twice).
+        setLive((turn) => (turn?.clientMessageId === clientMessageId ? null : turn));
+        const alreadySent =
+          error instanceof ApiError && error.status === 409 && error.detail === ALREADY_SENT_DETAIL;
+        // "Already sent": the message is in the conversation, the field is cleared. Otherwise the same text
+        // keeps this id, whatever the failure was.
+        if (alreadySent) setDraft('');
+        else retryRef.current = { text, clientMessageId };
       }
+      // Stop is not an error. 401: the global handler ends the session and goes to sign-in.
+      const unauthorized = error instanceof ApiError && error.status === 401;
+      if (!isAbortError(error) && !unauthorized) setNotice(sendErrorNotice(error));
     } finally {
       reset();
       if (controllerRef.current === controller) controllerRef.current = null;
+      const finished = end === 'done' || end === 'error';
+      update((turn) => ({ ...turn, answering: false, finished }));
       await refreshAfterTurn(queryClient);
-      update((turn) => ({ ...turn, answering: false }));
     }
   }, [draft, mutateAsync, queryClient, reset, timeZone]);
 

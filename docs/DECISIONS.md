@@ -69,7 +69,7 @@ Format: `## ADR-NNN: Title` → **Status** (Proposed / Accepted / Superseded by 
 - Entra app registration **`gh-mytodoapp-deploy`** with a federated credential trusting only `repo:baghos85/mytodoapp:ref:refs/heads/main`.
   - *Update (2026-11-27):* GitHub now issues OIDC subjects with immutable ids: `repo:<owner>@<ownerId>/<repo>@<repoId>:ref:refs/heads/main`. The first deployment failed with `AADSTS700213` (no matching federated identity record). The owner added a second federated credential **`gh-main-immutable`** with that subject format; the original credential is kept. Both still trust only `main`.
 - Roles, scoped to `rg-mytodoapp` only: **Contributor**, plus **Role Based Access Control Administrator** with a condition that allows assigning or removing **only the AcrPull role** (so Bicep can let the container apps pull images).
-- *Update (2026-12-11):* widened once to also allow `Cognitive Services User`, only for the API identity (ADR-033).
+  - *Update (2026-12-11):* widened once to also allow `Cognitive Services User`, only for the API identity (ADR-033).
 - GitHub repo secrets: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (identifiers, not passwords).
 - Agents and humans never run `az deployment ... create`; the agent permission rules block it.
 

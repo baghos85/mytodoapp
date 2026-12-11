@@ -182,6 +182,8 @@ describe('useAssistantChat', () => {
     await typeAndSend(result, 'Hello');
 
     expect(result.current.notice).toEqual({ detail: CONNECTION_LOST_MESSAGE });
+    // Lost: the server may still be answering.
+    expect(result.current.live?.finished).toBe(false);
     expect(invalidated(queryClient, queryKeys.assistant.conversation)).toBe(true);
   });
 
@@ -358,6 +360,8 @@ describe('useAssistantChat', () => {
     await waitFor(() => expect(api.callsTo(CONVERSATION).length).toBeGreaterThan(0));
     await waitFor(() => expect(result.current.chat.live?.answering).toBe(false));
     expect(result.current.chat.isAnswering).toBe(false);
+    // Ended with `done`: the stored turn is finished, whatever a stale copy says.
+    expect(result.current.chat.live?.finished).toBe(true);
   });
 
   it('Stop_WhileStreaming_AbortsKeepsPartialTextAndShowsNoError', async () => {

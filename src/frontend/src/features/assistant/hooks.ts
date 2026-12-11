@@ -23,6 +23,7 @@ import type {
   ConfirmationRequiredEvent,
   ConversationDto,
   SendMessageRequest,
+  StreamEnd,
   ToolCalledEvent,
 } from './types';
 
@@ -87,6 +88,11 @@ export interface LiveTurn {
   accepted: boolean;
   /** The stream is still open. */
   answering: boolean;
+  /**
+   * The stream ended with `done` or `error`: the stored turn is finished, even while a copy of the
+   * conversation that is still being refetched says `running`.
+   */
+  finished: boolean;
 }
 
 interface SendVariables extends Pick<SendMessageOptions, 'onEvent' | 'onOpen'> {
@@ -151,11 +157,13 @@ export function useAssistantChat() {
       confirmation: null,
       accepted: false,
       answering: true,
+      finished: false,
     });
 
     let answer = '';
     let summary: string | null = null;
     let accepted = false;
+    let end: StreamEnd | undefined;
     const update = (change: (turn: LiveTurn) => LiveTurn) =>
       setLive((turn) => (turn?.clientMessageId === clientMessageId ? change(turn) : turn));
 
@@ -184,7 +192,7 @@ export function useAssistantChat() {
     };
 
     try {
-      const end = await mutateAsync({
+      end = await mutateAsync({
         request: { clientMessageId, message: text, timeZone },
         signal: controller.signal,
         onEvent,
@@ -216,7 +224,8 @@ export function useAssistantChat() {
     } finally {
       reset();
       if (controllerRef.current === controller) controllerRef.current = null;
-      update((turn) => ({ ...turn, answering: false }));
+      const finished = end === 'done' || end === 'error';
+      update((turn) => ({ ...turn, answering: false, finished }));
       await refreshAfterTurn(queryClient);
     }
   }, [draft, mutateAsync, queryClient, reset, timeZone]);

@@ -413,7 +413,7 @@ Where validation lives: format/length rules are DataAnnotations (plus `IValidata
 - **Logs:** application logs contain technical data (ids, errors, request metadata) and **no email addresses or task/list content**. Logs are kept for **30 days**.
 - **How to delete your account:** Account page → "Delete my account" → confirm with your password. Deletion is immediate and permanent.
 - Data export is not available yet.
-- **AI assistant (only if you use it):** the section of 11.15, without bracketed placeholders.
+- **AI assistant (only if you use it):** the section of 11.15, without bracketed parts and the sentences they qualify.
 
 **Today (`/today`)**: two sections, "Overdue" (only if not empty) and "Today". Each task row: completion checkbox, title, priority indicator (icon + text label, not colour only), list name, and due-date label for overdue tasks. Inline **quick add** at the top (title + Enter) creates the task in the **Inbox** with `dueDate = today`. Empty state: "Nothing due today. Enjoy your day!"
 
@@ -504,7 +504,7 @@ Latest two major versions of Chrome, Edge, Firefox and Safari (macOS and iOS/iPa
 - `/health` endpoint as in 4.8 for liveness/readiness probes.
 
 ### 7.8 Privacy (GDPR)
-- Data is stored only in Azure, EU region France Central (Azure SQL, Log Analytics), including the stored chat and assistant usage. Exception for assistant users: their messages and the tasks it looks up are sent to Claude through Microsoft Foundry (Sweden Central, Global Standard), where processing may take place outside the EU (ADR-032, 11.15).
+- Data is stored only in Azure, EU region France Central (Azure SQL, Log Analytics), including the stored chat and assistant usage. Exception for assistant users: their messages and the tasks it looks up are sent to Claude through Microsoft Foundry (Sweden Central, Global Standard), where processing may take place outside the EU; the provider may keep flagged content and operational data (ADR-032, 11.15).
 - Data minimisation: only email, password hash (plus Identity's security fields) and the user's own lists and tasks (plus, for assistant users, the last 25 turns and monthly usage, 11.3). No analytics, tracking or third-party scripts. Shared with no one, except the AI provider for assistant users (11.15).
 - Right to erasure: self-service account deletion (A6, endpoint 21), effective immediately in the live database. Backups are deleted automatically within **about 14 days**: point-in-time restore (PITR) retention is **7 days**, and Azure keeps the backup files needed for that window for up to a week longer (Azure SQL automated backups, "Backup storage consumption"). The technical setting stays **7-day PITR** (fixed by the free offer, 10.1); the privacy notice (6.3) states "within about 14 days". If PITR retention ever changes, update the privacy notice in the same PR (ADR-014).
 - Right to be informed: the public `/privacy` page (6.3).

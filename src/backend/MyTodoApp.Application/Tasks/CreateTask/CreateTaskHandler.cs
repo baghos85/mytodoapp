@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using MyTodoApp.Application.Common;
 using MyTodoApp.Application.Tasks.Common;
 using MyTodoApp.Domain.Common;
@@ -18,13 +17,7 @@ public sealed class CreateTaskHandler(IAppDbContext db, ICurrentUser currentUser
     /// <exception cref="DomainValidationException">Invalid title, notes, due date or priority.</exception>
     public async Task<TaskDto> HandleAsync(CreateTaskCommand command, CancellationToken ct)
     {
-        var userId = currentUser.UserId;
-        var list = await db.TaskLists
-            .AsNoTracking()
-            .Where(l => l.Id == command.ListId && l.UserId == userId)
-            .Select(l => new { l.Id, l.UserId, l.Name })
-            .SingleOrDefaultAsync(ct)
-            ?? throw new TaskListNotFoundException();
+        var list = await TargetList.FindAsync(db.TaskLists, currentUser.UserId, command.ListId, ct);
 
         var task = TodoTask.Create(
             list.UserId,

@@ -508,6 +508,8 @@ A request that starts after the new marker is cached normally: after sign-out an
 
 *Update (2026-12-11, #140):* deployed by `deploy.yml` with Bicep and read back with `az`: version 2 of `claude-haiku-5-5`, format Anthropic, Global Standard, capacity 20, `NoAutoUpgrade`, state Succeeded, in Sweden Central; Microsoft's model table defines version 2 as hosted on Azure. `disableLocalAuth` is `true` on the account. The Marketplace terms were signed through `modelProviderData` by the deploy identity with resource-group rights only, and capacity 20 fit the quota. Not yet proven: a real call (no keys, streaming, tools, usage reporting).
 
+*Update (2026-12-14, #116):* the owner verified in the Foundry portal that the deployment is version 2, Global Standard, which Microsoft's documentation defines as hosted on Azure. Retention and training were checked against Anthropic's terms: no training on customer content (Commercial Terms, section B); deleted within 30 days, flagged content up to 2 years. These are Anthropic's general terms: no Foundry-specific retention period is published. Both are no longer "Not verified"; the privacy page states them (SPEC 11.15).
+
 ---
 
 ## ADR-033: The deploy identity may also assign Cognitive Services User, only to the API identity

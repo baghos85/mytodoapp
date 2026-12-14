@@ -1,7 +1,7 @@
 # Brief: AI Assistant feature for MyTodoApp
 
 > For the coding agents and the owner. Read this together with `CLAUDE.md`, `docs/SPEC.md`, `docs/DECISIONS.md` and `docs/LEARNINGS.md`.
-> **No issues until the docs PR is merged, and no code, with one exception:** the owner started the test-only step L1 before (see "Order of work").
+> *Historical (2026-12-01):* no issues until the docs PR is merged, and no code, with one exception: the owner started the test-only step L1 before (see "Order of work"). Since then the docs PR was merged and the assistant was built; it is switched on for the owner only (#150).
 > Updated 2026-12-01 with the owner's decisions and the provider check, and with what the docs PR settles. **`docs/SPEC.md` section 11 has the exact contract; where this brief is shorter, the SPEC wins.** "Changed by the docs PR" (end) lists every change to the first version of this brief.
 
 ## Goal
@@ -35,7 +35,7 @@ The owner writes the **core** to learn it: tools, engine, `SendMessage`, the str
 | `IChatClient` on the Foundry client | **Compiles** with `Anthropic.Foundry` 1.0.0 and `Microsoft.Extensions.AI` 11.0.1 on .NET 10, including function invocation; in the review of the docs PR also with 10.11.1 and EF Core 10.0.15. No real call was made; streaming, tools and usage against Foundry are untested |
 | No stored key | Documented: Entra ID, scope `https://ai.azure.com/.default`, role `Cognitive Services User`; the C# credential class accepts an Azure `TokenCredential` |
 | Region | France Central offers no Claude model. **Corrected:** for this subscription, `az cognitiveservices model list` shows Haiku 5.5 **version 1 and version 2** in Sweden Central, both Global Standard (Microsoft's region table didn't list version 2) |
-| **Where data is processed** | **Not guaranteed in the EU.** Plan: version 2, "hosted on Azure" per Microsoft's documentation: operated by Anthropic on Azure infrastructure, prompts don't leave Azure, but Global Standard is not bound to a region. Claude's only data zone is the US. That version 2 is Azure-hosted for us: confirm at deployment |
+| **Where data is processed** | **Not guaranteed in the EU.** Plan: version 2, "hosted on Azure" per Microsoft's documentation: operated by Anthropic on Azure infrastructure, prompts don't leave Azure, but Global Standard is not bound to a region. Claude's only data zone is the US. That version 2 is Azure-hosted for us: verified by the owner on 2026-12-14 (ADR-032) |
 | Subscription | Paid pay-as-you-go needed; free trial, student, credit-only and CSP subscriptions are excluded. **Checked as far as possible without deploying:** eligible paid Pay-As-You-Go offer, billing country on the supported lists, provider registered. The first deployment is the proof |
 | Quota | Documented default: 40 requests, 40,000 input and 8,000 output tokens per minute, per model and version, for the whole subscription. Azure reports a limit of **80** for each version here (unit not stated); version 2 has its own quota |
 | Bicep | Documented, including automatic Marketplace acceptance (organization name, country, industry are required inputs). Exact resource schema not read |

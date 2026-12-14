@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Extensions.Configuration;
 
 namespace MyTodoApp.AssistantEvals;
@@ -79,8 +78,6 @@ internal sealed record EvalSettings(
             throw new ArgumentException($"{key} is not set.");
         }
 
-        return decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount)
-            ? amount
-            : throw new ArgumentException($"{key}: '{value}' is not a number (use a dot, e.g. 0.50).");
+        return UsdAmount.Parse(value, key);
     }
 }

@@ -50,6 +50,8 @@ public sealed class EvalSettingsTests
     [InlineData("0", "0.50")]
     [InlineData("0.10", "-1")]
     [InlineData("abc", "0.50")]
+    [InlineData("0,10", "0.50")]
+    [InlineData("0.10", "0,50")]
     public void Resolve_ConfiguredPriceMissingOrNotAboveZero_Throws(string? input, string? output)
     {
         Assert.Throws<ArgumentException>(
@@ -85,6 +87,7 @@ public sealed class EvalSettingsTests
     [InlineData("0")]
     [InlineData("-0.5")]
     [InlineData("lots")]
+    [InlineData("0,50")]
     public void Resolve_ConfiguredCapNotAboveZero_Throws(string cap)
     {
         var configuration = Config(model: "haiku", input: "0.10", output: "0.50", cap: cap);

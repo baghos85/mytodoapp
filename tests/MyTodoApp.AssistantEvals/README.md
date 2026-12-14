@@ -67,6 +67,9 @@ dotnet user-secrets set "Assistant:OutputUsdPerMillionTokens" "0.50" --project t
 | `Assistant:InputUsdPerMillionTokens`, `Assistant:OutputUsdPerMillionTokens` | none (required for `Assistant:Model` without `--price`) | prices for the cap and the cost column; above 0 |
 | `Evals:SpendingCapUsd` | `0.50` | the cap, if `--cap` isn't given; above 0 |
 
+All amounts (cap and prices, in settings and on the command line) use a **dot** as decimal separator: `0.50`. A comma
+is refused (in many tools `0,50` would mean 50), as are signs, exponents and spaces.
+
 ## Run
 
 From the repository root:

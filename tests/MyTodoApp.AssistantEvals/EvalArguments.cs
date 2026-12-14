@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace MyTodoApp.AssistantEvals;
 
 /// <summary>The command line. Settings that are not given here come from user-secrets or the environment (README.md).</summary>
@@ -50,7 +48,7 @@ internal sealed record EvalArguments(
                     prices[model] = modelPrices;
                     break;
                 case "--cap":
-                    cap = ParseUsd(Value(args, ref i), "--cap");
+                    cap = UsdAmount.Parse(Value(args, ref i), "--cap");
                     if (cap <= 0)
                     {
                         throw new ArgumentException("--cap must be above 0.");
@@ -96,7 +94,7 @@ internal sealed record EvalArguments(
             throw new ArgumentException($"--price must look like <deployment>=<in>,<out>, not '{value}'.");
         }
 
-        var prices = new ModelPrices(ParseUsd(amounts[0], "--price"), ParseUsd(amounts[1], "--price"));
+        var prices = new ModelPrices(UsdAmount.Parse(amounts[0], "--price"), UsdAmount.Parse(amounts[1], "--price"));
         if (prices.InputUsdPerMillionTokens <= 0 || prices.OutputUsdPerMillionTokens <= 0)
         {
             throw new ArgumentException("--price amounts must be above 0.");
@@ -104,9 +102,4 @@ internal sealed record EvalArguments(
 
         return (parts[0], prices);
     }
-
-    private static decimal ParseUsd(string value, string option) =>
-        decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount)
-            ? amount
-            : throw new ArgumentException($"{option}: '{value}' is not a number (use a dot, e.g. 0.50).");
 }

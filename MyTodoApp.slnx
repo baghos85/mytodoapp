@@ -17,5 +17,7 @@
     <Project Path="tests/MyTodoApp.Domain.UnitTests/MyTodoApp.Domain.UnitTests.csproj" />
     <Project Path="tests/MyTodoApp.Application.UnitTests/MyTodoApp.Application.UnitTests.csproj" />
     <Project Path="tests/MyTodoApp.Api.IntegrationTests/MyTodoApp.Api.IntegrationTests.csproj" />
+    <Project Path="tests/MyTodoApp.AssistantEvals/MyTodoApp.AssistantEvals.csproj" />
+    <Project Path="tests/MyTodoApp.AssistantEvals.UnitTests/MyTodoApp.AssistantEvals.UnitTests.csproj" />
   </Folder>
 </Solution>

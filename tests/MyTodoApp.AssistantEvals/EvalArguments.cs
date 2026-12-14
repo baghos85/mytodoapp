@@ -16,8 +16,9 @@ internal sealed record EvalArguments(
         Usage: dotnet run --project tests/MyTodoApp.AssistantEvals -- [options]
 
           --model <deployment>             Model deployment to evaluate; repeat for several (default: Assistant:Model).
-          --price <deployment>=<in>,<out>  USD per million input / output tokens for that deployment
-                                           (default: Assistant:InputUsdPerMillionTokens / OutputUsdPerMillionTokens).
+          --price <deployment>=<in>,<out>  USD per million input / output tokens for that deployment. Required for
+                                           every --model except Assistant:Model, which may use
+                                           Assistant:InputUsdPerMillionTokens / OutputUsdPerMillionTokens instead.
           --cap <usd>                      Hard spending cap for the whole run (default: Evals:SpendingCapUsd, else 0.50).
           --only <case-id>                 Run only this case; repeat for several.
           --cases <path>                   Case file (default: assistant-evals.json next to the program).

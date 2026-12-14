@@ -1,5 +1,4 @@
 using System.Text;
-using Azure.Identity;
 using Microsoft.Extensions.AI;
 using MyTodoApp.Application.Assistant.Common;
 using MyTodoApp.Infrastructure.Assistant;
@@ -97,7 +96,7 @@ internal sealed class EvalRunner(EvalFixture fixture, SpendingCap cap, TextWrite
         {
             throw;
         }
-        catch (AuthenticationFailedException)
+        catch (Exception exception) when (SignIn.Failed(exception))
         {
             // No sign-in or no role: every other case would fail the same way.
             throw;

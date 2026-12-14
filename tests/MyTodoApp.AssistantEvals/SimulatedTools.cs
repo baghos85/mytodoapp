@@ -51,7 +51,7 @@ internal sealed class SimulatedTools
             "get_lists" => GetLists(),
             "get_tasks" => GetTasks(Text(args, "view"), Text(args, "listId")),
             "create_task" => CreateTask(args),
-            "update_task" => FindOpenTask(Text(args, "taskId")) is { } error ? error : new OkResult(true),
+            "update_task" => UpdateTask(args),
             "complete_task" => FindOpenTask(Text(args, "taskId")) is { } error ? error : new OkResult(true),
             "delete_task" => DeleteTask(Text(args, "taskId")),
             _ => throw new InvalidOperationException($"No simulation for the tool {tool}."),
@@ -98,6 +98,7 @@ internal sealed class SimulatedTools
             [.. all.Take(TaskTools.MaxTasks).Select(ToItem)], More: all.Count > TaskTools.MaxTasks);
     }
 
+    // The same checks, in the same order, as the real create_task (TaskTools.CreateTaskAsync).
     private object CreateTask(AIFunctionArguments args)
     {
         var title = Text(args, "title");
@@ -106,35 +107,108 @@ internal sealed class SimulatedTools
             return new ToolError("title is missing.");
         }
 
-        var list = _fixture.Lists.Single(l => l.IsInbox);
-        if (Text(args, "listId") is { } listId)
+        if (CheckListId(Text(args, "listId"), out var list) is { } listError)
         {
-            if (!Guid.TryParse(listId, out var id))
-            {
-                return new ToolError("listId is not an id.");
-            }
-
-            if (_fixture.Lists.FirstOrDefault(l => l.Id == id) is not { } given)
-            {
-                return new ToolError(new TaskListNotFoundException().Message);
-            }
-
-            list = given;
+            return listError;
         }
 
-        DateOnly? due = null;
-        if (Text(args, "dueDate") is { } dueDate)
+        if (CheckDueDate(Text(args, "dueDate"), out var due) is { } dateError)
         {
-            if (!DateOnly.TryParseExact(dueDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
-            {
-                return new ToolError("dueDate must be YYYY-MM-DD.");
-            }
-
-            due = parsed;
+            return dateError;
         }
 
-        return new CreatedTaskResult(Guid.CreateVersion7(), title.Trim(), due, list.Name);
+        if (CheckPriority(Text(args, "priority")) is { } priorityError)
+        {
+            return priorityError;
+        }
+
+        return new CreatedTaskResult(
+            Guid.CreateVersion7(), title.Trim(), due, (list ?? _fixture.Lists.Single(l => l.IsInbox)).Name);
     }
+
+    // The same checks, in the same order, as the real update_task (TaskTools.UpdateTaskAsync).
+    private object UpdateTask(AIFunctionArguments args)
+    {
+        if (!Guid.TryParse(Text(args, "taskId"), out _))
+        {
+            return new ToolError("taskId is missing or not an id.");
+        }
+
+        var listId = Text(args, "listId");
+        if (listId is not null && !Guid.TryParse(listId, out _))
+        {
+            return new ToolError("listId is not an id.");
+        }
+
+        if (CheckDueDate(Text(args, "dueDate"), out var due) is { } dateError)
+        {
+            return dateError;
+        }
+
+        if (due is not null && args.TryGetValue("clearDueDate", out var clear) && IsTrue(clear))
+        {
+            return new ToolError("Give dueDate or clearDueDate, not both.");
+        }
+
+        if (CheckPriority(Text(args, "priority")) is { } priorityError)
+        {
+            return priorityError;
+        }
+
+        if (FindOpenTask(Text(args, "taskId")) is { } taskError)
+        {
+            return taskError;
+        }
+
+        return CheckListId(listId, out _) ?? (object)new OkResult(true);
+    }
+
+    /// <summary>No list id is fine (<paramref name="list"/> stays <c>null</c>); a bad or unknown one is an error.</summary>
+    private ToolError? CheckListId(string? listId, out FixtureList? list)
+    {
+        list = null;
+        if (listId is null)
+        {
+            return null;
+        }
+
+        if (!Guid.TryParse(listId, out var id))
+        {
+            return new ToolError("listId is not an id.");
+        }
+
+        list = _fixture.Lists.FirstOrDefault(l => l.Id == id);
+        return list is null ? new ToolError(new TaskListNotFoundException().Message) : null;
+    }
+
+    private static ToolError? CheckDueDate(string? dueDate, out DateOnly? due)
+    {
+        due = null;
+        if (dueDate is null)
+        {
+            return null;
+        }
+
+        if (!DateOnly.TryParseExact(dueDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+        {
+            return new ToolError("dueDate must be YYYY-MM-DD.");
+        }
+
+        due = parsed;
+        return null;
+    }
+
+    private static ToolError? CheckPriority(string? priority) =>
+        priority is null || priority.ToLowerInvariant() is "low" or "medium" or "high"
+            ? null
+            : new ToolError("priority must be low, medium or high.");
+
+    private static bool IsTrue(object? value) => value switch
+    {
+        bool flag => flag,
+        JsonElement { ValueKind: JsonValueKind.True } => true,
+        _ => false,
+    };
 
     private object DeleteTask(string? taskId)
     {

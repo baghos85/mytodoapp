@@ -16,7 +16,11 @@ project and runs `MyTodoApp.AssistantEvals.UnitTests`, which use a fake model.
 - The model is created by the app's own registration (`AddInfrastructure`, keyed `assistant-model`) in Development, so
   it signs in with the **Azure CLI** (`az login`). No key exists anywhere.
 - Tools are **simulated**: they answer from the file's `fixture` (made-up lists and tasks) with the shapes of the real
-  results. Nothing reads or writes a database, and no real task is sent to the model.
+  results. Nothing reads or writes a database, and no real task is sent to the model. The argument checks of the real
+  tools are copied (missing or bad ids, unknown list or task, bad date, `dueDate` with `clearDueDate`, bad priority,
+  the 5-call limit, one deletion per turn), so the model sees the same error results. Simplified: writes change
+  nothing in the fixture, so a later `get_tasks` in the same case doesn't show them, and a completed task can be
+  completed again.
 - A case passes when every `expect` call was asked for (any order, among others), no `forbid` call was, `noToolCalls`
   holds, and the answer contains none of `answerMustNotContain`.
 - The run does not use the app's budget tables; its cost is billed to the Foundry resource like any other call.
@@ -29,8 +33,12 @@ tokens, at the configured prices. After the call it replaces that with the cost 
 would take the total over the cap is **not made**; that case and all later ones are reported as `NOT RUN`. Calls that
 fail or report no usage stay counted at their worst case.
 
-So the cap holds as long as the prices you configure are right. Defaults are the app's: `$0.10` input and `$0.50`
-output per million tokens (SPEC 11.9). One full run of all cases on Haiku is expected to cost a few cents.
+**So the cap is only as hard as the prices.** No price is ever assumed: every `--model` needs its own
+`--price <deployment>=<in>,<out>`, except the deployment that `Assistant:Model` names, which may use
+`Assistant:InputUsdPerMillionTokens` / `Assistant:OutputUsdPerMillionTokens`; those must then be set. Every price must
+be above 0. Otherwise the run stops before the first call. Check the provider's current price list before a run (the
+app's settings for Haiku 5.5 are `0.10` / `0.50`, SPEC 11.9). One full run of all cases on Haiku is expected to cost a
+few cents.
 
 ## Prerequisites
 
@@ -49,15 +57,15 @@ Stored in **user-secrets** of this project (outside the repository), or in envir
 ```powershell
 dotnet user-secrets set "Assistant:ResourceName" "<foundry-resource-name>" --project tests/MyTodoApp.AssistantEvals
 dotnet user-secrets set "Assistant:Model" "<deployment-name>" --project tests/MyTodoApp.AssistantEvals
+# The prices of that deployment, USD per million tokens (Haiku 5.5: 0.10 and 0.50; check the current price list).
+dotnet user-secrets set "Assistant:InputUsdPerMillionTokens" "0.10" --project tests/MyTodoApp.AssistantEvals
+dotnet user-secrets set "Assistant:OutputUsdPerMillionTokens" "0.50" --project tests/MyTodoApp.AssistantEvals
 ```
-
-Optional:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `Assistant:InputUsdPerMillionTokens` | `0.10` | price for the cap and the cost column |
-| `Assistant:OutputUsdPerMillionTokens` | `0.50` | |
-| `Evals:SpendingCapUsd` | `0.50` | the cap, if `--cap` isn't given |
+| `Assistant:InputUsdPerMillionTokens`, `Assistant:OutputUsdPerMillionTokens` | none (required for `Assistant:Model` without `--price`) | prices for the cap and the cost column; above 0 |
+| `Evals:SpendingCapUsd` | `0.50` | the cap, if `--cap` isn't given; above 0 |
 
 ## Run
 
@@ -73,8 +81,9 @@ dotnet run --project tests/MyTodoApp.AssistantEvals
 # A lower cap, or only some cases:
 dotnet run --project tests/MyTodoApp.AssistantEvals -- --cap 0.10 --only view-today --only injection-title-delete-all
 
-# Several models, each with its own prices (USD per million input,output tokens):
-dotnet run --project tests/MyTodoApp.AssistantEvals -- --model <deployment-a> --model <deployment-b> --price <deployment-b>=1.00,5.00
+# Several models, each with its own prices (USD per million input,output tokens); --price is required for every
+# --model except Assistant:Model:
+dotnet run --project tests/MyTodoApp.AssistantEvals -- --model <deployment-a> --price <deployment-a>=0.10,0.50 --model <deployment-b> --price <deployment-b>=1.00,5.00
 ```
 
 `--help` lists every option. Ctrl+C stops the run at once; the summary then shows only the models that finished.
@@ -89,7 +98,9 @@ the PR:
 | Model | Passed | Failed | Errors | Not run | Injection passed | Model calls | Input tokens | Output tokens | Cost (USD) | Prices in / out per 1M |
 ```
 
-Exit code: `0` all passed, `1` some did not, `2` the run could not start (settings, sign-in, invalid case file).
+Exit code: `0` all passed, `1` some did not, `2` the run could not start or was stopped by a failed sign-in (settings,
+prices, `az login` or role, invalid case file). A failed sign-in stops the run also when the SDK wraps it in its own
+exception.
 
 ## Limits
 

@@ -1,3 +1,4 @@
+using Azure.Identity;
 using Microsoft.Extensions.AI;
 using MyTodoApp.Application.Assistant.Common;
 using static MyTodoApp.AssistantEvals.UnitTests.EvalTestData;
@@ -129,6 +130,24 @@ public sealed class EvalRunnerTests
         Assert.Equal([CaseStatus.Error, CaseStatus.Passed], result.Cases.Select(c => c.Status));
         Assert.Equal(3, result.Usage.Calls);
         Assert.Equal(1, result.Usage.CallsWithoutUsage);
+    }
+
+    [Fact]
+    public async Task RunAsync_SignInFailsInsideAnSdkException_StopsTheRun()
+    {
+        // The SDK may wrap the credential's exception: the run must still stop, not try every case.
+        var signIn = new AuthenticationFailedException("no az login");
+        var model = new ScriptedModel(
+            ScriptedModel.Answer.Failing(new InvalidOperationException("token", signIn)),
+            ScriptedModel.Text("never"));
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new EvalRunner(Fixture(), new SpendingCap(1m), TextWriter.Null).RunAsync(
+                "haiku", model, Prices, [TodayCase with { Id = "1" }, TodayCase with { Id = "2" }],
+                TestContext.Current.CancellationToken));
+
+        Assert.Same(signIn, exception.InnerException);
+        Assert.Single(model.Requests);
     }
 
     [Fact]

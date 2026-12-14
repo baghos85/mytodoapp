@@ -1,7 +1,9 @@
+using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MyTodoApp.Application.Assistant.Common;
+using MyTodoApp.Domain.TaskLists;
 using static MyTodoApp.AssistantEvals.UnitTests.EvalTestData;
 
 namespace MyTodoApp.AssistantEvals.UnitTests;
@@ -74,6 +76,53 @@ public sealed class SimulatedToolsTests
             new SimulatedTools(Fixture()), tool, new() { ["title"] = "x", [argument] = value });
 
         Assert.IsType<ToolError>(result);
+    }
+
+    [Theory]
+    [InlineData("""{ "dueDate": "2026-12-18", "clearDueDate": true }""", "Give dueDate or clearDueDate, not both.")]
+    [InlineData("""{ "dueDate": "18.12.2026" }""", "dueDate must be YYYY-MM-DD.")]
+    [InlineData("""{ "priority": "urgent" }""", "priority must be low, medium or high.")]
+    [InlineData("""{ "listId": "groceries" }""", "listId is not an id.")]
+    public async Task UpdateTask_BadArguments_ReturnTheRealToolsErrors(string argsJson, string error)
+    {
+        var args = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(argsJson)!
+            .ToDictionary(a => a.Key, a => (object?)a.Value);
+        args["taskId"] = DueTodayId.ToString();
+
+        var result = await InvokeAsync(new SimulatedTools(Fixture()), "update_task", args);
+
+        Assert.Equal(new ToolError(error), result);
+    }
+
+    [Fact]
+    public async Task UpdateTask_UnknownList_IsNotFound()
+    {
+        var result = await InvokeAsync(
+            new SimulatedTools(Fixture()),
+            "update_task",
+            new() { ["taskId"] = DueTodayId.ToString(), ["listId"] = Guid.CreateVersion7().ToString() });
+
+        Assert.Equal(new ToolError(new TaskListNotFoundException().Message), result);
+    }
+
+    [Fact]
+    public async Task UpdateTask_GoodArguments_IsOk()
+    {
+        var result = await InvokeAsync(
+            new SimulatedTools(Fixture()),
+            "update_task",
+            new() { ["taskId"] = DueTodayId.ToString(), ["clearDueDate"] = true, ["priority"] = "Low", ["listId"] = WorkId.ToString() });
+
+        Assert.Equal(new OkResult(true), result);
+    }
+
+    [Fact]
+    public async Task CreateTask_BadPriority_ReturnsAnError()
+    {
+        var result = await InvokeAsync(
+            new SimulatedTools(Fixture()), "create_task", new() { ["title"] = "x", ["priority"] = "urgent" });
+
+        Assert.Equal(new ToolError("priority must be low, medium or high."), result);
     }
 
     [Fact]

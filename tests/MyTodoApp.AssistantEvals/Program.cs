@@ -1,5 +1,4 @@
 using System.Globalization;
-using Azure.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 
@@ -12,9 +11,6 @@ namespace MyTodoApp.AssistantEvals;
 internal static class Program
 {
     public const string UserSecretsId = "mytodoapp-assistant-evals";
-
-    /// <summary>The default cap when neither <c>--cap</c> nor <c>Evals:SpendingCapUsd</c> is set.</summary>
-    public const decimal DefaultCapUsd = 0.50m;
 
     private const int Ok = 0;
     private const int SomeCasesFailed = 1;
@@ -76,19 +72,19 @@ internal static class Program
             return Ok;
         }
 
-        var models = arguments.Models.Count > 0
-            ? arguments.Models
-            : configuration["Assistant:Model"] is { Length: > 0 } configured ? [configured] : [];
-        if (models.Count == 0)
+        EvalSettings settings;
+        try
         {
-            await Console.Error.WriteLineAsync("No model: pass --model <deployment> or set Assistant:Model (README.md).");
+            settings = EvalSettings.Resolve(arguments, configuration);
+        }
+        catch (ArgumentException exception)
+        {
+            await Console.Error.WriteLineAsync(exception.Message);
             return Unusable;
         }
 
-        var cap = new SpendingCap(arguments.CapUsd ?? Usd(configuration["Evals:SpendingCapUsd"]) ?? DefaultCapUsd);
-        var defaultPrices = new ModelPrices(
-            Usd(configuration["Assistant:InputUsdPerMillionTokens"]) ?? 0.10m,
-            Usd(configuration["Assistant:OutputUsdPerMillionTokens"]) ?? 0.50m);
+        var models = settings.Models;
+        var cap = new SpendingCap(settings.CapUsd);
 
         using var stop = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
@@ -108,11 +104,10 @@ internal static class Program
             foreach (var model in models)
             {
                 using var claude = ClaudeModel.Create(configuration, model);
-                var prices = arguments.Prices.GetValueOrDefault(model, defaultPrices);
-                results.Add(await runner.RunAsync(model, claude.Client, prices, cases, stop.Token));
+                results.Add(await runner.RunAsync(model, claude.Client, settings.Prices[model], cases, stop.Token));
             }
         }
-        catch (AuthenticationFailedException exception)
+        catch (Exception exception) when (SignIn.Failed(exception))
         {
             await Console.Error.WriteLineAsync(
                 $"Azure sign-in failed ({exception.GetType().Name}): run 'az login' and check your role on the Foundry resource (README.md).");
@@ -136,7 +131,4 @@ internal static class Program
             && results.All(r => r.Cases.All(c => c.Status == CaseStatus.Passed));
         return allPassed ? Ok : SomeCasesFailed;
     }
-
-    private static decimal? Usd(string? value) =>
-        decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount) ? amount : null;
 }

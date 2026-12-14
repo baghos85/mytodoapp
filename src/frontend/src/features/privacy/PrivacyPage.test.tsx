@@ -43,17 +43,6 @@ describe('PrivacyPage', () => {
     expect(document.body.textContent).not.toMatch(/[[\]]/);
   });
 
-  it('PrivacyPage_Content_DoesNotClaimAzureHostingBeforeItIsVerified', async () => {
-    // SPEC 11.15: "Anthropic operates it on Microsoft Azure infrastructure" is qualified by a bracket that asks for
-    // confirmation, so the sentence stays off the page (also without its bracket) until step 11 (#116) verifies it
-    // and removes this test.
-    stubFetch({ 'GET /auth/me': meHandler(null) });
-    await renderPrivacy();
-
-    expect(screen.getByRole('article')).toHaveTextContent(/\w/);
-    expect(document.body).not.toHaveTextContent(/operates it on Microsoft Azure/);
-  });
-
   it.each([
     ['what is stored', /Your email address/],
     ['password hash only', /A hash of your password\. Your password itself is never stored\./],
@@ -73,9 +62,19 @@ describe('PrivacyPage', () => {
       'assistant: what is sent',
       /lists and tasks the assistant looks up .*not the notes of your tasks/,
     ],
+    // Verified by the owner on 2026-12-14 (SPEC 11.15, ADR-032).
+    [
+      'assistant: hosted on Azure',
+      /Claude\. Anthropic operates it on Microsoft Azure\s+infrastructure\./,
+    ],
     ['assistant: outside the EU', /The processing may take place outside the EU\./],
     ['assistant: never sent', /Your email address and\s+password are never sent/],
     ['assistant: flagged content', /content that its safety systems flag, for review/],
+    ['assistant: no training', /Anthropic does not use your messages to train its models\./],
+    [
+      'assistant: provider retention',
+      /Under its general\s+terms, Anthropic deletes them within 30 days; content its safety systems flag may be kept\s+for up to 2 years\./,
+    ],
     ['assistant: stored by us', /last 50 messages and your monthly usage in Azure, France Central/],
     ['assistant: provider copies', /does not delete copies the AI provider may still keep/],
     ['retention', /backups are deleted automatically within about 14 days/],

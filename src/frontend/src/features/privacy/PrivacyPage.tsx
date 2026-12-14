@@ -66,20 +66,22 @@ export function PrivacyPage() {
         </p>
       </section>
 
-      {/* SPEC 11.15: no bracketed placeholder, and no sentence a bracket still qualifies, is published. */}
+      {/* SPEC 11.15: only verified text is published; no bracketed placeholder. */}
       <section>
         <h2>AI assistant (only if you use it)</h2>
         <p>
           Your messages, your recent chat, and the lists and tasks the assistant looks up (names,
           titles, due dates, priorities and whether they are done; not the notes of your tasks), and
-          today&rsquo;s date, are sent to the AI model Claude.{' '}
-          <strong>The processing may take place outside the EU.</strong> Your email address and
-          password are never sent.
+          today&rsquo;s date, are sent to the AI model Claude. Anthropic operates it on Microsoft
+          Azure infrastructure. <strong>The processing may take place outside the EU.</strong> Your
+          email address and password are never sent.
         </p>
         <p>
           Anthropic may keep content that its safety systems flag, for review; it is stored on
           Azure. Operational data without your text (such as usage figures) is stored by Anthropic
-          outside Azure.
+          outside Azure. Anthropic does not use your messages to train its models. Under its general
+          terms, Anthropic deletes them within 30 days; content its safety systems flag may be kept
+          for up to 2 years.
         </p>
         <p>
           We store your last 50 messages and your monthly usage in Azure, France Central. You can

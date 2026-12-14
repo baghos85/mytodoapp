@@ -147,6 +147,7 @@ Format: `## ADR-NNN: Title` → **Status** (Proposed / Accepted / Superseded by 
 - **Scheme agnostic:** endpoints use only `RequireAuthorization()`; Application code gets the user only via `ICurrentUser`; no code reads cookies directly. Bearer tokens (Identity bearer or JWT via OIDC) can be added later beside the cookie.
 
 **Consequences:** No token handling in the SPA (no XSS-stealable tokens). Bearer login is unsupported in v1. Adding mobile auth later is configuration + a new ADR, not a rewrite.
+- *See ADR-036 (proposed, 2026-12-14): bearer tokens beside the cookie for the mobile app.*
 - *Update (2026-11-30, owner decision of 2026-11-28, #31):* cookies stay **stateless** in v1 (no server-side session store or revocation list). Sign-out deletes the cookie on that device; a cookie copied earlier stays valid, and because the expiry is 14-day **sliding**, a copy that keeps being used is renewed indefinitely until the security stamp changes (e.g. password/stamp change) or the account is deleted. `SecurityStampValidatorOptions.ValidationInterval` is **5 minutes** (default 30), so at that point the cookie stops working within 5 minutes, at the cost of one user lookup per signed-in user every 5 minutes. Revisit with a server-side session store if real revocation is needed. See SPEC 7.2.
 
 ---
@@ -526,3 +527,55 @@ A request that starts after the new marker is cached normally: after sign-out an
 **Alternatives:** Assigning the API's role by hand: a manual step outside Bicep and lost if the resource is recreated. The template "Constrain roles and principals": one principal list for all roles, so AcrPull would be limited too, or the new role could go to the web and migrate identities. A wider role such as `Azure AI User` or `Azure AI Developer`: more than calling the model needs.
 
 **Consequences:** The deploy identity still cannot assign any other role, nor this role to anyone but the API identity. **Accepted limit:** the condition checks role and principal, not scope, so a Bicep change could give the API identity this role on the whole resource group; every Bicep change goes through a PR and review. If `id-mytodoapp-api` is ever recreated, its principal id changes and the owner must update the condition. The owner's own assignment is a manual step to repeat if the Foundry resource is recreated.
+
+---
+
+## ADR-034: Mobile app in bare React Native with a shared TypeScript package
+**Status:** Proposed (2026-12-14; plan in `docs/mobile-subscription-plan.md`, waiting for the owner)
+
+**Context:** The owner wants iOS and Android apps with the same features as the web app, against the same API (decisions of 2026-12-14). React Native has no DOM or CSS, so the UI can't be shared, but types, API calls, query hooks and logic can.
+
+**Decision (proposed):**
+- **Bare React Native CLI, no Expo** (owner, 2026-12-14). iOS builds by the owner's own pipeline; Android: owner to decide (plan Q9). No native builds in GitHub Actions; CI runs lint, typecheck and Jest for the app.
+- Layout: `src/mobile/` (feature folders as in the web app) and `src/client-core/` (`@mytodoapp/client-core`: types, API calls over an injectable transport, query keys and options, hooks without UI, dates, SSE parser, texts). The web app consumes the package too.
+- Consumption through **npm workspaces**, if a spike proves Metro, autolinking and the web Docker build work with it; otherwise TypeScript paths plus bundler aliases.
+- The mobile app calls the public URL through nginx (ADR-009); no CORS and no topology change.
+
+**Alternatives:** Expo (owner: no). Flutter or native apps (no code shared with the web). A wrapped PWA (store review risk, no in-app purchase). Copying code into the app (two copies to keep in sync).
+
+**Consequences:** The web Docker build context moves to include `src/client-core`; compose, CI and deploy change with it, without behaviour change. New npm packages need approval (plan Q9). The API URL is fixed in each app build, so the custom domain (#46) should be settled before the first store release.
+
+---
+
+## ADR-035: Paid AI assistant: in-app purchases only, our own entitlement table, budgets per plan
+**Status:** Proposed (2026-12-14; plan in `docs/mobile-subscription-plan.md`, waiting for the owner)
+
+**Context:** The owner decided (2026-12-14) that using the AI assistant is what is paid, and that payments happen **only in the mobile apps** through App Store In-App Purchase and Google Play Billing, with **no payment provider on the web**. The budget code already looks limits up in one place (`IAssistantAccess`, SPEC 11.9) so plans can be added.
+
+**Decision (proposed):**
+- Plans `free` (small monthly allowance for everyone, once the assistant is open) and `plus` (an auto-renewable monthly subscription, bought in the app). The allowance stays per UTC month (SPEC 11.9).
+- The entitlement belongs to the **MyTodoApp account** and applies on web, iOS and Android (Apple 3.1.3(b) allows this direction). The apps never mention buying elsewhere; the web may point to the apps.
+- **Our own `Subscriptions` table is the source of truth** for the API. The assistant reads only this table, never a store or service during a chat. It is updated from verified server notifications (webhooks) and from a sync call after purchase or restore; webhook bodies are never trusted alone.
+- App-wide limits: a **free pool** cap and a higher **hard cap** for all usage (plan Q2).
+- **RevenueCat recommended** for store verification and notifications (free up to $2,500 monthly tracked revenue, then 1%, read 2026-12-14), behind our table; the alternative is our own implementation (plan Q8). Package approval follows the owner's choice.
+- New secrets go GitHub secret → `@secure()` Bicep parameter → Container Apps secret, as for `AllowedUsers`.
+
+**Alternatives:** Web payments (owner: no). Unlocking only on the platform of purchase (against Apple 3.1.2(a), more complex). Asking RevenueCat or the stores during each chat (a runtime dependency and latency on every turn).
+
+**Consequences:** Opening the assistant to everyone (email verification, consent, ADR-032 reconsidered) comes first. Store accounts, fees (about 15% at our size) and review rules apply. If RevenueCat is chosen, a US-based processor is added to the privacy page and store labels. Account deletion shows that a store subscription keeps billing until cancelled in the store.
+
+---
+
+## ADR-036: Mobile sign-in with Identity bearer tokens beside the cookie
+**Status:** Proposed (2026-12-14; plan in `docs/mobile-subscription-plan.md`, waiting for the owner). Would supersede the "cookie only" part of ADR-010 once accepted.
+
+**Context:** ADR-010 keeps v1 cookie-only but scheme-agnostic so a mobile client can be added "with configuration + a new ADR". The mobile app (ADR-034) needs sign-in that fits secure device storage.
+
+**Decision (proposed):**
+- Enable ASP.NET Core Identity's **bearer tokens** (`MapIdentityApi` login without `useCookies`, and `/refresh`) **beside** the cookie. A policy scheme picks bearer when an `Authorization: Bearer` header is present, otherwise the cookie. The web keeps the cookie exactly as now.
+- The mobile app stores the refresh token in the iOS Keychain / Android Keystore and keeps the access token in memory; on `401` it refreshes once, then signs out.
+- Endpoints and handlers don't change (`RequireAuthorization()`, `ICurrentUser`). Login and refresh share the `auth` rate limit.
+
+**Alternatives:** Own JWT with a refresh-token table (revocable, but more code and a new package). An OpenID Connect server or Entra External ID (more to run and learn). Cookies in the native app (no secure storage).
+
+**Consequences:** The tokens are Identity's own format, not JWT (Microsoft: meant for simple scenarios). Sign-out doesn't revoke them on the server; a copied refresh token stays valid until it expires (14 days by default) or, **to verify**, the security stamp changes, like today's cookie (SPEC 7.2). SPEC 4.4, 7.1 and 10.2 change when accepted.

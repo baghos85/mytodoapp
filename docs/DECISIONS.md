@@ -557,12 +557,12 @@ A request that starts after the new marker is cached normally: after sign-out an
 - The entitlement belongs to the **MyTodoApp account** and applies on web, iOS and Android (Apple 3.1.3(b) allows this direction). The apps never mention buying elsewhere; the web may point to the apps.
 - **Our own `Subscriptions` table is the source of truth** for the API. The assistant reads only this table, never a store or service during a chat. It is updated from verified server notifications (webhooks) and from a sync call after purchase or restore; webhook bodies are never trusted alone.
 - App-wide limits: a **free pool** cap and a higher **hard cap** for all usage (plan Q2).
-- **RevenueCat recommended** for store verification and notifications (free up to $2,500 monthly tracked revenue, then 1%, read 2026-12-14), behind our table; the alternative is our own implementation (plan Q8). Package approval follows the owner's choice.
+- **RevenueCat recommended** for store verification and notifications (free up to $2,500 monthly tracked revenue, then 1%, read 2026-12-14; whether on all of it or only above $2,500: to verify), behind our table; the alternative is our own implementation (plan Q8). Package approval follows the owner's choice.
 - New secrets go GitHub secret → `@secure()` Bicep parameter → Container Apps secret, as for `AllowedUsers`.
 
-**Alternatives:** Web payments (owner: no). Unlocking only on the platform of purchase (against Apple 3.1.2(a), more complex). Asking RevenueCat or the stores during each chat (a runtime dependency and latency on every turn).
+**Alternatives:** Web payments (owner: no). Unlocking only on the platform of purchase (arguably against the spirit of Apple 3.1.2(a), and more complex). Asking RevenueCat or the stores during each chat (a runtime dependency and latency on every turn).
 
-**Consequences:** Opening the assistant to everyone (email verification, consent, ADR-032 reconsidered) comes first. Store accounts, fees (about 15% at our size) and review rules apply. If RevenueCat is chosen, a US-based processor is added to the privacy page and store labels. Account deletion shows that a store subscription keeps billing until cancelled in the store.
+**Consequences:** Opening the assistant to everyone (email verification, consent, ADR-032 reconsidered) comes first. Store accounts, fees (about 15% at our size) and review rules apply. If RevenueCat is chosen, a US-based processor is added to the privacy page and store labels. Account deletion shows that a store subscription keeps billing until cancelled in the store. SPEC 7.8 and 11.9 / 11.11 change when accepted.
 
 ---
 
@@ -578,4 +578,4 @@ A request that starts after the new marker is cached normally: after sign-out an
 
 **Alternatives:** Own JWT with a refresh-token table (revocable, but more code and a new package). An OpenID Connect server or Entra External ID (more to run and learn). Cookies in the native app (no secure storage).
 
-**Consequences:** The tokens are Identity's own format, not JWT (Microsoft: meant for simple scenarios). Sign-out doesn't revoke them on the server; a copied refresh token stays valid until it expires (14 days by default) or, **to verify**, the security stamp changes, like today's cookie (SPEC 7.2). SPEC 4.4, 7.1 and 10.2 change when accepted.
+**Consequences:** The tokens are Identity's own format, not JWT (Microsoft: meant for simple scenarios). Sign-out doesn't revoke them on the server; a copied refresh token stays valid until it expires (14 days by default) or, **to verify**, the security stamp changes, like today's cookie (SPEC 7.2). An issued **access token** is not re-checked and stays valid until it expires (1 hour by default), against 5 minutes for the cookie; a shorter `BearerTokenExpiration` (e.g. 15 minutes) is to be tried in the spike. SPEC 4.4, 7.1, 8 and 10.2 change when accepted.

@@ -54,7 +54,16 @@ Stop and remove the stack (and the database volume) with `docker compose down -v
   override with `AUTH_RATE_LIMIT_PERMIT`), because the suite registers many users from one IP. Production
   keeps 10 per minute (SPEC 5.6).
 - The compose `api` service sets `Assistant__UseFakeModel` (Development only): the assistant uses the scripted
-  model (`ScriptedChatClient`; the message text picks the script, e.g. `[pause]`) and every user may use it.
+  model (`ScriptedChatClient`) and every user may use it. The message text picks the script:
+
+  | Message | Scripted model |
+  |---|---|
+  | `add <title>` (`add <title> today`: due today) | asks for `create_task`; after the tool result it answers "Done." |
+  | `delete <taskId>` | asks for `delete_task` with that id: the server shows the confirmation card for the user's own task (nothing is deleted), a failed tool call otherwise; then "Done." |
+  | contains `[pause]` | sends the first half of the answer, then waits until the call is cancelled (Stop, leaving the page) |
+  | contains `[busy]` | the provider is busy before any output ("The assistant is busy") |
+  | contains `[slow]` | waits until the call is cancelled (turn time limit) |
+  | anything else | "Hello from the scripted assistant." |
 
 ## Covered journeys
 
@@ -79,6 +88,8 @@ Stop and remove the stack (and the database volume) with `docker compose down -v
 | `assistant.spec.ts` (3) | `[busy]` → "The assistant is busy" alert, the turn stays as not finished; axe |
 | `assistant.spec.ts` (4) | Clear conversation: Cancel keeps it (axe on the dialog), Clear empties it and focuses the field, still empty after a reload |
 | `assistant.spec.ts` (5) | Offline: field, Send and Clear disabled with the reason, the conversation stays (axe); online again a message is answered |
+| `assistant.spec.ts` (6) | `delete <taskId>` → confirmation card, nothing deleted yet (axe) → keyboard (Shift+Tab, Enter) Delete → card closes, focus in the field, the task is gone (`404`, not in the Inbox) |
+| `assistant.spec.ts` (7) | `delete <taskId>` → keyboard Cancel → card closes, focus in the field (axe), the task still exists (API and Inbox) |
 | `accessibility.spec.ts` | axe on `/login`, `/register`, `/privacy`, `/today`, `/upcoming` (+ task dialog), `/completed`, `/account`, `/assistant` (empty, with an answer) |
 | `lists.spec.ts` (1) | `/lists` "+ New list" → opens the new list; listed in `/lists` and (desktop) the sidebar with count "0" |
 | `lists.spec.ts` (2) | Quick add two tasks in a list, date one for today → counts in `/lists` / sidebar; the undated one only in the list view, not in Today / Upcoming |

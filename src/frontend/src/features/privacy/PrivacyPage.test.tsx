@@ -43,6 +43,17 @@ describe('PrivacyPage', () => {
     expect(document.body.textContent).not.toMatch(/[[\]]/);
   });
 
+  it('PrivacyPage_Content_DoesNotClaimAzureHostingBeforeItIsVerified', async () => {
+    // SPEC 11.15: "Anthropic operates it on Microsoft Azure infrastructure" is qualified by a bracket that asks for
+    // confirmation, so the sentence stays off the page (also without its bracket) until step 11 (#116) verifies it
+    // and removes this test.
+    stubFetch({ 'GET /auth/me': meHandler(null) });
+    await renderPrivacy();
+
+    expect(screen.getByRole('article')).toHaveTextContent(/\w/);
+    expect(document.body).not.toHaveTextContent(/operates it on Microsoft Azure/);
+  });
+
   it.each([
     ['what is stored', /Your email address/],
     ['password hash only', /A hash of your password\. Your password itself is never stored\./],

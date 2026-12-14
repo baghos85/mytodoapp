@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openView, pageHeading, taskCheckbox } from '../support/app';
+import { createInboxTask } from '../support/api';
+import { listLink, openListsPage, openView, pageHeading, taskCheckbox } from '../support/app';
 import { expectNoSeriousA11yViolations } from '../support/axe';
 import { registerAndSignIn } from '../support/users';
 
@@ -7,7 +8,8 @@ import { registerAndSignIn } from '../support/users';
  * Assistant journeys (SPEC 11.14, 11.16; issue #114) with the scripted model: compose sets
  * `Assistant__UseFakeModel`, so every user may use the assistant and the message text picks the script
  * (`ScriptedChatClient`): `add <title> today` asks for `create_task`, `[pause]` sends half an answer and waits,
- * `[busy]` fails before any output, anything else is a short answer. Axe runs on each state of the page.
+ * `[busy]` fails before any output, `delete <taskId>` asks for `delete_task` (the server shows the confirmation
+ * card), anything else is a short answer. Axe runs on each state of the page.
  * Events arriving one by one through nginx: `assistant-streaming.spec.ts`.
  */
 
@@ -156,5 +158,77 @@ test('offline: the field and buttons are disabled with the reason; online again 
     await send(page, 'Hello again');
     await expect(conversation(page).getByText(ANSWER, { exact: true })).toHaveCount(2);
     await expect(button(page, 'Send')).toBeVisible();
+  });
+});
+
+/**
+ * Asks the scripted model to delete `title` (`delete <taskId>`) and waits for the card (SPEC 11.6): its
+ * summary is written by the server, e.g. `Delete "Buy milk" (Inbox)?`. Focus is still in the field.
+ */
+async function askToDelete(page: Page, taskId: string, title: string) {
+  const summary = `Delete "${title}" (Inbox)?`;
+  await sendAndWaitForAnswer(page, `delete ${taskId}`, 'Done.');
+  const card = conversation(page).getByRole('group', { name: summary, exact: true });
+  await expect(card).toBeVisible();
+  await expect(field(page)).toBeFocused();
+  return {
+    card,
+    // The Delete button's name is the summary without its question mark (it holds the title).
+    deleteButton: card.getByRole('button', { name: summary.replace(/\?$/, ''), exact: true }),
+    cancelButton: card.getByRole('button', { name: 'Cancel', exact: true }),
+  };
+}
+
+/** The Inbox on `/lists` shows `openTasks` open tasks, and its page shows `title` only if one is left. */
+async function expectInbox(page: Page, isMobile: boolean, title: string, openTasks: 0 | 1): Promise<void> {
+  await openListsPage(page, isMobile);
+  await listLink(main(page), 'Inbox', openTasks).click();
+  await expect(pageHeading(page, 'Inbox')).toBeVisible();
+  await expect(taskCheckbox(page, title)).toHaveCount(openTasks);
+}
+
+test('delete by chat, confirmed with the keyboard: the task is deleted', async ({ page, isMobile }) => {
+  await openAssistant(page);
+  const task = await createInboxTask(page.request, 'Buy milk');
+  const { card, deleteButton, cancelButton } = await askToDelete(page, task.id, 'Buy milk');
+
+  await test.step('the card asks first and deletes nothing yet', async () => {
+    await expectNoSeriousA11yViolations(page);
+    expect((await page.request.get(`/api/v1/tasks/${task.id}`)).status()).toBe(200);
+  });
+
+  await test.step('keyboard: Shift+Tab from the field reaches Cancel, then Delete; Enter deletes', async () => {
+    await page.keyboard.press('Shift+Tab');
+    await expect(cancelButton).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(deleteButton).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(card).toBeHidden();
+    await expect(field(page)).toBeFocused();
+  });
+
+  await test.step('the task is gone (the existing DELETE /tasks/{id})', async () => {
+    expect((await page.request.get(`/api/v1/tasks/${task.id}`)).status()).toBe(404);
+    await expectInbox(page, isMobile, 'Buy milk', 0);
+  });
+});
+
+test('delete by chat, cancelled with the keyboard: the task stays', async ({ page, isMobile }) => {
+  await openAssistant(page);
+  const task = await createInboxTask(page.request, 'Call the bank');
+  const { card, cancelButton } = await askToDelete(page, task.id, 'Call the bank');
+
+  await test.step('keyboard: Shift+Tab to Cancel, Enter closes the card', async () => {
+    await page.keyboard.press('Shift+Tab');
+    await expect(cancelButton).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(card).toBeHidden();
+    await expect(field(page)).toBeFocused();
+    await expectNoSeriousA11yViolations(page);
+  });
+
+  await test.step('the task still exists', async () => {
+    expect((await page.request.get(`/api/v1/tasks/${task.id}`)).status()).toBe(200);
+    await expectInbox(page, isMobile, 'Call the bank', 1);
   });
 });

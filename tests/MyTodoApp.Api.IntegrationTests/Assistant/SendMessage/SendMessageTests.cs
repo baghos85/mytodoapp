@@ -115,7 +115,9 @@ public sealed class SendMessageTests(ApiFactory factory) : IClassFixture<ApiFact
         Assert.Equal(["toolCalled", "textDelta", "textDelta", "done"], AssistantApi.Types(events));
         Assert.Equal("""{"type":"toolCalled","tool":"delete_task","status":"failed"}""", events[0]);
         Assert.DoesNotContain(events, e => e.Contains(otherTask.Id.ToString(), StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(events, e => e.Contains("Secret", StringComparison.Ordinal));
         var turn = Assert.Single(await client.Http.GetTurnsOkAsync());
+        Assert.DoesNotContain("Secret", turn.GetProperty("assistantText").GetString() ?? string.Empty, StringComparison.Ordinal);
         Assert.Equal(JsonValueKind.Null, turn.GetProperty("confirmation").ValueKind);
         Assert.Equal("Secret", (await other.Http.GetTaskOkAsync(otherTask.Id)).Title);
     }

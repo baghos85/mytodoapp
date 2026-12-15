@@ -17,10 +17,12 @@ internal static class TaskTestData
         string? notes = null,
         DateOnly? dueDate = null,
         TaskPriority priority = TaskPriority.Medium,
-        bool completed = false)
+        bool completed = false,
+        TimeOnly? dueTime = null,
+        int? durationMinutes = null)
     {
         var now = database.Time.GetUtcNow();
-        var task = TodoTask.Create(userId, listId, title, notes, dueDate, priority, now);
+        var task = TodoTask.Create(userId, listId, title, notes, dueDate, priority, now, dueTime, durationMinutes);
         if (completed)
         {
             task.Complete(now);

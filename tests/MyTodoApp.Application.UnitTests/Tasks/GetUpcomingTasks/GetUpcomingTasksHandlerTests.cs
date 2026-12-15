@@ -164,6 +164,28 @@ public sealed class GetUpcomingTasksHandlerTests : IDisposable
         Assert.Equal("The time zone is missing or unknown.", exception.Message);
     }
 
+    [Fact]
+    public async Task HandleAsync_TimedAndUntimedTasksOnOneDay_TimedFirstByTimeThenUntimedByPriority()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var inbox = await _database.GetInboxAsync(userId, Ct);
+        var untimedHigh = await _database.AddTaskAsync(userId, inbox.Id, Ct, dueDate: Today.AddDays(3), priority: TaskPriority.High);
+        var afternoonLow = await _database.AddTaskAsync(
+            userId, inbox.Id, Ct, dueDate: Today.AddDays(3), priority: TaskPriority.Low, dueTime: new TimeOnly(14, 0));
+        var untimedLow = await _database.AddTaskAsync(userId, inbox.Id, Ct, dueDate: Today.AddDays(3), priority: TaskPriority.Low);
+        var morning = await _database.AddTaskAsync(userId, inbox.Id, Ct, dueDate: Today.AddDays(3), dueTime: new TimeOnly(9, 30), durationMinutes: 60);
+        var midnight = await _database.AddTaskAsync(userId, inbox.Id, Ct, dueDate: Today.AddDays(3), dueTime: new TimeOnly(0, 0));
+        var earlierDayLate = await _database.AddTaskAsync(userId, inbox.Id, Ct, dueDate: Today.AddDays(2), dueTime: new TimeOnly(23, 0));
+
+        var result = await HandleAsync(userId, "UTC");
+
+        Assert.Equal(
+            [earlierDayLate.Id, midnight.Id, morning.Id, afternoonLow.Id, untimedHigh.Id, untimedLow.Id],
+            result.Items.Select(t => t.Id));
+        Assert.Equal(new TimeOnly(9, 30), result.Items[2].DueTime);
+        Assert.Equal(60, result.Items[2].DurationMinutes);
+    }
+
     private async Task<TaskCollectionDto> HandleAsync(Guid userId, string? timeZone)
     {
         await using var context = _database.CreateContext();

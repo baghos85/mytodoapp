@@ -92,6 +92,20 @@ public static class TasksApi
         return (await response.Content.ReadFromJsonAsync<TaskJson>(Ct))!;
     }
 
+    /// <summary>Creates a task due <paramref name="dueDate"/> at <paramref name="dueTime"/> (asserting <c>201</c>).</summary>
+    public static async Task<TaskJson> CreateTimedTaskOkAsync(
+        this HttpClient client,
+        Guid listId,
+        string title = "Task",
+        string dueDate = "2026-12-15",
+        string dueTime = "09:30",
+        int? durationMinutes = 60)
+    {
+        using var response = await client.CreateTaskAsync(listId, new { title, dueDate, dueTime, durationMinutes });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<TaskJson>(Ct))!;
+    }
+
     /// <summary><c>GET /tasks/{id}</c> (asserting <c>200</c>).</summary>
     public static async Task<TaskJson> GetTaskOkAsync(this HttpClient client, Guid taskId)
     {
@@ -133,7 +147,10 @@ public static class TasksApi
     }
 }
 
-/// <summary><c>TaskDto</c> as the client sees it (dates and enums kept as their JSON strings).</summary>
+/// <summary>
+/// <c>TaskDto</c> as the client sees it (dates, times and enums kept as their JSON strings). The time fields come last
+/// with defaults, so tasks without a time can be written as before.
+/// </summary>
 public sealed record TaskJson(
     Guid Id,
     Guid ListId,
@@ -145,9 +162,14 @@ public sealed record TaskJson(
     bool IsCompleted,
     DateTime? CompletedAt,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    string? DueTime = null,
+    int? DurationMinutes = null);
 
 public sealed record TaskCollectionJson(IReadOnlyList<TaskJson> Items, bool Truncated);
 
-/// <summary>A complete <c>PUT /tasks/{id}</c> body (serialised camelCase, <c>null</c>s included).</summary>
+/// <summary>
+/// A <c>PUT /tasks/{id}</c> body as an app version from before task times sends it (serialised camelCase, <c>null</c>s
+/// included): no <c>dueTime</c> or <c>durationMinutes</c>, so the stored values are kept.
+/// </summary>
 public sealed record UpdateTaskBody(string? Title, string? Notes, string? DueDate, string? Priority, Guid ListId);

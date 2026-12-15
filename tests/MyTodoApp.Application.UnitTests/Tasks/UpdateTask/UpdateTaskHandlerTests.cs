@@ -10,6 +10,8 @@ namespace MyTodoApp.Application.UnitTests.Tasks.UpdateTask;
 
 public sealed class UpdateTaskHandlerTests : IDisposable
 {
+    private static readonly DateOnly Day = new(2026, 12, 15);
+
     private readonly SqliteTestDatabase _database = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -151,6 +153,117 @@ public sealed class UpdateTaskHandlerTests : IDisposable
 
         Assert.Equal("title", exception.Field);
         Assert.Equal("Keep", (await _database.FindTaskAsync(task.Id, Ct))?.Title);
+    }
+
+    [Fact]
+    public async Task HandleAsync_TimeAndDurationMissing_KeepsStoredValues()
+    {
+        var (userId, inboxId, task) = await AddTimedTaskAsync();
+        var newDate = new DateOnly(2027, 1, 2);
+
+        await HandleAsync(userId, new UpdateTaskCommand(task.Id, "Renamed", null, newDate, TaskPriority.High, inboxId));
+
+        var stored = await _database.FindTaskAsync(task.Id, Ct);
+        Assert.Equal("Renamed", stored?.Title);
+        Assert.Equal(newDate, stored?.DueDate);
+        Assert.Equal(new TimeOnly(9, 30), stored?.DueTime);
+        Assert.Equal(60, stored?.DurationMinutes);
+    }
+
+    [Fact]
+    public async Task HandleAsync_NewTimeAndDuration_ReplacesThem()
+    {
+        var (userId, inboxId, task) = await AddTimedTaskAsync();
+
+        await HandleAsync(userId, new UpdateTaskCommand(
+            task.Id, "Task", null, Day, TaskPriority.Medium, inboxId, Optional<TimeOnly?>.Of(new TimeOnly(16, 45)), Optional<int?>.Of(90)));
+
+        var stored = await _database.FindTaskAsync(task.Id, Ct);
+        Assert.Equal(new TimeOnly(16, 45), stored?.DueTime);
+        Assert.Equal(90, stored?.DurationMinutes);
+    }
+
+    [Fact]
+    public async Task HandleAsync_ExplicitNullDuration_ClearsOnlyTheDuration()
+    {
+        var (userId, inboxId, task) = await AddTimedTaskAsync();
+
+        await HandleAsync(userId, new UpdateTaskCommand(
+            task.Id, "Task", null, Day, TaskPriority.Medium, inboxId, DurationMinutes: Optional<int?>.Of(null)));
+
+        var stored = await _database.FindTaskAsync(task.Id, Ct);
+        Assert.Equal(new TimeOnly(9, 30), stored?.DueTime);
+        Assert.Null(stored?.DurationMinutes);
+    }
+
+    [Fact]
+    public async Task HandleAsync_NullDueDateTimeAndDurationMissing_ClearsAllThree()
+    {
+        var (userId, inboxId, task) = await AddTimedTaskAsync();
+
+        await HandleAsync(userId, new UpdateTaskCommand(task.Id, "Task", null, null, TaskPriority.Medium, inboxId));
+
+        var stored = await _database.FindTaskAsync(task.Id, Ct);
+        Assert.Null(stored?.DueDate);
+        Assert.Null(stored?.DueTime);
+        Assert.Null(stored?.DurationMinutes);
+    }
+
+    [Fact]
+    public async Task HandleAsync_NullTimeDurationMissing_ClearsTimeAndDuration()
+    {
+        var (userId, inboxId, task) = await AddTimedTaskAsync();
+
+        await HandleAsync(userId, new UpdateTaskCommand(
+            task.Id, "Task", null, Day, TaskPriority.Medium, inboxId, Optional<TimeOnly?>.Of(null)));
+
+        var stored = await _database.FindTaskAsync(task.Id, Ct);
+        Assert.Equal(Day, stored?.DueDate);
+        Assert.Null(stored?.DueTime);
+        Assert.Null(stored?.DurationMinutes);
+    }
+
+    [Fact]
+    public async Task HandleAsync_NullDueDateWithTimeGiven_ThrowsValidationForDueTimeAndChangesNothing()
+    {
+        var (userId, inboxId, task) = await AddTimedTaskAsync();
+
+        var exception = await Assert.ThrowsAsync<DomainValidationException>(() => HandleAsync(userId, new UpdateTaskCommand(
+            task.Id, "Changed", null, null, TaskPriority.Medium, inboxId, Optional<TimeOnly?>.Of(new TimeOnly(9, 30)))));
+
+        Assert.Equal("dueTime", exception.Field);
+        var stored = await _database.FindTaskAsync(task.Id, Ct);
+        Assert.Equal("Task", stored?.Title);
+        Assert.Equal(Day, stored?.DueDate);
+        Assert.Equal(new TimeOnly(9, 30), stored?.DueTime);
+        Assert.Equal(60, stored?.DurationMinutes);
+    }
+
+    [Fact]
+    public async Task HandleAsync_AnotherUsersTimedTask_ThrowsTaskNotFoundAndKeepsItsTime()
+    {
+        var (otherId, otherInboxId, otherTask) = await AddTimedTaskAsync();
+        var userId = await _database.AddUserAsync(Ct);
+        var inbox = await _database.GetInboxAsync(userId, Ct);
+
+        await Assert.ThrowsAsync<TaskNotFoundException>(() => HandleAsync(userId, new UpdateTaskCommand(
+            otherTask.Id, "Task", null, null, TaskPriority.Medium, inbox.Id, Optional<TimeOnly?>.Of(null), Optional<int?>.Of(null))));
+
+        var stored = await _database.FindTaskAsync(otherTask.Id, Ct);
+        Assert.Equal(new TimeOnly(9, 30), stored?.DueTime);
+        Assert.Equal(60, stored?.DurationMinutes);
+        Assert.Equal(otherInboxId, stored?.ListId);
+        Assert.Equal(otherId, stored?.UserId);
+    }
+
+    /// <summary>A new user's task "Task" in their Inbox, due <see cref="Day"/> at 09:30 for 60 minutes.</summary>
+    private async Task<(Guid UserId, Guid InboxId, TodoTask Task)> AddTimedTaskAsync()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var inbox = await _database.GetInboxAsync(userId, Ct);
+        var task = await _database.AddTaskAsync(
+            userId, inbox.Id, Ct, title: "Task", dueDate: Day, dueTime: new TimeOnly(9, 30), durationMinutes: 60);
+        return (userId, inbox.Id, task);
     }
 
     private async Task HandleAsync(Guid userId, UpdateTaskCommand command)

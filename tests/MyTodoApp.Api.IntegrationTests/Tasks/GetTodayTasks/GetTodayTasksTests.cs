@@ -42,6 +42,26 @@ public sealed class GetTodayTasksTests : IClassFixture<ApiFactory>
         Assert.False(result.Truncated);
     }
 
+    /// <summary>Within a day timed tasks come first, by time (ADR-037); the view itself stays date-based.</summary>
+    [Fact]
+    public async Task GetTodayTasks_TimedAndUntimedTasks_TimedFirstByTimeWithTimesAsHourMinute()
+    {
+        using var client = _factory.CreateCookieClient();
+        await client.RegisterAndLoginAsync(_factory);
+        var inbox = await client.Http.GetInboxAsync();
+        var untimedHigh = await client.Http.CreateTaskOkAsync(inbox.Id, "Untimed high", dueDate: "2026-03-29", priority: "high");
+        var evening = await client.Http.CreateTimedTaskOkAsync(inbox.Id, "Evening", "2026-03-29", "23:59", null);
+        var early = await client.Http.CreateTimedTaskOkAsync(inbox.Id, "Early", "2026-03-29", "00:00", 30);
+        var overdueLate = await client.Http.CreateTimedTaskOkAsync(inbox.Id, "Overdue late", "2026-03-28", "23:00");
+        await client.Http.CreateTimedTaskOkAsync(inbox.Id, "Tomorrow early", "2026-03-30", "00:00");
+
+        var result = await client.Http.GetTodayTasksOkAsync("Europe/Paris");
+
+        Assert.Equal([overdueLate.Id, early.Id, evening.Id, untimedHigh.Id], result.Items.Select(t => t.Id));
+        Assert.Equal(["23:00", "00:00", "23:59", null], result.Items.Select(t => t.DueTime));
+        Assert.Equal([60, 30, null, null], result.Items.Select(t => t.DurationMinutes));
+    }
+
     [Fact]
     public async Task GetTodayTasks_SameInstantInUtc_DoesNotIncludeTheNextDay()
     {

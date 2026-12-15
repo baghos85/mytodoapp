@@ -113,6 +113,61 @@ public sealed class CreateTaskHandlerTests : IDisposable
         Assert.Equal("dueDate", exception.Field);
     }
 
+    [Fact]
+    public async Task HandleAsync_TimeAndDuration_SavesAndReturnsThem()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var inbox = await _database.GetInboxAsync(userId, Ct);
+        var dueDate = new DateOnly(2026, 12, 24);
+
+        var dto = await HandleAsync(
+            userId, new CreateTaskCommand(inbox.Id, "Dentist", null, dueDate, TaskPriority.Medium, new TimeOnly(9, 30), 45));
+
+        Assert.Equal(new TimeOnly(9, 30), dto.DueTime);
+        Assert.Equal(45, dto.DurationMinutes);
+        var stored = await _database.FindTaskAsync(dto.Id, Ct);
+        Assert.Equal(new TimeOnly(9, 30), stored?.DueTime);
+        Assert.Equal(45, stored?.DurationMinutes);
+    }
+
+    [Fact]
+    public async Task HandleAsync_NoTimeGiven_ReturnsNullTimeAndDuration()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var inbox = await _database.GetInboxAsync(userId, Ct);
+
+        var dto = await HandleAsync(userId, new CreateTaskCommand(inbox.Id, "Task", null, new DateOnly(2026, 12, 24), TaskPriority.Medium));
+
+        Assert.Null(dto.DueTime);
+        Assert.Null(dto.DurationMinutes);
+    }
+
+    [Fact]
+    public async Task HandleAsync_TimeWithoutDueDate_ThrowsValidationForDueTimeAndSavesNothing()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var inbox = await _database.GetInboxAsync(userId, Ct);
+
+        var exception = await Assert.ThrowsAsync<DomainValidationException>(
+            () => HandleAsync(userId, new CreateTaskCommand(inbox.Id, "Task", null, null, TaskPriority.Medium, new TimeOnly(9, 30))));
+
+        Assert.Equal("dueTime", exception.Field);
+        Assert.Equal(0, await CountTasksAsync());
+    }
+
+    [Fact]
+    public async Task HandleAsync_DurationWithoutTime_ThrowsValidationForDurationAndSavesNothing()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var inbox = await _database.GetInboxAsync(userId, Ct);
+
+        var exception = await Assert.ThrowsAsync<DomainValidationException>(
+            () => HandleAsync(userId, new CreateTaskCommand(inbox.Id, "Task", null, new DateOnly(2026, 12, 24), TaskPriority.Medium, null, 30)));
+
+        Assert.Equal("durationMinutes", exception.Field);
+        Assert.Equal(0, await CountTasksAsync());
+    }
+
     private async Task<TaskDto> HandleAsync(Guid userId, CreateTaskCommand command)
     {
         await using var context = _database.CreateContext();

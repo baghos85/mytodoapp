@@ -30,7 +30,9 @@ public static class CreateTaskEndpoint
             request.Title!,
             request.Notes,
             TaskFieldValidation.ParseDueDate(request.DueDate),
-            TaskFieldValidation.ParsePriority(request.Priority, TaskPriority.Medium));
+            TaskFieldValidation.ParsePriority(request.Priority, TaskPriority.Medium),
+            TaskFieldValidation.ParseDueTime(request.DueTime),
+            request.DurationMinutes);
 
         var task = await handler.HandleAsync(command, ct);
         return TypedResults.Created(TasksEndpoints.TaskUrl(task.Id), task);

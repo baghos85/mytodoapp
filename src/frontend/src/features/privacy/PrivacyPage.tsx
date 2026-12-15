@@ -93,13 +93,13 @@ export function PrivacyPage() {
         <p>Don&rsquo;t type anything you don&rsquo;t want to send to an AI provider.</p>
       </section>
 
-      {/* SPEC 6.3, 7.8, ADR-037: the link sends the task's time too once tasks have times (SPEC 12.7). */}
+      {/* SPEC 6.3, 7.8, ADR-037. */}
       <section>
         <h2>Add to Google Calendar</h2>
         <p>
-          <strong>Add to Google Calendar</strong> sends that task&rsquo;s title and date to Google
-          when you press it; the event in Google is a copy that we don&rsquo;t change or delete,
-          under Google&rsquo;s terms. Nothing is sent to Google unless you press it.
+          <strong>Add to Google Calendar</strong> sends that task&rsquo;s title, date and time to
+          Google when you press it; the event in Google is a copy that we don&rsquo;t change or
+          delete, under Google&rsquo;s terms. Nothing is sent to Google unless you press it.
         </p>
       </section>
 

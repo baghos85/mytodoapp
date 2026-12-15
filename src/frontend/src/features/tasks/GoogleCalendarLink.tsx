@@ -6,13 +6,13 @@ import type { TaskDto } from './types';
 
 export interface GoogleCalendarLinkProps {
   /** The **saved** task: unsaved edits in the dialog are not used (SPEC 6.3). */
-  task: Pick<TaskDto, 'title' | 'dueDate'>;
+  task: Pick<TaskDto, 'title' | 'dueDate' | 'dueTime' | 'durationMinutes'>;
 }
 
 /**
- * "Add to Google Calendar" (SPEC 6.3, ADR-037): opens Google Calendar in a new tab with an all-day event
- * for the task's due date. Nothing is shown for a task without a due date. It stays enabled offline,
- * because it changes none of our data (the new tab simply fails to load).
+ * "Add to Google Calendar" (SPEC 6.3, ADR-037): opens Google Calendar in a new tab with a time block for
+ * a task with a time, or an all-day event for its due date. Nothing is shown for a task without a due
+ * date. It stays enabled offline, because it changes none of our data (the new tab simply fails to load).
  */
 export function GoogleCalendarLink({ task }: GoogleCalendarLinkProps) {
   const timeZone = useTimeZone();

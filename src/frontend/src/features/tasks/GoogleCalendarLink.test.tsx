@@ -45,6 +45,31 @@ describe('TaskDialog: Add to Google Calendar', () => {
     expect(link).toHaveAccessibleDescription(HELP);
   });
 
+  it('EditDialog_TimedTask_LinksToATimeBlockInTheBrowserZone', () => {
+    const { dialog } = renderDialog(
+      makeTask({ title: 'Buy milk', dueDate: '2026-12-15', dueTime: '23:30', durationMinutes: 90 }),
+    );
+
+    const link = dialog.getByRole('link', { name: LINK_NAME });
+    expect(link).toHaveAttribute(
+      'href',
+      'https://calendar.google.com/calendar/render?action=TEMPLATE&text=Buy+milk' +
+        `&dates=20261215T233000%2F20261216T010000&ctz=${encodeURIComponent(TIME_ZONE)}`,
+    );
+    expect(link).toHaveAccessibleDescription(HELP);
+  });
+
+  it('EditDialog_UnsavedTimeAndDurationEdits_LinkKeepsSavedValues', async () => {
+    const { dialog, user } = renderDialog(
+      makeTask({ title: 'Buy milk', dueDate: '2026-12-15', dueTime: '09:30', durationMinutes: 60 }),
+    );
+
+    await user.click(dialog.getByRole('button', { name: 'Clear time' }));
+
+    const href = dialog.getByRole('link', { name: LINK_NAME }).getAttribute('href') ?? '';
+    expect(new URL(href).searchParams.get('dates')).toBe('20261215T093000/20261215T103000');
+  });
+
   it('EditDialog_UndatedTask_ShowsNoLink', () => {
     const { dialog } = renderDialog(makeTask({ title: 'Someday', dueDate: null }));
 

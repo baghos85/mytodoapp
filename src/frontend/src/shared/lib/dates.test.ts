@@ -3,7 +3,9 @@ import {
   addDays,
   formatDateOnly,
   formatRelativeTime,
+  formatTimeOnly,
   isDateOnly,
+  isTimeOnly,
   parseDateOnly,
   toDateOnly,
   todayIn,
@@ -97,4 +99,36 @@ describe('formatRelativeTime', () => {
   ])('formatRelativeTime_%s_Is_%s', (timestamp, expected) => {
     expect(formatRelativeTime(timestamp, now, 'en-US')).toBe(expected);
   });
+});
+
+describe('isTimeOnly', () => {
+  it.each(['00:00', '09:30', '23:59'])('IsTimeOnly_%s_True', (value) => {
+    expect(isTimeOnly(value)).toBe(true);
+  });
+
+  it.each(['9:30', '24:00', '12:60', '09:30:00', '', 'T09:30'])('IsTimeOnly_%s_False', (value) => {
+    expect(isTimeOnly(value)).toBe(false);
+  });
+});
+
+describe('formatTimeOnly', () => {
+  it.each([
+    ['00:00', 'en-GB', '00:00'],
+    ['09:30', 'en-GB', '09:30'],
+    ['23:59', 'en-GB', '23:59'],
+    ['09:30', 'en-US', /^9:30\sAM$/],
+    ['13:05', 'en-US', /^1:05\sPM$/],
+  ])('FormatTimeOnly_%s_%s_FormatsTheWallClockTime', (value, locale, expected) => {
+    // Tests run in America/Los_Angeles: the wall-clock time must never be shifted by the zone.
+    const text = formatTimeOnly(value, locale);
+    if (typeof expected === 'string') expect(text).toBe(expected);
+    else expect(text).toMatch(expected);
+  });
+
+  it.each(['9:30', '24:00', '09:60', '09:30:00', '', 'noon'])(
+    'FormatTimeOnly_InvalidValue_ThrowsRangeError (%s)',
+    (value) => {
+      expect(() => formatTimeOnly(value)).toThrow(RangeError);
+    },
+  );
 });

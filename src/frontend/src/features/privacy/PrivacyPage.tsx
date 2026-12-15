@@ -23,8 +23,9 @@ export function PrivacyPage() {
           <li>Your email address.</li>
           <li>A hash of your password. Your password itself is never stored.</li>
           <li>
-            The lists and tasks you create: list names, task titles, notes, due dates, priorities,
-            whether a task is done, and when things were created, changed or completed.
+            The lists and tasks you create: list names, task titles, notes, due dates, due times and
+            durations, priorities, whether a task is done, and when things were created, changed or
+            completed.
           </li>
           <li>
             A sign-in cookie, used only to keep you signed in. It is strictly necessary. There are

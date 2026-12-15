@@ -4,6 +4,7 @@ import { focusPageHeading } from '../../shared/lib/focus';
 import { Icon, type IconName } from '../../shared/ui/Icon';
 import { PRIORITY_LABELS } from './messages';
 import styles from './TaskRow.module.css';
+import { taskTimeLabel } from './taskTime';
 import type { TaskDto, TaskPriority } from './types';
 
 const PRIORITY_ICONS: Record<TaskPriority, IconName> = {
@@ -59,7 +60,7 @@ export interface TaskRowProps {
 
 /**
  * One task (SPEC 6.3): checkbox, title (opens the dialog), notes as plain text, priority as icon + text
- * (never colour alone), list name, and the overdue or completed label.
+ * (never colour alone), list name, the overdue or completed label, and an open task's time and duration.
  */
 export function TaskRow({
   task,
@@ -76,6 +77,10 @@ export function TaskRow({
   const dueLabel =
     showDueDate && !overdue && today !== undefined && !task.isCompleted && task.dueDate !== null
       ? dueDateLabel(task.dueDate, today)
+      : undefined;
+  const timeLabel =
+    !task.isCompleted && task.dueTime !== null
+      ? taskTimeLabel(task.dueTime, task.durationMinutes)
       : undefined;
 
   const handleToggle = (event: ChangeEvent<HTMLInputElement>) => {
@@ -128,6 +133,14 @@ export function TaskRow({
             </span>
           )}
           {dueLabel && <span>{dueLabel}</span>}
+          {timeLabel && (
+            <span className={styles.time}>
+              <Icon name="clock" size={16} />
+              {/* One spoken text ("at 9:30 AM for 1 hour"), not the "·" of the visible one. */}
+              <span aria-hidden="true">{timeLabel.visible}</span>
+              <span className="visually-hidden">{timeLabel.spoken}</span>
+            </span>
+          )}
           {task.isCompleted && task.completedAt && (
             <span>Completed {formatRelativeTime(task.completedAt)}</span>
           )}

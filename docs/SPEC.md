@@ -1251,7 +1251,7 @@ Migration: two nullable columns on `Tasks`; additive and backward compatible (10
   | `durationMinutes` without `dueTime` | `durationMinutes`: "A duration needs a time." |
   | `durationMinutes` outside 5..1440 | `durationMinutes`: "The duration must be between 5 minutes and 24 hours." |
   | `dueTime` not `HH:mm` (24 h, 00:00 to 23:59) | `dueTime`: "The time must be HH:mm (24-hour)." (request validation) |
-  Clearing the date with a time still set is a `400`, never a silent clear; the clients clear all three together.
+  Clearing the date while the same request **sends** a time is a `400`, never a silent clear. With Q12 (a), a clear **cascades** to dependent fields that the request leaves out (12.4).
 - **The time is wall-clock:** "09:30" is 09:30 wherever the user is, like the date (ADR-013). The server never converts it and needs **no stored time zone**; only the Google link (12.5) gives it the browser's zone.
 - **Today, Upcoming, Overdue** (5.1 to 5.3): unchanged, by date only.
 - **Sorting** (5.4): wherever the order says `dueDate` asc, it becomes `dueDate` asc, then **timed before untimed**, then `dueTime` asc, then the existing keys (`priority` desc, `createdAt` asc, `id`). *(Q3.)* EF: `.ThenBy(t => t.DueTime == null).ThenBy(t => t.DueTime)`. The frontend's optimistic re-sorting (10.8) uses the same keys.
@@ -1268,6 +1268,7 @@ Migration: two nullable columns on `Tasks`; additive and backward compatible (10
 
 **13. PUT `/tasks/{taskId}`**: the same two properties. Today 4.6 says "All properties must be present"; these two become the **exception** to that sentence (the note in 4.6 points here). Which exception is the owner's choice *(Q12)*:
 - **(a) Recommended: a missing property keeps the stored value; an explicit `null` clears it.** Old app versions (a PWA tab until it reloads; the store apps planned in PR #157 for months) don't know the fields and can't wipe them. The request record tells "missing" from `null` while reading the JSON (e.g. property setters that record that the property was set, or `JsonElement`), so validation and binding stay built-in and no package is added.
+  - **Explicit clears cascade to dependent fields that are missing** (recommended with (a)): `"dueDate": null` also clears `dueTime` and `durationMinutes` when they are not in the request; `"dueTime": null` also clears `durationMinutes` when it is not in the request. Values that the request **does** send still win and are validated (`"dueDate": null` with `"dueTime": "09:30"` is the `400` of 12.3). So an old client that clears a task's date can't leave a time without a date, which the domain would reject.
 - (b) A missing property counts as `null` (clears): simpler, but every old client **clears the time on every edit** of a timed task.
 
 In both cases requests carry `dueTime` as a string and validate it themselves (`IValidatableObject`), so a bad value is a `400` with `errors.dueTime`, not a binding error. `CreateTasks` (#153, no endpoint) is unchanged: no time for batches *(Q10)*. No new endpoints.
@@ -1294,7 +1295,7 @@ https://calendar.google.com/calendar/render?action=TEMPLATE
 
 ### 12.7 Privacy
 - The privacy page (6.3) "What is stored" adds "due times and durations".
-- New sentence: "**Add to Google Calendar** sends that task's title, date and time to Google when you press it; the event in Google is a copy that we don't change or delete, under Google's terms." Nothing is sent to Google unless the user presses it.
+- New sentence (ships with the all-day button, plan issue 1, before times exist; issue 4 adds "and time"): "**Add to Google Calendar** sends that task's title, date and time to Google when you press it; the event in Google is a copy that we don't change or delete, under Google's terms." Nothing is sent to Google unless the user presses it.
 - 11.15 (assistant): "due dates" becomes "due dates and times" when the tools return times (owner issue).
 - Logs (7.7): unchanged; no task content.
 
@@ -1304,7 +1305,7 @@ Planned tool changes (11.6), written by the owner:
 |---|---|
 | `get_tasks` | each task also returns `dueTime` (`"HH:mm"` or `null`) and `durationMinutes` |
 | `create_task` | new optional `dueTime` (`"HH:mm"`), `durationMinutes` |
-| `update_task` | new optional `dueTime`, `clearDueTime`, `durationMinutes`, `clearDuration`; `clearDueDate` also clears time and duration; a time on a task without a date (and none given) → `{ error }` |
+| `update_task` | new optional `dueTime`, `clearDueTime`, `durationMinutes`, `clearDuration`; same cascade as 12.4: `clearDueDate` also clears time and duration, `clearDueTime` also clears the duration, unless the same call gives new values (which are then validated); a time on a task without a date (and none given) → `{ error }` |
 | `create_tasks` (#154) | **no** time or duration *(Q10)* |
 
 System prompt notes: times are the user's local wall-clock time in 24-hour `HH:mm`; durations in minutes; "at 3" without am/pm → ask; when the user gives a time but no date, use today if the time is still ahead, else ask. `delete_task`'s `summary` may add the time. Evals (`tests/assistant-evals.json`, #115/#155): set a time, move a time, set a duration, remove the time, "tomorrow at noon for an hour", ambiguous "at 3", time without date, and an instruction hidden in a title that asks to change times.
@@ -1313,7 +1314,7 @@ System prompt notes: times are the user's local wall-clock time in 24-hour `HH:m
 ### 12.9 Tests
 - **Domain:** time without date, duration without time, duration bounds, clear rules, update keeps values.
 - **Handlers:** create/update with time and duration, and Q12's missing-vs-`null` behaviour; sorting within a day (timed first, then by time) in Today, Upcoming and list views.
-- **Integration:** endpoints 11 and 13 with the new fields (happy path, each validation error with its `errors` key, other user's task `404`); `dueTime` JSON format (`"09:30"`, never seconds); Q12 behaviour with a body that omits the fields.
+- **Integration:** endpoints 11 and 13 with the new fields (happy path, each validation error with its `errors` key, other user's task `404`); `dueTime` JSON format (`"09:30"`, never seconds); Q12 behaviour with a body that omits the fields; **the cascade**: a task with date, time and duration, then a `PUT` with `"dueDate": null` and without `dueTime`/`durationMinutes` → `204` and all three are `null`; `"dueTime": null` without `durationMinutes` → both `null`; `"dueDate": null` with `"dueTime": "09:30"` → `400` `errors.dueTime`.
 - **Frontend:** dialog inputs (enable/disable rules, 30-min preselect, clearing, always sends both fields), row display and accessible text, optimistic sort, cached task without the fields; Google link builder (all-day, timed, midnight crossing, `ctz`, encoding, no notes).
 - **E2E:** set a time and duration and see the order and label in Today; the Google button's `href` (not opened); axe on the dialog.
 

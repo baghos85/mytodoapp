@@ -30,7 +30,7 @@ Tasks get an optional **time** and **duration**, so they can be real time blocks
 
 **Q3. Order within a day.** (a) timed first, by time, then untimed; (b) untimed first (like all-day events at the top of a calendar day). **Recommended: (a).**
 
-**Q12. What `PUT /tasks/{id}` does when `dueTime` / `durationMinutes` are missing.** Old app versions don't send them: a PWA tab until it reloads, and the planned store apps (PR #157) for months. (a) missing = **keep** the stored value, explicit `null` = clear; (b) missing = `null` (clears the time on every edit by an old client). **Recommended: (a).** The server can tell "missing" from `null` while reading the request, without a new package. SPEC 4.6 (13) says "All properties must be present"; these two fields become the stated exception (a note in 4.6 points to 12.4).
+**Q12. What `PUT /tasks/{id}` does when `dueTime` / `durationMinutes` are missing.** Old app versions don't send them: a PWA tab until it reloads, and the planned store apps (PR #157) for months. (a) missing = **keep** the stored value, explicit `null` = clear; (b) missing = `null` (clears the time on every edit by an old client). **Recommended: (a).** The server can tell "missing" from `null` while reading the request, without a new package. SPEC 4.6 (13) says "All properties must be present"; these two fields become the stated exception (a note in 4.6 points to 12.4). **Also recommended with (a): an explicit clear cascades to dependent fields that are missing** from the request: clearing the date also clears time and duration, clearing the time also clears the duration; values sent in the same request still win and are validated. The assistant's `clearDueDate` / `clearDueTime` follow the same rule.
 
 **Q9. `TaskTools.update_task` (ADR-031).** Only matters if Q12 is (b): then `update_task` would wipe a time when the assistant renames a task. (a) the agent backend issue adds a few lines in `TaskTools` that copy the stored time and duration through, with your OK in that issue; (b) you make that change first and the agent issue waits. **Recommended: Q12 (a), which makes this question go away;** otherwise Q9 (a).
 
@@ -46,11 +46,11 @@ Each row is one issue = one PR. "Who" = the label. Issue 1 can start at once; is
 
 | # | Phase | Proposed issue title | Who | Depends on |
 |---|---|---|---|---|
-| 1 | 1 | Frontend: "Add to Google Calendar" link for dated tasks (all-day) | frontend | - |
-| 2 | 2 | Backend: `dueTime` and `durationMinutes` in domain, migration, create/update (Q12), DTOs, sorting | backend | - |
-| 3 | 2 | Frontend: time and duration in the task dialog, rows, sorting and cache; privacy page line | frontend | 2 |
+| 1 | 1 | Frontend: "Add to Google Calendar" link for dated tasks (all-day); privacy page sentence about the button | frontend | - |
+| 2 | 2 | Backend: `dueTime` and `durationMinutes` in domain, migration, create/update (Q12 incl. the clear cascade, with its integration test), DTOs, sorting | backend | - |
+| 3 | 2 | Frontend: time and duration in the task dialog, rows, sorting and cache; privacy page "due times and durations" | frontend | 2 |
 | 4 | 3 | Frontend: "Add to Google Calendar" with time and duration | frontend | 1, 3 |
-| 5 | 4 | Assistant: date, time and duration in `get_tasks`, `create_task`, `update_task` + prompt notes + SPEC 11.6/11.15 | **owner** | 2 |
+| 5 | 4 | Assistant: date, time and duration in `get_tasks`, `create_task`, `update_task` (`clearDueDate` / `clearDueTime` cascade as in SPEC 12.4) + prompt notes + SPEC 11.6/11.15 | **owner** | 2 |
 | 6 | 5 | Assistant evals: cases for times and durations | backend | #155, 5 |
 | 7 | 5 | E2E: set a time and duration, see order and label in Today; the Google button's link | frontend | 3, 4 |
 

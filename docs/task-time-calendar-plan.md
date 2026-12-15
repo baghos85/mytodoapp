@@ -1,6 +1,6 @@
 # Plan: task times, durations and "Add to Google Calendar"
 
-> **Status: approved by the owner 2026-12-15 (all recommendations; answers below).** Issues #159 to #165. Built so far: the backend (#160). The contract is in [SPEC §12](SPEC.md#12-task-times-durations-and-add-to-google-calendar-partly-built) and the sections it points to, the decision in [ADR-037](DECISIONS.md) (Accepted).
+> **Status: approved by the owner 2026-12-15 (all recommendations; answers below).** Issues #159 to #165. Built so far: the backend (#160) and times and durations in the UI (#161). The contract is in [SPEC §12](SPEC.md#12-task-times-durations-and-add-to-google-calendar-partly-built) and the sections it points to, the decision in [ADR-037](DECISIONS.md) (Accepted).
 
 ## Goal
 

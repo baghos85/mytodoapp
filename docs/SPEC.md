@@ -1286,11 +1286,11 @@ https://calendar.google.com/calendar/render?action=TEMPLATE
 - No backend change and no CSP change: it is a navigation to another site, not a request from the page.
 
 ### 12.6 UI
-> **Built** (#161), except the Google button: the task dialog, rows and offline cache are in 6.3, 7.5 and 10.8. The bullets below stay until the button is built too.
+> **Built** (#161 and, for all-day events, #159): the task dialog, the Google button, rows and offline cache are in 6.3, 7.5 and 10.8. Only the timed Google link remains (#162, 12.5); the bullets below stay until it is built.
 
 - **Task dialog** (6.3): after "Due date", a **Time** field (native `<input type="time">`, label "Time (optional)") and a **Duration** select (label "Duration"): 15 min, 30 min, 45 min, 1 h, 1 h 30 min, 2 h, 3 h, 4 h, 6 h, 8 h, 12 h, 24 h, plus the task's own value if it is another one (e.g. 25 min set by the assistant). Time is disabled while there is no date, Duration while there is no time (each with a visible reason via `aria-describedby`). Choosing a time when Duration is empty preselects **30 min** *(Q2)*. Clearing the date clears time and duration; clearing the time clears the duration. The dialog always sends both properties on save. Server `400`s show at the field.
 - **Edit mode** of the dialog (**built for all-day events**, #159, see 6.3): a link-styled button **"Add to Google Calendar"** (opens in a new tab; accessible name includes "opens in a new tab"), shown when the saved task has a due date. It stays enabled offline, because it changes none of our data (the new tab simply fails to load).
-- **Task rows** (Today, Upcoming, lists): a timed task shows its time, and the duration if given, e.g. "09:30 · 1 h", formatted in the browser locale (`Intl.DateTimeFormat` with `hour`/`minute`, built from the string, never `new Date('YYYY-MM-DD...')`, 10.8). Accessible text: "at 09:30 for 1 hour".
+- **Task rows** (Today, Upcoming, lists): a timed task shows its time, and the duration if given, e.g. "09:30 · 1 h", formatted in the browser locale (`Intl.DateTimeFormat` with `timeStyle: 'short'`, built from the string, never `new Date('YYYY-MM-DD...')`, 10.8). Accessible text: "at 09:30 for 1 hour".
 - **Offline cache** (7.5): a cached task without `dueTime`/`durationMinutes` (an older response, up to 7 days) is read as `null`.
 
 ### 12.7 Privacy

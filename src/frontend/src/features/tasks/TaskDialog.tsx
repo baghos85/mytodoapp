@@ -151,7 +151,9 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
   // A browser's date or time input is empty while one of its parts is being retyped. What that hid
   // comes back when the input is complete again; the Clear buttons forget it (SPEC 6.3).
   const hiddenByDate = useRef({ dueTime: '', duration: '' });
-  const hiddenByTime = useRef('');
+  // The duration hidden while the time was emptied ('' = None); `null` = the time was not emptied
+  // by retyping, so a new time preselects the default.
+  const hiddenByTime = useRef<string | null>(null);
   const [priority, setPriority] = useState<TaskPriority>(task?.priority ?? 'medium');
   const [listId, setListId] = useState(task?.listId ?? defaultListId ?? '');
   const [errors, setErrors] = useState<FormErrors>({});
@@ -182,7 +184,7 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
 
   const clearDueDate = () => {
     hiddenByDate.current = { dueTime: '', duration: '' };
-    hiddenByTime.current = '';
+    hiddenByTime.current = null;
     setDueDate('');
     setDueTime('');
     setDuration('');
@@ -191,17 +193,17 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
   /** Clearing the time clears the duration; a new time without a duration preselects 30 min (SPEC 6.3). */
   const changeDueTime = (value: string) => {
     if (!value) {
-      if (duration) hiddenByTime.current = duration;
+      if (dueTime) hiddenByTime.current = duration;
       setDuration('');
     } else if (!dueTime) {
-      setDuration(hiddenByTime.current || String(DEFAULT_DURATION_MINUTES));
-      hiddenByTime.current = '';
+      setDuration(hiddenByTime.current ?? String(DEFAULT_DURATION_MINUTES));
+      hiddenByTime.current = null;
     }
     setDueTime(value);
   };
 
   const clearDueTime = () => {
-    hiddenByTime.current = '';
+    hiddenByTime.current = null;
     setDueTime('');
     setDuration('');
   };

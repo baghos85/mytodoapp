@@ -324,6 +324,33 @@ describe('TaskDialog time and duration', () => {
     expect(durationSelect(dialog)).toHaveDisplayValue('2 h');
   });
 
+  it('TaskDialog_TimeRetypedWithDurationNone_KeepsDurationNone', async () => {
+    // A browser sends '' while the hour is retyped, then the complete time: Duration must not
+    // switch to the 30 min default that only a genuinely new time gets.
+    const task = makeTask({
+      title: 'Gym',
+      dueDate: TOMORROW,
+      dueTime: '09:00',
+      durationMinutes: null,
+    });
+    const api = stubTaskApi([task]);
+    const { user } = await renderUpcoming();
+    const dialog = await openEdit(user, 'Gym');
+    expect(durationSelect(dialog)).toHaveDisplayValue('None');
+
+    setTime(dialog, '');
+    expect(timeInput(dialog)).toHaveValue('');
+    expect(durationSelect(dialog)).toBeDisabled();
+    setTime(dialog, '10:00');
+
+    expect(durationSelect(dialog)).toHaveDisplayValue('None');
+    await save(user, dialog);
+    expect(api.callsTo(`PUT /tasks/${task.id}`)[0]?.body).toMatchObject({
+      dueTime: '10:00',
+      durationMinutes: null,
+    });
+  });
+
   it('TaskDialog_DateEmptiedWhileRetyped_DisablesTimeThenBringsTimeAndDurationBack', async () => {
     stubTaskApi([
       makeTask({ title: 'Gym', dueDate: TOMORROW, dueTime: '07:45', durationMinutes: 120 }),

@@ -50,7 +50,7 @@ The owner answers these; the answers then go into the ADRs (Accepted), the SPEC 
 - **Store rules (read 2026-12-14):**
   - Apple 3.1.3(b) *Multiplatform Services*: apps "may allow users to access content, subscriptions, or features they have acquired in your app on other platforms or your web site [...] provided those items are also available as in-app purchases within the app". Our direction (bought in the app, used on the web) is the allowed one.
   - Apple 3.1.2(a): an auto-renewable subscription "must be available across all of the user's devices".
-  - Apple 3.1.1(a) (and the 3.1.3 intro): outside the US storefront an app may not contain "buttons, external links, or other calls to action that direct customers to purchasing mechanisms other than in-app purchase". Since there is no web payment, the app has nothing to steer to; it must simply not mention buying anywhere else.
+  - Apple 3.1.1(a): outside the US storefront an app may not contain "buttons, external links, or other calls to action that direct customers to purchasing mechanisms other than in-app purchase". Since there is no web payment, the app has nothing to steer to; it must simply not mention buying anywhere else.
   - Google Play Payments policy: purchases **inside** a Play app must use Play Billing. Nothing found that restricts using a Play subscription on the web.
   - The web app is not in a store, so it **may** say "Get more in the MyTodoApp app for iOS or Android" (no store rule applies to it; Apple 3.1.3 explicitly allows communication outside the app).
 - **Options:** (a) yes, the entitlement belongs to the MyTodoApp **account** and works everywhere: web, iOS, Android (also Android after buying on iOS); (b) only on the platform where it was bought.
@@ -185,6 +185,10 @@ ADR-031 stays: the owner writes the assistant core and AI connection. This plan 
 | 8 | **Store release:** privacy labels, Data safety form, screenshots, review notes, demo account, Play closed test (14 days), submission | **Owner**, agents prepare texts | Both apps approved |
 
 Phases 2 and 3 can run in parallel with 1. Phase 8's Play closed test should **start during Phase 4**, because it takes at least 14 days.
+
+## Related work
+
+- Task times, durations and the "Add to Google Calendar" link (SPEC 12, ADR-037 Proposed, PR #158): if both are approved, the mobile app shows task times and durations through the same shared types and hooks, and its task screen gets the same link (opened in the browser).
 
 ## Risks
 

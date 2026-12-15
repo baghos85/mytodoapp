@@ -11,6 +11,7 @@ import { TextAreaField } from '../../shared/ui/TextAreaField';
 import { TextField } from '../../shared/ui/TextField';
 import { useToast } from '../../shared/ui/useToast';
 import { findInbox, useLists } from '../lists/hooks';
+import { GoogleCalendarLink } from './GoogleCalendarLink';
 import { useCreateTask, useDeleteTask, useUpdateTask } from './hooks';
 import { OFFLINE_TASKS_MESSAGE, PRIORITY_LABELS, taskErrorMessage } from './messages';
 import styles from './TaskDialog.module.css';
@@ -84,7 +85,8 @@ export interface TaskDialogProps {
 
 /**
  * Create / edit a task (SPEC 6.3): title (required), notes, a clearable native date input, priority
- * (default Medium) and list. Edit mode can delete the task after "Delete this task?". Server `400`
+ * (default Medium) and list. Edit mode can delete the task after "Delete this task?" and, for a saved
+ * task with a due date, offers "Add to Google Calendar". Server `400`
  * errors are shown at their field; Save is disabled while submitting and offline. Esc / Cancel close it
  * and focus returns to the element that opened it (or the page heading if that element is gone).
  */
@@ -435,6 +437,8 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
             </Button>
           )}
         </div>
+        {/* Built from the saved task, not from unsaved edits above (SPEC 6.3). */}
+        {task && <GoogleCalendarLink task={task} />}
       </form>
       {task && (
         <Dialog open={confirmingDelete} onClose={closeConfirmation} title="Delete this task?">

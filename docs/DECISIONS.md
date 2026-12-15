@@ -583,7 +583,7 @@ A request that starts after the new marker is cached normally: after sign-out an
 ---
 
 ## ADR-037: Task times and durations as local wall-clock time; calendars only through an "Add to Google Calendar" link
-**Status:** Accepted (owner, 2026-12-15: all recommendations of `docs/task-time-calendar-plan.md`, answers recorded there). Proposed 2026-12-14 by the architect, revised 2026-12-15 after the owner's decision to defer the calendar feed. The backend part is built (#160); the rest follows in #159 and #161 to #165. *Numbering:* PR #157 proposes ADR-034 to ADR-036 and also appends to the end of this file; whichever PR merges second resolves that conflict, and if this one merges first, ADR-037 stands before 034–036 in the file (harmless).
+**Status:** Accepted (owner, 2026-12-15: all recommendations of `docs/task-time-calendar-plan.md`, answers recorded there). Proposed 2026-12-14 by the architect, revised 2026-12-15 after the owner's decision to defer the calendar feed. The backend part is built (#160); the rest follows in #159 and #161 to #165.
 
 **Context:** The owner wants tasks to get an optional **time and duration**, so that they can become real time blocks in a calendar, without any Google sign-in, OAuth or Google app review. The assistant must be able to set and change date, time and duration; the owner writes the tool changes (ADR-031). Today, due dates are `DateOnly` and "today" is computed per request from the browser's IANA time zone; no time zone is stored (ADR-013).
 

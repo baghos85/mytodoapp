@@ -46,6 +46,9 @@ public sealed class CreateTasksHandlerTests : IDisposable
             Assert.Equal(dueDate, stored.DueDate);
             Assert.Equal(TaskPriority.High, stored.Priority);
             Assert.False(stored.IsCompleted);
+            // The batch sets no time or duration (SPEC 12.4 and 12.8, Q10).
+            Assert.Null(stored.DueTime);
+            Assert.Null(stored.DurationMinutes);
         }
 
         Assert.Equal(4, await CountTasksAsync());

@@ -18,7 +18,8 @@ namespace MyTodoApp.Api.IntegrationTests.Tasks.CreateTasks;
 
 /// <summary>
 /// CreateTasks (no endpoint; the assistant's batch create) on real SQL Server through the real registrations: all
-/// tasks or none are saved, also when the database rejects only the last row, and other users' lists are not visible.
+/// tasks or none are saved, also when the list is deleted on another device before the insert or the last of several
+/// INSERT commands fails (the transaction rolls back the earlier ones), and other users' lists are not visible.
 /// </summary>
 public sealed class CreateTasksSqlServerTests(ApiFactory factory) : IClassFixture<ApiFactory>
 {
@@ -40,19 +41,41 @@ public sealed class CreateTasksSqlServerTests(ApiFactory factory) : IClassFixtur
     }
 
     [Fact]
-    public async Task HandleAsync_DatabaseRejectsTheLastRow_SavesNothing()
+    public async Task HandleAsync_ListDeletedOnAnotherDeviceBeforeTheInsert_ThrowsConflictAndSavesNothing()
     {
         var userId = await AddUserAsync();
-        var listId = await InboxIdAsync(userId);
-        // The domain accepts every title; the database then rejects only the last row (its list does not exist).
-        var breakLastRow = new BreakLastListId(listId);
-        await using var host = CreateHost(userId, breakLastRow);
+        var listId = await AddListAsync(userId, "Groceries");
+        var race = new ConcurrentWriteInterceptor(factory.ConnectionString, InsertsTasks)
+        {
+            Sql = DeleteListSql(listId),
+        };
+        await using var host = CreateHost(userId, race);
 
         await Assert.ThrowsAsync<ConflictException>(
-            () => HandleAsync(host, new CreateTasksCommand(["Milk", "Bread", "Apples"])));
+            () => HandleAsync(host, new CreateTasksCommand(["Milk", "Bread", "Apples"], listId)));
 
-        Assert.Equal(1, breakLastRow.Fired);
+        Assert.Equal(1, race.Fired);
         Assert.Empty(await StoredTitlesAsync(userId));
+        Assert.False(await ListExistsAsync(listId));
+    }
+
+    // One INSERT command per task, so the earlier tasks are already in the database when the last INSERT fails: only
+    // the transaction can remove them. A list delete on another device cannot cause this failure (its foreign key check
+    // waits for the locks on the rows inserted so far), so the last INSERT points to a list that does not exist.
+    [Fact]
+    public async Task HandleAsync_OneInsertPerTaskAndTheLastIsRejected_RollsBackTheEarlierInserts()
+    {
+        var userId = await AddUserAsync();
+        var listId = await AddListAsync(userId, "Groceries");
+        var rejectLast = new RejectInsertNumber(3, listId);
+        await using var host = CreateHost(userId, rejectLast, maxBatchSize: 1);
+
+        await Assert.ThrowsAsync<ConflictException>(
+            () => HandleAsync(host, new CreateTasksCommand(["Milk", "Bread", "Apples"], listId)));
+
+        Assert.Equal(3, rejectLast.Inserts);
+        Assert.Empty(await StoredTitlesAsync(userId));
+        Assert.True(await ListExistsAsync(listId));
     }
 
     [Fact]
@@ -93,7 +116,8 @@ public sealed class CreateTasksSqlServerTests(ApiFactory factory) : IClassFixtur
     }
 
     // The app on the same database, with the user signed in and optionally an interceptor on its database commands.
-    private WebApplicationFactory<Program> CreateHost(Guid userId, IInterceptor? interceptor = null) =>
+    private WebApplicationFactory<Program> CreateHost(
+        Guid userId, IInterceptor? interceptor = null, int? maxBatchSize = null) =>
         factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<ICurrentUser>();
@@ -102,7 +126,16 @@ public sealed class CreateTasksSqlServerTests(ApiFactory factory) : IClassFixtur
             {
                 services.ConfigureDbContext<AppDbContext>(options => options.AddInterceptors(interceptor));
             }
+
+            if (maxBatchSize is { } size)
+            {
+                services.ConfigureDbContext<AppDbContext>(options => options.UseSqlServer(sql => sql.MaxBatchSize(size)));
+            }
         }));
+
+    private static bool InsertsTasks(string sql) => sql.StartsWith("INSERT INTO [Tasks]", StringComparison.Ordinal);
+
+    private static string DeleteListSql(Guid listId) => $"DELETE FROM TaskLists WHERE Id = '{listId}'";
 
     private async Task<Guid> AddUserAsync()
     {
@@ -129,6 +162,23 @@ public sealed class CreateTasksSqlServerTests(ApiFactory factory) : IClassFixtur
         return await context.TaskLists.Where(l => l.UserId == userId && l.IsDefault).Select(l => l.Id).SingleAsync(Ct);
     }
 
+    private async Task<Guid> AddListAsync(Guid userId, string name)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var list = TaskList.Create(userId, name, factory.Time.GetUtcNow());
+        context.TaskLists.Add(list);
+        await context.SaveChangesAsync(Ct);
+        return list.Id;
+    }
+
+    private async Task<bool> ListExistsAsync(Guid listId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await context.TaskLists.AnyAsync(l => l.Id == listId, Ct);
+    }
+
     private async Task<List<string>> StoredTitlesAsync(Guid userId)
     {
         await using var scope = factory.Services.CreateAsyncScope();
@@ -139,14 +189,15 @@ public sealed class CreateTasksSqlServerTests(ApiFactory factory) : IClassFixtur
     private sealed record SignedIn(Guid UserId) : ICurrentUser;
 
     /// <summary>
-    /// In the first <c>INSERT INTO [Tasks]</c> command, points the last parameter that holds <paramref name="listId"/>
-    /// (the last row's list) to a list that does not exist, so the database rejects that row only.
+    /// Counts the <c>INSERT INTO [Tasks]</c> commands and points the one with the given <paramref name="number"/>
+    /// (counting from 1) to a list that does not exist, so the database rejects that command only. Expects one task
+    /// per command (<c>MaxBatchSize(1)</c>).
     /// </summary>
-    private sealed class BreakLastListId(Guid listId) : DbCommandInterceptor
+    private sealed class RejectInsertNumber(int number, Guid listId) : DbCommandInterceptor
     {
-        private int _fired;
+        private int _inserts;
 
-        public int Fired => Volatile.Read(ref _fired);
+        public int Inserts => Volatile.Read(ref _inserts);
 
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command,
@@ -154,7 +205,7 @@ public sealed class CreateTasksSqlServerTests(ApiFactory factory) : IClassFixtur
             InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
-            Break(command);
+            Inspect(command);
             return ValueTask.FromResult(result);
         }
 
@@ -164,21 +215,22 @@ public sealed class CreateTasksSqlServerTests(ApiFactory factory) : IClassFixtur
             InterceptionResult<int> result,
             CancellationToken cancellationToken = default)
         {
-            Break(command);
+            Inspect(command);
             return ValueTask.FromResult(result);
         }
 
-        private void Break(DbCommand command)
+        private void Inspect(DbCommand command)
         {
-            if (Fired > 0 || !command.CommandText.Contains("INSERT INTO [Tasks]", StringComparison.Ordinal))
+            if (!command.CommandText.Contains("INSERT INTO [Tasks]", StringComparison.Ordinal))
             {
                 return;
             }
 
-            var listParameters = command.Parameters.Cast<DbParameter>().Where(p => listId.Equals(p.Value)).ToList();
-            Assert.True(listParameters.Count > 1, "Expected one batched insert with every row.");
-            listParameters[^1].Value = Guid.CreateVersion7();
-            Interlocked.Increment(ref _fired);
+            var listParameter = Assert.Single(command.Parameters.Cast<DbParameter>(), p => listId.Equals(p.Value));
+            if (Interlocked.Increment(ref _inserts) == number)
+            {
+                listParameter.Value = Guid.CreateVersion7();
+            }
         }
     }
 }

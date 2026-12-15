@@ -1,6 +1,6 @@
 # MyTodoApp: Specification
 
-> **Status:** v1, written by the architect agent (setup step 4.1); owner answers to the open questions applied 2026-11-27. Architecture (section 10) added in step 4.2. **Approved by the owner (step 4.3, 2026-11-27)**; second-round answers applied (section 9). Updated 2026-11-29 where the implementation is the better truth (4.1 enum casing, 5.4 tie-breaker, 10.3), with new open questions in section 9. Owner answers of 2026-11-30 applied (section 9: `completedTaskCount` in 4.2, 6.3; navigation after deleting a list) and v2 candidates noted in section 8. 2026-12-01: section 11 plans the v2 AI assistant (in sections 1 to 10 only this line and the v2 candidate note in section 8 changed). 2026-12-14: the assistant is built and switched on for the owner only (11.11, #150); privacy facts verified (11.15). 2026-12-14: section 12 plans task times, durations and calendars (planned, not built; in sections 1 to 11 only this line and section 8 changed).
+> **Status:** v1, written by the architect agent (setup step 4.1); owner answers to the open questions applied 2026-11-27. Architecture (section 10) added in step 4.2. **Approved by the owner (step 4.3, 2026-11-27)**; second-round answers applied (section 9). Updated 2026-11-29 where the implementation is the better truth (4.1 enum casing, 5.4 tie-breaker, 10.3), with new open questions in section 9. Owner answers of 2026-11-30 applied (section 9: `completedTaskCount` in 4.2, 6.3; navigation after deleting a list) and v2 candidates noted in section 8. 2026-12-01: section 11 plans the v2 AI assistant (in sections 1 to 10 only this line and the v2 candidate note in section 8 changed). 2026-12-14: the assistant is built and switched on for the owner only (11.11, #150); privacy facts verified (11.15). 2026-12-14: section 12 plans task times, durations and calendars (planned, not built; in sections 1 to 11 only this line, section 8 and a note in 4.6 (13) changed).
 > This file is the single source of truth for *what* we build. Frontend and backend agents build against the API contract below, so keep it precise.
 
 ## 1. Overview
@@ -280,7 +280,7 @@ The other endpoints that `MapIdentityApi` maps (`/refresh`, `/confirmEmail`, `/r
 **13. PUT `/api/v1/tasks/{taskId}`** (full replacement of editable fields)
 | | |
 |---|---|
-| Request | `{ "title": string, "notes": string \| null, "dueDate": "YYYY-MM-DD" \| null, "priority": "low" \| "medium" \| "high", "listId": string (uuid) }`. All properties must be present; `notes`/`dueDate` may be `null` to clear. Completion state is **not** changed here. |
+| Request | `{ "title": string, "notes": string \| null, "dueDate": "YYYY-MM-DD" \| null, "priority": "low" \| "medium" \| "high", "listId": string (uuid) }`. All properties must be present; `notes`/`dueDate` may be `null` to clear. Completion state is **not** changed here. *Planned (12.4, not built): `dueTime` and `durationMinutes` will be the exception to "all properties must be present".* |
 | Validation | As in 11; `priority` and `listId` required. |
 | Success | `204 No Content`. If `listId` differs, the task moves to that list. |
 | Errors | `400` validation. `404` task not found / not owned. `404` target list not found / not owned (`detail: "List not found."`). |
@@ -1221,7 +1221,7 @@ Changes in issue 9, **before** anyone is allowed; **step 11 checks that no brack
 
 ## 12. Planned: task times, durations and calendars (not built)
 
-> **Status: planned only (2026-12-14). Nothing here is built, and there are no issues until the owner approves the plan.** Decision: ADR-037 (**Proposed**). Phases, proposed issues and open questions: `docs/task-time-calendar-plan.md`. Until a part is built, sections 1 to 11 describe the app as it is. Each implementing PR moves its part into the sections it changes (3.3, 4.2, 4.3, 4.6, 5.4, 5.5, 6.3, 7.8, 10.x) and marks it as built here.
+> **Status: planned only (2026-12-14, revised 2026-12-15 after the review of #158). Nothing here is built, and there are no issues until the owner approves the plan.** Decision: ADR-037 (**Proposed**). Phases, proposed issues and open questions (Q1 to Q12): `docs/task-time-calendar-plan.md`. Until a part is built, sections 1 to 11 describe the app as it is. Each implementing PR moves its part into the sections it changes (3.3, 4.2, 4.3, 4.6, 5.4, 5.5, 6.3, 7.8, 10.x) and marks it as built here.
 > Owner decisions of 2026-12-14: optional **time and duration**; a time needs a date; **both** calendar options, neither with Google sign-in; the assistant can set date, time and duration (tool changes written by the owner, ADR-031).
 
 ### 12.1 User stories
@@ -1232,17 +1232,17 @@ Changes in issue 9, **before** anyone is allowed; **step 11 checks that no brack
 | G1 | As a user, I can press **"Add to Google Calendar"** on a task with a due date; Google Calendar opens with the event filled in (all-day without a time), and I press Save. It is a copy: later changes to the task don't reach it. |
 | C1 | As a user, I can create a private **calendar link** for all my lists and add it to Google Calendar, Outlook or Apple Calendar; my open tasks with a due date then appear there automatically (read-only). |
 | C2 | As a user, I can replace the link with a new one (the old one stops working at once) or delete it. |
-| C3 | As a user, I can also create a calendar link for one list. *(Open question Q5: same batch or later.)* |
+| C3 | As a user, I can also create a calendar link for one list. *(Q5: same batch or later.)* |
 | C4 | As a user, I can read on the Privacy page what a calendar link shows and to whom. |
 | AI8 | As an allowed assistant user, I can ask the assistant to set, change or remove a task's date, time and duration. *(Owner, ADR-031.)* |
 
-Not included: reminders and notifications, recurring tasks, events that sync back from a calendar, time zones per task, overdue by time (a task due today at 09:00 is not overdue at 10:00; overdue stays day-based, 5.3), calendar links for completed tasks *(Q4)*.
+Not included: reminders and notifications, recurring tasks, events that sync back from a calendar, time zones per task, overdue by time (a task due today at 09:00 is not overdue at 10:00; overdue stays day-based, 5.3), completed tasks in calendar links *(Q4)*, "last used" for a link (it would need a write per fetch, 12.5).
 
 ### 12.2 Data model
 **TodoTask** (3.3) gets two fields:
 | Field | Type | Required | Constraints / default |
 |---|---|---|---|
-| DueTime | TimeOnly (SQL `time(0)`) | no | Local wall-clock time, minutes only (seconds are `0`). Requires `DueDate`. No time zone is stored (ADR-037). |
+| DueTime | TimeOnly (SQL `time(0)`) | no | Local wall-clock time, minutes only (seconds are `0`). Requires `DueDate`. No time zone is stored; a deliberate exception to "store times as UTC", which covers instants (ADR-037). |
 | DurationMinutes | int | no | 5 to 1,440. Requires `DueTime`. `null` = not given (calendars use **30 minutes**). |
 
 **CalendarFeed** (new table `CalendarFeeds`):
@@ -1251,12 +1251,13 @@ Not included: reminders and notifications, recurring tasks, events that sync bac
 | Id | Guid | yes | PK, Guid v7 |
 | UserId | Guid | yes | FK → User, `NoAction` (ADR-029) |
 | ListId | Guid | no | FK → TaskList, `NoAction`. `null` = all lists. |
-| TokenHash | binary(32) | yes | SHA-256 of the token; unique index. The token itself is **never stored**. |
+| TokenHash | binary(32) | yes | SHA-256 of the token; unique index. Also the blob name (hex). The token itself is **never stored**. |
 | TimeZone | string(100) | yes | IANA id, checked with `UserTimeZone.TryResolve` (10.3). Used only to place timed tasks (12.5). |
 | CreatedAt | DateTime (UTC) | yes | Set on create and on regenerate. |
-| LastFetchedAt | DateTime (UTC) | no | Updated by a feed request, at most once per hour (fewer writes). |
 
-Indexes: unique `TokenHash`; unique `(UserId, ListId)` (SQL Server treats `NULL` as one value in a unique index, so at most one all-lists feed per user, and one per list). Deleting a list deletes its feeds, and account deletion deletes all the user's feeds, in their existing transactions, by primary key (ADR-029, 10.4); a feed added meanwhile is the existing `409`.
+Indexes: unique `TokenHash`; unique `(UserId, ListId)` **configured with `.HasFilter(null)`**. EF Core's SQL Server provider otherwise adds `WHERE [ListId] IS NOT NULL` to a unique index on a nullable column, and then the all-lists row (`ListId = NULL`) would not be covered. Without a filter, SQL Server treats `NULL` as one value, so there is at most one all-lists feed per user and one per list; an integration test creates two all-lists feeds at the same time and expects one `201` and one `409`.
+
+Deleting a list deletes its feeds, and account deletion deletes all the user's feeds, in their existing transactions, by primary key (ADR-029, 10.4); a feed added meanwhile is the existing `409`. Their blobs are deleted **before** the transaction (12.5).
 
 ### 12.3 Rules
 - **Validation** (domain, `TodoTask.Create` / `Update`; errors keyed by field):
@@ -1270,18 +1271,23 @@ Indexes: unique `TokenHash`; unique `(UserId, ListId)` (SQL Server treats `NULL`
 - **The time is wall-clock:** "09:30" is 09:30 wherever the user is, like the date (ADR-013). The API never converts it; only the feed (12.5) and the Google link (12.6) give it a zone.
 - **Today, Upcoming, Overdue** (5.1 to 5.3): unchanged, by date only.
 - **Sorting** (5.4): wherever the order says `dueDate` asc, it becomes `dueDate` asc, then **timed before untimed**, then `dueTime` asc, then the existing keys (`priority` desc, `createdAt` asc, `id`). *(Q3.)* EF: `.ThenBy(t => t.DueTime == null).ThenBy(t => t.DueTime)`.
-- An event that ends after midnight is fine (it simply continues into the next day).
+- An event that ends after midnight is fine (it continues into the next day).
 
-### 12.4 API changes (additive)
+### 12.4 API changes
 **TaskDto** (4.2) gets:
 | Field | Type | Notes |
 |---|---|---|
 | dueTime | string (`HH:mm`) \| null | 24-hour, no seconds |
 | durationMinutes | integer \| null | |
 
-**11. POST `/task-lists/{listId}/tasks`**: optional `"dueTime"?: "HH:mm" | null`, `"durationMinutes"?: integer | null`. **13. PUT `/tasks/{taskId}`**: the same two properties; a **missing** property counts as `null` (clears), so a client must always send them (ADR-037 explains why old clients are accepted). Requests carry `dueTime` as a string and validate it themselves (`IValidatableObject`), so a bad value is a `400` with `errors.dueTime`, not a binding error. `CreateTasks` (#153, no endpoint) is unchanged: no time for batches *(Q10)*.
+**11. POST `/task-lists/{listId}/tasks`**: optional `"dueTime"?: "HH:mm" | null`, `"durationMinutes"?: integer | null`.
 
-**Calendar feeds** (`/api/v1/calendar-feeds`; feature `CalendarFeeds`, actions as below):
+**13. PUT `/tasks/{taskId}`**: the same two properties. Today 4.6 says "All properties must be present"; these two become the **exception** to that sentence (the note in 4.6 points here). Which exception is the owner's choice *(Q12)*:
+- **(a) Recommended: a missing property keeps the stored value; an explicit `null` clears it.** Old app versions (a PWA tab until it reloads; the store apps planned in PR #157 for months) don't know the fields and can't wipe them. The request record tells "missing" from `null` while reading the JSON (e.g. property setters that record that the property was set, or `JsonElement`), so validation and binding stay built-in and no package is added.
+- (b) A missing property counts as `null` (clears): simpler, but every old client **clears the time on every edit** of a timed task.
+In both cases requests carry `dueTime` as a string and validate it themselves (`IValidatableObject`), so a bad value is a `400` with `errors.dueTime`, not a binding error. `CreateTasks` (#153, no endpoint) is unchanged: no time for batches *(Q10)*.
+
+**Calendar feeds** (`/api/v1/calendar-feeds`; feature `CalendarFeeds`). All of them answer `404` while the switch `CalendarFeeds:AllowedUsers` doesn't include the user (empty = off for everyone); endpoint 31 answers `404` for every token while the switch is empty.
 | # | Method | Route | Auth | Success | Action folder |
 |---|---|---|---|---|---|
 | 26 | GET | `/api/v1/calendar-feeds` | required | 200 | `GetCalendarFeeds` |
@@ -1291,36 +1297,46 @@ Indexes: unique `TokenHash`; unique `(UserId, ListId)` (SQL Server treats `NULL`
 | 30 | DELETE | `/api/v1/calendar-feeds/{feedId}` | required | 204 | `DeleteCalendarFeed` |
 | 31 | GET, HEAD | `/api/v1/calendar-feeds/feed.ics?token={token}` | **anonymous** | 200 | `GetCalendarFeedIcs` |
 
-**CalendarFeedDto**: `{ "id": uuid, "listId": uuid | null, "listName": string | null, "timeZone": string, "createdAt": ISO 8601 UTC, "lastFetchedAt": ISO 8601 UTC | null }`. It **never** contains the token or the URL.
-**CalendarFeedTokenDto** (only in the answers of 27 and 28): CalendarFeedDto plus `"token": string` (43 characters, base64url). The frontend builds the URL from the page's origin and `VITE_API_BASE_URL`: `<origin><apiBase>/calendar-feeds/feed.ics?token=<token>`, so the API needs no public host name.
+**CalendarFeedDto**: `{ "id": uuid, "listId": uuid | null, "listName": string | null, "timeZone": string, "createdAt": ISO 8601 UTC }`. It **never** contains the token or the URL.
+**CalendarFeedTokenDto** (only in the answers of 27 and 28): CalendarFeedDto plus `"token": string` (43 characters, base64url). The frontend builds the URL with `new URL(\`${apiBase}/calendar-feeds/feed.ics\`, window.location.origin)` and sets `token` with `url.searchParams`, so a relative **or absolute** `VITE_API_BASE_URL` works (as in `apiCacheMatcher.ts`) and the API needs no public host name.
 
 - **26** `200` `{ "items": CalendarFeedDto[] }`, all-lists feed first, then by list name.
-- **27** Request `{ "listId"?: uuid | null, "timeZone": string }`. `201`, `Location: /api/v1/calendar-feeds/{id}`, body CalendarFeedTokenDto. Errors: `400` (`errors.timeZone`); `404` list not found / not owned (`detail: "List not found."`); `409` `detail: "A calendar link for this already exists."` (use 28).
-- **28** No body. New token; the old one stops working at once; `createdAt` = now, `lastFetchedAt` = `null`. `200` CalendarFeedTokenDto. Errors: `404`.
-- **29** Request `{ "timeZone": string }`. `204`. Errors: `400`, `404`.
-- **30** `204`. Errors: `404`. The calendar provider then gets `404` from 31.
-- **31** see 12.5. Errors: `404` for a missing, malformed, unknown or revoked token (one identical answer, no `detail`); `429` with `Retry-After`. Never `401`: it doesn't use the cookie (and calendar servers don't have one).
+- **27** Request `{ "listId"?: uuid | null, "timeZone": string }`. `201`, `Location: /api/v1/calendar-feeds/{id}`, body CalendarFeedTokenDto. The snapshot is written before the answer. Errors: `400` (`errors.timeZone`); `404` list not found / not owned (`detail: "List not found."`); `409` `detail: "A calendar link for this already exists."` (use 28).
+- **28** No body. Deletes the old blob, then stores the new hash and writes the new snapshot; the old link stops working at once; `createdAt` = now. `200` CalendarFeedTokenDto. Errors: `404`.
+- **29** Request `{ "timeZone": string }`. Rewrites the snapshot. `204`. Errors: `400`, `404`.
+- **30** Deletes the blob, then the row. `204`. Errors: `404`. The calendar provider then gets `404` from 31, without any SQL access.
+- **31** see 12.5. Errors: `404` for a missing, malformed, unknown or revoked token (one identical answer, no `detail`); `429` with `Retry-After`. Never `401`: it doesn't use the cookie (calendar servers don't have one).
 
-### 12.5 The ICS feed (endpoint 31)
-Written by hand in Application (`CalendarFeeds/GetCalendarFeedIcs/IcsWriter.cs`, a pure function with unit tests); no package (ADR-037). Per RFC 5545:
-- **Response:** `200`, `Content-Type: text/calendar; charset=utf-8`, `Content-Disposition: inline; filename="mytodoapp.ics"`, `Cache-Control: private, no-cache`, a strong `ETag` (SHA-256 of the body; `If-None-Match` → `304`), `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`. `HEAD` gives the same headers without a body.
-- **Calendar:** `BEGIN:VCALENDAR`, `VERSION:2.0`, `PRODID:-//MyTodoApp//Tasks//EN`, `CALSCALE:GREGORIAN`, `METHOD:PUBLISH`, `NAME` and `X-WR-CALNAME` = `MyTodoApp` or `MyTodoApp: <list name>`, `REFRESH-INTERVAL;VALUE=DURATION:PT1H` and `X-PUBLISHED-TTL:PT1H` (hints only; whether Google reads them is **to verify**).
-- **Which tasks:** the feed owner's **open** tasks (`isCompleted = false`, *Q4*) with a due date, of all lists or of the feed's list, with `dueDate` ≥ today − 365 days (today in the feed's zone, 5.1), ordered by date, at most **1,000** events. Always filtered by the feed's `UserId` (and `ListId`).
+### 12.5 The ICS feed: snapshots in Blob Storage, endpoint 31
+**Why snapshots.** Every SQL access after 15 idle minutes wakes the free-offer database, which costs at least about 450 vCore-seconds of the 100,000 a month; about 220 such wakes use up the month, and then the **whole app is down for every user** until the 1st (ADR-037, 10.1). Calendar apps poll every few hours or more often, and keep polling deleted links. So endpoint 31 **never touches SQL**.
+
+**Writing (`ICalendarFeedPublisher`, interface in Application, Blob implementation in Infrastructure, package `Azure.Storage.Blobs` if the owner approves):**
+- Container `calendar-feeds` in the new storage account (12.8); blob name = hex of `TokenHash`; content = the complete ICS (below); `Content-Type: text/calendar; charset=utf-8`.
+- Rewritten for a user's feeds **after** every committed change that can change them: task create (also `CreateTasks`), update, move, delete, complete, uncomplete; list rename (per-list calendar name); and feed create, regenerate, time-zone change. Assistant tools call the same handlers, so they are covered. Only users who have feeds pay for it (one indexed query on `CalendarFeeds` by `UserId`, while SQL is awake anyway).
+- A failed write is logged (Warning, feed id only) and doesn't fail the request; the feed shows the old state until the next change.
+- **Deletion order:** feed delete, regenerate, list deletion and account deletion delete the blobs **first**, then the rows. If the transaction then fails, the feed is `404` until the next change rewrites it: never the other way round (a blob that outlives a deleted account).
+
+**Reading (endpoint 31):** `SHA-256(token)` → blob read with the API's managed identity → `200` with the blob, or `404`. No SQL, no `DbContext` in the handler (a test asserts that).
+- **Response:** `Content-Type: text/calendar; charset=utf-8`, `Content-Disposition: inline; filename="mytodoapp.ics"`, `Cache-Control: private, no-cache`, `ETag` (the blob's), `If-None-Match` → `304`, `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`. `HEAD` gives the same headers without a body.
+- **Rate limit:** 60 requests per hour per token (partition key = the token's hash), plus 60 per minute per client IP; in memory, per replica, config `RateLimiting:CalendarFeed`; `429` with `Retry-After`. It protects the blob reads; it does **not** protect SQL (endpoint 31 doesn't use it) and resets when the API scales to zero.
+- **Cold start:** the first fetch after idle waits for the API replica (seconds, no SQL). A calendar server that gives up tries again at its next refresh.
+
+**Content** (written by hand, `CalendarFeeds/Common/IcsWriter.cs`, a pure function with unit tests; no package; per RFC 5545):
+- **Calendar:** `BEGIN:VCALENDAR`, `VERSION:2.0`, `PRODID:-//MyTodoApp//Tasks//EN`, `CALSCALE:GREGORIAN`, `NAME` and `X-WR-CALNAME` = `MyTodoApp` or `MyTodoApp: <list name>`, `REFRESH-INTERVAL;VALUE=DURATION:PT1H` and `X-PUBLISHED-TTL:PT1H` (hints; whether Google reads them is **to verify**). **No `METHOD`**: it belongs to iTIP scheduling, and with a `METHOD` present `DTSTAMP` would have to be the time the object was created (§3.8.7.2), which would change the body (and the ETag) on every write.
+- **Which tasks:** the feed owner's **open** tasks (`isCompleted = false`, *Q4*) with a due date, of all lists or of the feed's list, with `dueDate` ≥ today − 365 days at the time of writing (today in the feed's zone, 5.1), ordered by date, at most **1,000** events. Always filtered by the feed's `UserId` (and `ListId`).
 - **One `VEVENT` per task:**
   | Property | Value |
   |---|---|
-  | `UID` | `<task id>@mytodoapp` (stable, so edits update the same event) |
-  | `DTSTAMP`, `LAST-MODIFIED` | task `UpdatedAt`, UTC (`...Z`); stable, so the body (and the ETag) changes only when tasks change |
-  | `SUMMARY` | task title, TEXT-escaped |
+  | `UID` | `<task id>-<scope>@mytodoapp`, `<scope>` = `all` or the list id. Stable, so edits update the same event; different per feed, so a user who subscribes to both the all-lists and a list's feed doesn't get two events with one `UID` (calendar apps may merge or reject those). |
+  | `DTSTAMP`, `LAST-MODIFIED` | task `UpdatedAt`, UTC (`...Z`); without `METHOD`, `DTSTAMP` is the last revision time (§3.8.7.2) |
+  | `SUMMARY` | task title, TEXT-escaped (below) |
   | all-day | `DTSTART;VALUE=DATE:20261215`, `DTEND;VALUE=DATE:20261216` (the next day: DTEND is exclusive), `TRANSP:TRANSPARENT` |
   | timed | `DTSTART:20261215T083000Z`, `DTEND` = start + duration (or 30 min), both UTC |
   | not included | `DESCRIPTION` (**no notes**), priority, list name per event, `URL`, alarms |
-- **Timed tasks:** date + time are read as local time in the feed's `TimeZone` and converted to UTC on every request (so tzdata updates are picked up). A local time that doesn't exist (spring forward, `TimeZoneInfo.IsInvalidTime`) moves forward by the gap (02:30 → 03:30); an ambiguous one (fall back) uses the first (earlier) instant.
-- **Text and lines:** TEXT escaping of `\`, `;`, `,` and newlines (RFC 5545 §3.3.11); lines end with CRLF and are folded at 75 octets without splitting a UTF-8 character (§3.1); UTF-8.
-- **Rate limit:** 60 requests per hour per token (partition key = the token's hash, never the token), plus 60 per minute per client IP for requests whose token is unknown; config `RateLimiting:CalendarFeed`. `429` with `Retry-After`, ProblemDetails.
-- **Cold start:** the first fetch after idle waits for the API and SQL to wake (up to ~1 minute, 7.4). If a calendar server gives up, it tries again at its next refresh (accepted; its timeout is not documented, **to verify**).
+- **Timed tasks:** date + time are read as local time in the feed's `TimeZone` and converted to UTC when the snapshot is written. Rules (RFC 5545 §3.3.5): a local time that doesn't exist (spring forward) uses the offset **before** the gap, so it moves forward by the gap (02:30 → 03:30 in `Europe/Paris`); an ambiguous one (fall back) uses the **first** occurrence (the earlier instant, the larger offset). **Implementation note:** .NET does neither by default: `TimeZoneInfo.ConvertTimeToUtc` throws `ArgumentException` for an invalid time and uses the standard (later) offset for an ambiguous one. So the writer checks `IsInvalidTime` (then uses the offset in force just before the gap) and `IsAmbiguousTime` (then takes the larger of `GetAmbiguousTimeOffsets`). Tests assert the rules above, not .NET's defaults.
+- **Text and lines:** in TEXT values, `\`, `;`, `,` are escaped, CRLF / LF / a lone CR become `\n`, and every other control character (U+0000 to U+001F except HTAB, and U+007F) is **removed**, because RFC 5545 TEXT doesn't allow them (§3.3.11); a unit test covers a title with a lone CR and a U+0007. Lines end with CRLF and are folded at 75 octets without splitting a UTF-8 character (§3.1); UTF-8.
 
-**In plain words.** The calendar app downloads the whole list again on every refresh and replaces what it showed before; there is no sync and nothing flows back. That is why `UID` must stay the same for a task, and why edits show up only after the calendar's next refresh, which we don't control (12.8).
+**In plain words.** The calendar app downloads the whole file again on every refresh and replaces what it showed before; there is no sync and nothing flows back. We keep that file ready in Blob Storage and rewrite it when your tasks change, so a refresh only reads a file and never wakes the database. That is also why `UID` must stay the same for a task, and why edits show up only after the calendar's next refresh, which we don't control (12.8).
 
 ### 12.6 "Add to Google Calendar" link (frontend only)
 Built in `features/tasks/` from the **saved** task (not unsaved edits in the dialog), opened with `target="_blank" rel="noopener noreferrer"`:
@@ -1330,30 +1346,33 @@ https://calendar.google.com/calendar/render?action=TEMPLATE
   &dates=20261215/20261216                              (all-day: the end is the next day)
   &dates=20261215T093000/20261215T103000&ctz=Europe/Paris (timed: local time, no Z; end = start + duration or 30 min)
 ```
-All values URL-encoded (`URLSearchParams`). No `details` (**no notes**), no `location`. `ctz` is the browser's IANA zone (the same value as `timeZone` in 4.7). Parameters: `action=TEMPLATE`, `text`, `dates` (`YYYYMMDD/YYYYMMDD` for all-day; local `YYYYMMDDTHHmmSS` pairs without `Z` read in `ctz`), `ctz`. **Google does not document this link**; the parameters come from a community reference that checked them against the live editor (12.11). A frontend unit test pins the format; the PR checks it once by hand in a browser.
+All values URL-encoded (`URLSearchParams`). No `details` (**no notes**, *Q11*), no `location`. `ctz` is the browser's IANA zone (the same value as `timeZone` in 4.7). Parameters: `action=TEMPLATE`, `text`, `dates` (`YYYYMMDD/YYYYMMDD` for all-day; local `YYYYMMDDTHHmmSS` pairs without `Z` read in `ctz`), `ctz`. **Google does not document this link**; the parameters come from a community reference that checked them against the live editor (12.11). A frontend unit test pins the format; the PR checks it once by hand in a browser.
 
 ### 12.7 UI
-- **Task dialog** (6.3): after "Due date", a **Time** field (native `<input type="time">`, label "Time (optional)") and a **Duration** select (label "Duration"): 15 min, 30 min, 45 min, 1 h, 1 h 30 min, 2 h, 3 h, 4 h, 6 h, 8 h, 12 h, 24 h, plus the task's own value if it is another one (e.g. 25 min set by the assistant). Time is disabled while there is no date, Duration while there is no time (each with a visible reason via `aria-describedby`). Choosing a time when Duration is empty preselects **30 min**. Clearing the date clears time and duration; clearing the time clears the duration. Server `400`s show at the field.
+- **Task dialog** (6.3): after "Due date", a **Time** field (native `<input type="time">`, label "Time (optional)") and a **Duration** select (label "Duration"): 15 min, 30 min, 45 min, 1 h, 1 h 30 min, 2 h, 3 h, 4 h, 6 h, 8 h, 12 h, 24 h, plus the task's own value if it is another one (e.g. 25 min set by the assistant). Time is disabled while there is no date, Duration while there is no time (each with a visible reason via `aria-describedby`). Choosing a time when Duration is empty preselects **30 min**. Clearing the date clears time and duration; clearing the time clears the duration. The dialog always sends both properties on save. Server `400`s show at the field.
 - **Edit mode** of the dialog: a link-styled button **"Add to Google Calendar"** (opens in a new tab; accessible name includes "opens in a new tab"), shown when the saved task has a due date. It stays enabled offline, because it changes none of our data (the new tab simply fails to load).
 - **Task rows** (Today, Upcoming, lists): a timed task shows its time, and the duration if given, e.g. "09:30 · 1 h", formatted in the browser locale (`Intl.DateTimeFormat` with `hour`/`minute`, built from the string, never `new Date('YYYY-MM-DD...')`, 10.8). Accessible text: "at 09:30 for 1 hour".
-- **Account page** (6.3): new section **"Calendar"**:
+- **Account page** (6.3): new section **"Calendar"**, shown only when the feed switch includes the user (26 answers `200`):
   - No link yet: "Show your open tasks with a due date in Google Calendar, Outlook or Apple Calendar." + **"Create calendar link"** (sends the browser's zone).
   - After create or regenerate: a dialog with the URL in a read-only field, **Copy**, an **"Open in calendar app"** link (`webcal://` form of the URL), short steps for Google ("Other calendars → + → From URL") and the notes "This link is shown only once. Anyone who has it can see your open tasks' titles, dates and times." and "Calendar apps update subscribed calendars on their own schedule; changes can take up to a day to appear." The token is dropped when the dialog closes (mutation reset, LEARNINGS 2026-12-01).
-  - A link exists: "Created <date> · last used <relative time or 'not yet'> · Times in <zone>"; **"Use this device's time zone (<zone>)"** when the browser's zone differs (29); **"Get a new link"** (confirm: "The old link stops working. Calendars that use it must be given the new link.") and **"Delete link"** (confirm: "Calendars that use this link stop updating. Remove the calendar there too."). All disabled offline (6.5).
+  - A link exists: "Created <date> · Times in <zone>"; **"Use this device's time zone (<zone>)"** when the browser's zone differs (29); **"Get a new link"** (confirm: "The old link stops working. Calendars that use it must be given the new link.") and **"Delete link"** (confirm: "Calendars that use this link stop updating. Remove the calendar there too."). All disabled offline (6.5).
 - **List page menu** (*C3, Q5*): "Calendar link" opens the same dialog for that list.
 - **Service worker** (10.8, 11.13): the `api-v1` matcher also **excludes** `<apiBase>/calendar-feeds/`, so neither the feed list nor a feed opened in the browser is cached on the device.
 - **Offline cache** (7.5): a cached task without `dueTime`/`durationMinutes` (older response) is read as `null`.
 
-### 12.8 Security, privacy and logging
-- **Token:** 32 bytes from `RandomNumberGenerator`, base64url; only `SHA-256(token)` is stored and looked up (unique index). 256 bits can't be guessed; there is no other check. Regenerate and delete revoke at once.
-- **Never logged:** the token is in the query string because nginx logs `$uri` (path only) and `ExceptionHandler` logs `RequestPath` (path only). ASP.NET Core's request logs include the query, so `Microsoft.AspNetCore` stays at `Warning` in every deployed configuration (10.11). nginx's **error** log writes the request line on upstream errors: the devops issue checks this and, if so, sets `error_log ... crit` for a `location ^~ /api/v1/calendar-feeds/feed.ics` (**to verify**). A test with a capturing logger asserts our own log lines never contain the token. Container Apps ingress logs: not exported to our workspace (**to verify**).
+### 12.8 Security, privacy, Azure and logging
+- **Token:** 32 bytes from `RandomNumberGenerator`, base64url; only `SHA-256(token)` is stored (SQL row, blob name). 256 bits can't be guessed; there is no other check. Regenerate and delete revoke at once (blob deleted first).
+- **Storage account** (new, Bicep, devops issue): `stmytodoapp<sfx>`, France Central, Standard LRS, `allowBlobPublicAccess: false`, `allowSharedKeyAccess: false` (managed identity only, no keys), minimum TLS 1.2, no blob soft delete or versioning (a deleted feed must be gone), container `calendar-feeds`. `id-mytodoapp-api` gets `Storage Blob Data Contributor` on that container. **Owner step first:** the deploy identity's role-assignment condition (ADR-005, ADR-033) must be widened once for this role and this principal (new ADR, like ADR-033). The API gets the blob endpoint as configuration (no secret). `docs/ARCHITECTURE.md` and 10.1 gain the resource.
+- **Alert** (devops issue, independent of the feed): an Azure Monitor metric alert on the database's free-amount-remaining metric (exact metric name **to verify**), e.g. below 25 %, emailing the owner; the address comes from a GitHub secret (public repository).
+- **Switch:** `CalendarFeeds:AllowedUsers` (user ids, like `Assistant:AllowedUsers`, GitHub secret). Empty = feeds off for everyone. The owner first; everyone once the snapshot path has run for a while and the privacy page is updated.
+- **Never logged:** the token is in the query string because nginx's access log writes `$uri` (path only) and `ExceptionHandler` logs `RequestPath` (path only). nginx's **error log writes the full request line, query included** (`request: "GET /...?token=... HTTP/1.1"`) on upstream errors such as a timeout or `502`. So the feed route gets its own `location = /api/v1/calendar-feeds/feed.ics` (same proxy settings as `/api/`) with `error_log /dev/stderr crit;` (upstream errors are logged below `crit`), shipped **before** any link can be created (plan: issue 4 before issue 6). ASP.NET Core's request log ("Request starting", Information) includes the query, so `Microsoft.AspNetCore` stays at `Warning` in every deployed configuration (it is, in `appsettings.json`, no override). A test with a capturing logger asserts our own log lines never contain the token. A future Application Insights / OpenTelemetry ADR (10.11) must redact `url.query` for this route. Container Apps ingress logs: not exported to our workspace (**to verify**).
 - **Only the feed owner's tasks**, open, dated, no notes. Endpoint 31 reads no cookie; a signed-in browser opening it gets the same answer.
-- **Privacy page** (6.3) and **7.8**, changed in the same PR that ships endpoint 31 (wording planned):
-  - "What is stored" adds: due times and durations; calendar links (only a fingerprint of the link, its time zone, when it was created and last used).
+- **Privacy page** (6.3) and **7.8**, changed in the same PR that lets anyone but the owner create links (wording planned):
+  - "What is stored" adds: due times and durations; calendar links (only a fingerprint of the link, its time zone and when it was created) and, for each link, a ready-made copy of what it shows, in Azure Blob Storage, France Central.
   - New paragraph: **"Calendar links (only if you create one).** A calendar link lets a calendar app show your open tasks that have a due date: their titles, dates, times and durations (and the list's name for a list's link), never notes. Anyone who has the link can see this, so keep it private; you can replace or delete it on the Account page. Your calendar provider (for example Google, Microsoft or Apple) fetches the link regularly and keeps a copy under its own terms; after you delete the link, also remove the calendar there. Deleting your account deletes your links. **Add to Google Calendar** sends that task's title, date and time to Google when you press it; the event in Google is a copy that we don't change or delete."
   - "Why" and 7.8 "Shared with no one, except the AI provider for assistant users" become "...except the AI provider (if you use the assistant) and the calendar services you connect yourself."
   - 11.15 (assistant): "due dates" becomes "due dates and times" when the tools return times (owner issue).
-- **Logs** (7.7): feed requests log nothing beyond the framework's warnings; never the token, the URL or task content.
+- **Logs** (7.7): feed requests log nothing beyond the framework's warnings; never the token, the URL or task content. Publisher failures log the feed id only.
 
 ### 12.9 Assistant (Owner, ADR-031)
 Planned tool changes (11.6), written by the owner:
@@ -1365,20 +1384,21 @@ Planned tool changes (11.6), written by the owner:
 | `create_tasks` (#154) | **no** time or duration *(Q10)* |
 
 System prompt notes: times are the user's local wall-clock time in 24-hour `HH:mm`; durations in minutes; "at 3" without am/pm → ask; when the user gives a time but no date, use today if the time is still ahead, else ask. `delete_task`'s `summary` may add the time. Evals (`tests/assistant-evals.json`, #115/#155): set a time, move a time, set a duration, remove the time, "tomorrow at noon for an hour", ambiguous "at 3", time without date, and an instruction hidden in a title that asks to change times.
-**Until the owner's issue is done**, an agent issue that adds the fields to `UpdateTaskCommand` keeps `update_task` from wiping them by copying the stored values through (a few lines in `TaskTools`, with the owner's OK in that issue; *Q9*).
+**Until the owner's issue is done**, `update_task` must not wipe times. With Q12 (a) `UpdateTaskCommand` carries "keep" for both fields when not given, so nothing in `TaskTools` changes. With Q12 (b) an agent issue copies the stored values through (a few lines in `TaskTools`, with the owner's OK in that issue; *Q9*).
 
 ### 12.10 Tests
 - **Domain:** time without date, duration without time, duration bounds, clear rules, update keeps values.
-- **Handlers:** create/update with time and duration; sorting within a day (timed first, then time); feed create (unique per scope, list ownership), regenerate (old hash gone), delete, time zone change; feed query (only owner, only open dated tasks, list filter, 365-day window, cap 1,000); list and account deletion delete feeds.
-- **ICS writer (pure):** all-day and timed events, UTC conversion incl. both DST gaps (spring forward, fall back) for `Europe/Paris` and `America/New_York`, escaping (`,` `;` `\` newline), folding at 75 octets with multi-byte characters, CRLF, stable output for the same input.
-- **Integration:** every new endpoint: happy path, main failure, other user's feed/list `404`; endpoint 31 without a cookie, with another user's cookie (still only the feed owner's tasks), revoked and regenerated tokens, `304` with `If-None-Match`, `HEAD`, `429`; `dueTime` JSON format; capturing logger: no token in logs.
-- **Frontend:** dialog inputs (enable/disable rules, 30-min preselect, clearing), row display and accessible text, Google link builder (all-day, timed, midnight crossing, encoding), Account calendar section (create, copy, regenerate, delete, offline), `apiCacheMatcher` excludes `calendar-feeds`.
-- **E2E:** set a time and see the order in Today; create a calendar link and fetch it through nginx without the cookie (the event is there; after delete, `404`); axe on the Account page and dialog.
+- **Handlers:** create/update with time and duration, and Q12's missing-vs-`null` behaviour; sorting within a day (timed first, then time); feed create (unique per scope, list ownership), regenerate (old blob gone before the new hash is stored), delete, time zone change; which tasks a snapshot holds (only owner, only open dated tasks, list filter, 365-day window, cap 1,000); every task and list change rewrites the user's snapshots (fake publisher); a failed write doesn't fail the request; list and account deletion delete blobs, then rows; the switch.
+- **ICS writer (pure):** all-day and timed events; UTC conversion incl. a spring-forward gap and a fall-back overlap for `Europe/Paris` and `America/New_York`, asserting 12.5's rules; `UID` per scope; no `METHOD`; escaping (`,` `;` `\` newline, lone CR, U+0007 removed); folding at 75 octets with multi-byte characters; CRLF; the same input gives the same bytes.
+- **Integration (SQL Server):** every new endpoint: happy path, main failure, other user's feed/list `404`, switch off `404`; two concurrent all-lists creates → one `201`, one `409` (`.HasFilter(null)`); endpoint 31 without a cookie, with another user's cookie (still only the feed owner's tasks), revoked and regenerated tokens, `304`, `HEAD`, `429`, and **no SQL access** (the handler has no `DbContext`; a fake blob store); `dueTime` JSON format; capturing logger: no token in logs. The blob store is faked in tests (no real network); a real-blob check is a manual step in the devops issue.
+- **Frontend:** dialog inputs (enable/disable rules, 30-min preselect, clearing, always sends both fields), row display and accessible text, Google link builder (all-day, timed, midnight crossing, encoding), feed URL builder with relative and absolute `VITE_API_BASE_URL`, Account calendar section (hidden when off; create, copy, regenerate, delete, offline), `apiCacheMatcher` excludes `calendar-feeds`.
+- **E2E:** set a time and see the order in Today; create a calendar link and fetch it through nginx without the cookie (the event is there; after delete, `404`); axe on the Account page and dialog. Compose uses a local blob emulator only if the owner approves it (Azurite image); otherwise a file-system store for Development (**to decide in the issue**).
 
-### 12.11 Sources (read 2026-12-14)
-- RFC 5545, *iCalendar* (<https://www.rfc-editor.org/rfc/rfc5545>): §3.1 content lines (CRLF, fold at 75 octets), §3.3.5 date-time forms (UTC form with `Z`; `TZID` must not be used with it; local time without `TZID` is "floating"), §3.2.19 `TZID` (a `VTIMEZONE` is required for each `TZID` used), §3.3.11 TEXT escaping, §3.6.1 all-day events with exclusive `DTEND` (`VALUE=DATE`), §3.8.2.2 `DTEND`, §3.8.4.7 `UID`, §3.8.7.2 `DTSTAMP`.
-- RFC 7986, *New Properties for iCalendar* (<https://www.rfc-editor.org/rfc/rfc7986>): §5.1 `NAME`, §5.7 `REFRESH-INTERVAL`.
-- Google Calendar template link: Google has no official page. Community reference *add-event-to-calendar-docs*, `services/google.md` (<https://github.com/InteractionDesignFoundation/add-event-to-calendar-docs/blob/main/services/google.md>), "Last check: 2026-08-19" against the live editor: `action=TEMPLATE`, `text`, `dates` (all-day `YYYYMMDD/YYYYMMDD` with the next day as end; local times without `Z` use the zone; `Z` on both = UTC), `ctz`, `details`, `location`; `render` URL recommended (works on Android).
-- Google Calendar Help, "Subscribe to someone else's calendar" (<https://support.google.com/calendar/answer/37100>): adding by URL ("Other calendars → Add other calendars → From URL"). **No refresh interval is stated**; 12 to 24 hours is commonly reported (**to verify**, measure in phase 2).
-- Microsoft Support, "Import or subscribe to a calendar in Outlook.com or Outlook on the web" (<https://support.microsoft.com/en-us/office/import-or-subscribe-to-a-calendar-in-outlook-com-or-outlook-on-the-web-cff1429c-5af6-41ec-a5b4-74f2c278e98c>): updates "should happen approximately every 3 hours" and "can take more than 24 hours".
-- Apple Calendar: the refresh interval of a subscribed calendar is chosen by the user on the Mac (**to verify**; Apple's page didn't load for this plan).
+### 12.11 Sources
+- RFC 5545, *iCalendar* (<https://www.rfc-editor.org/rfc/rfc5545>), read 2026-12-14: §3.1 content lines (CRLF, fold at 75 octets), §3.2.19 `TZID` (a `VTIMEZONE` is required for each `TZID` used), §3.3.5 date-time forms (UTC with `Z`; no `TZID` with it; local time without `TZID` is "floating"; invalid and ambiguous local times), §3.3.11 TEXT (escaping, no control characters except HTAB), §3.6.1 all-day events with exclusive `DTEND` (`VALUE=DATE`), §3.8.2.2 `DTEND`, §3.8.4.7 `UID`, §3.8.7.2 `DTSTAMP` (meaning with and without `METHOD`).
+- RFC 7986, *New Properties for iCalendar* (<https://www.rfc-editor.org/rfc/rfc7986>), read 2026-12-14: §5.1 `NAME`, §5.7 `REFRESH-INTERVAL`.
+- Microsoft Learn, "Build and test apps with the Azure SQL Database free tier" (<https://learn.microsoft.com/en-us/azure/azure-sql/database/free-offer>), read 2026-12-15: "100,000 vCore seconds, 32 GB of data, and 32 GB of backup storage free per month"; "automatically pause after 15 minutes of inactivity. The auto-pause delay is fixed and can't be changed".
+- Google Calendar template link: Google has no official page. Community reference *add-event-to-calendar-docs*, `services/google.md` (<https://github.com/InteractionDesignFoundation/add-event-to-calendar-docs/blob/main/services/google.md>), "Last check: 2026-08-19" against the live editor, read 2026-12-14: `action=TEMPLATE`, `text`, `dates` (all-day `YYYYMMDD/YYYYMMDD` with the next day as end; local times without `Z` use the zone; `Z` on both = UTC), `ctz`, `details`, `location`; `render` URL recommended (works on Android).
+- Google Calendar Help, "Subscribe to someone else's calendar" (<https://support.google.com/calendar/answer/37100>), read 2026-12-14: adding by URL ("Other calendars → Add other calendars → From URL"). **No refresh interval is stated**; 12 to 24 hours is commonly reported (**to verify**).
+- Microsoft Support, "Import or subscribe to a calendar in Outlook.com or Outlook on the web" (<https://support.microsoft.com/en-us/office/import-or-subscribe-to-a-calendar-in-outlook-com-or-outlook-on-the-web-cff1429c-5af6-41ec-a5b4-74f2c278e98c>), read 2026-12-14 and 2026-12-15: Outlook.com updates "should happen approximately every 3 hours"; Outlook on the web (work or school account) "approximately every 6 hours"; both "can take more than 24 hours".
+- Apple Calendar: the refresh interval of a subscribed calendar is chosen by the user on the Mac, down to every 5 or 15 minutes (**to verify**; Apple's page didn't load for this plan).

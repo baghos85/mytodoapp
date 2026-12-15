@@ -56,6 +56,8 @@ export function makeTask(overrides: Partial<TaskDto> = {}): TaskDto {
     completedAt: null,
     createdAt: `2026-11-20T09:00:${String(number % 60).padStart(2, '0')}Z`,
     updatedAt: '2026-11-20T09:00:00Z',
+    dueTime: null,
+    durationMinutes: null,
     ...overrides,
   };
 }
@@ -167,6 +169,8 @@ export function stubTaskApi(initial: TaskDto[], options: TaskApiOptions = {}) {
         notes: request.notes ?? null,
         dueDate: request.dueDate ?? null,
         priority: request.priority ?? 'medium',
+        dueTime: request.dueTime ?? null,
+        durationMinutes: request.durationMinutes ?? null,
         createdAt: NOW.toISOString(),
       });
       tasks.push(task);

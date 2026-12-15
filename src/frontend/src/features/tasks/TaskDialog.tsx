@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../../shared/api/errors';
 import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus';
-import { isDateOnly, type DateOnly } from '../../shared/lib/dates';
+import { isDateOnly, isTimeOnly, type DateOnly } from '../../shared/lib/dates';
 import { focusPageHeading } from '../../shared/lib/focus';
 import { Button } from '../../shared/ui/Button';
 import { Dialog } from '../../shared/ui/Dialog';
@@ -15,6 +15,7 @@ import { GoogleCalendarLink } from './GoogleCalendarLink';
 import { useCreateTask, useDeleteTask, useUpdateTask } from './hooks';
 import { OFFLINE_TASKS_MESSAGE, PRIORITY_LABELS, taskErrorMessage } from './messages';
 import styles from './TaskDialog.module.css';
+import { DEFAULT_DURATION_MINUTES, durationOptions, formatDurationShort } from './taskTime';
 import { TASK_PRIORITIES, type TaskDto, type TaskPriority } from './types';
 import { NOTES_MAX_LENGTH, TITLE_MAX_LENGTH } from './validation';
 
@@ -22,10 +23,22 @@ import { NOTES_MAX_LENGTH, TITLE_MAX_LENGTH } from './validation';
 const MIN_DUE_DATE = '2000-01-01';
 const MAX_DUE_DATE = '2099-12-31';
 
-type Field = 'title' | 'notes' | 'dueDate' | 'priority' | 'listId';
+type Field = 'title' | 'notes' | 'dueDate' | 'dueTime' | 'durationMinutes' | 'priority' | 'listId';
 type FormErrors = Partial<Record<Field | 'form', string>>;
 
-const FIELDS: readonly Field[] = ['title', 'notes', 'dueDate', 'priority', 'listId'];
+const FIELDS: readonly Field[] = [
+  'title',
+  'notes',
+  'dueDate',
+  'dueTime',
+  'durationMinutes',
+  'priority',
+  'listId',
+];
+
+/** Why Time / Duration are disabled (SPEC 6.3): a time needs a date, a duration needs a time. */
+const TIME_NEEDS_DATE = 'Add a due date to set a time.';
+const DURATION_NEEDS_TIME = 'Add a time to set a duration.';
 
 function isField(key: string): key is Field {
   return (FIELDS as readonly string[]).includes(key);
@@ -46,11 +59,15 @@ function serverErrors(error: unknown): FormErrors {
   return { form: taskErrorMessage(error) };
 }
 
-function validate(title: string, dueDate: string): FormErrors {
+function validate(title: string, dueDate: string, dueTime: string): FormErrors {
   const errors: FormErrors = {};
   if (!title.trim()) errors.title = 'Enter a title.';
   if (dueDate && (!isDateOnly(dueDate) || dueDate < MIN_DUE_DATE || dueDate > MAX_DUE_DATE)) {
     errors.dueDate = 'Choose a date between 1 January 2000 and 31 December 2099.';
+  }
+  // Native time inputs always give `HH:mm`; a browser without one falls back to a text input.
+  if (dueDate && dueTime && !isTimeOnly(dueTime)) {
+    errors.dueTime = 'Enter the time as HH:mm (24-hour), e.g. 09:30.';
   }
   return errors;
 }
@@ -118,6 +135,7 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
   const offlineId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
   const dueDateRef = useRef<HTMLInputElement>(null);
+  const dueTimeRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLSelectElement>(null);
 
   const [title, setTitle] = useState(task?.title ?? '');
@@ -125,6 +143,17 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
   const [dueDate, setDueDate] = useState<string>(
     task ? (task.dueDate ?? '') : (defaultDueDate ?? ''),
   );
+  const [dueTime, setDueTime] = useState(task?.dueTime ?? '');
+  // The select's value: minutes as text, '' = none.
+  const [duration, setDuration] = useState(
+    task?.durationMinutes != null ? String(task.durationMinutes) : '',
+  );
+  // A browser's date or time input is empty while one of its parts is being retyped. What that hid
+  // comes back when the input is complete again; the Clear buttons forget it (SPEC 6.3).
+  const hiddenByDate = useRef({ dueTime: '', duration: '' });
+  // The duration hidden while the time was emptied ('' = None); `null` = the time was not emptied
+  // by retyping, so a new time preselects the default.
+  const hiddenByTime = useRef<string | null>(null);
   const [priority, setPriority] = useState<TaskPriority>(task?.priority ?? 'medium');
   const [listId, setListId] = useState(task?.listId ?? defaultListId ?? '');
   const [errors, setErrors] = useState<FormErrors>({});
@@ -139,10 +168,50 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
   const selectedListExists = listItems.some((list) => list.id === selectedListId);
   const saving = createTask.isPending || updateTask.isPending;
 
+  /** Clearing the date clears time and duration (SPEC 6.3). */
+  const changeDueDate = (value: string) => {
+    if (!value) {
+      if (dueTime) hiddenByDate.current = { dueTime, duration };
+      setDueTime('');
+      setDuration('');
+    } else if (!dueDate) {
+      setDueTime(hiddenByDate.current.dueTime);
+      setDuration(hiddenByDate.current.duration);
+      hiddenByDate.current = { dueTime: '', duration: '' };
+    }
+    setDueDate(value);
+  };
+
+  const clearDueDate = () => {
+    hiddenByDate.current = { dueTime: '', duration: '' };
+    hiddenByTime.current = null;
+    setDueDate('');
+    setDueTime('');
+    setDuration('');
+  };
+
+  /** Clearing the time clears the duration; a new time without a duration preselects 30 min (SPEC 6.3). */
+  const changeDueTime = (value: string) => {
+    if (!value) {
+      if (dueTime) hiddenByTime.current = duration;
+      setDuration('');
+    } else if (!dueTime) {
+      setDuration(hiddenByTime.current ?? String(DEFAULT_DURATION_MINUTES));
+      hiddenByTime.current = null;
+    }
+    setDueTime(value);
+  };
+
+  const clearDueTime = () => {
+    hiddenByTime.current = null;
+    setDueTime('');
+    setDuration('');
+  };
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!online || saving) return;
-    const clientErrors = validate(title, dueDate);
+    const clientErrors = validate(title, dueDate, dueTime);
     // Only if the lists loaded: after a failed load the list may still exist, so the server decides.
     const listMissing = lists.isSuccess && !selectedListExists;
     setErrors(clientErrors);
@@ -152,6 +221,7 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
     const firstInvalid =
       (clientErrors.title && titleRef) ||
       (clientErrors.dueDate && dueDateRef) ||
+      (clientErrors.dueTime && dueTimeRef) ||
       (listMissing && listRef);
     if (firstInvalid) {
       firstInvalid.current?.focus();
@@ -159,11 +229,16 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
     }
     if (!selectedListId) return;
 
+    // Time and duration are always sent, also as `null`: a save never relies on "missing = keep the
+    // stored value" (SPEC 4.6, endpoint 13), so what the dialog shows is what is saved.
+    const time = dueDate && dueTime ? dueTime : null;
     const fields = {
       title: title.trim(),
       notes: notes.trim() ? notes : null,
       dueDate: dueDate || null,
       priority,
+      dueTime: time,
+      durationMinutes: time && duration ? Number(duration) : null,
     };
     const onError = (error: unknown) => setErrors(serverErrors(error));
     if (task) {
@@ -244,18 +319,56 @@ function TaskForm({ task, defaultDueDate, defaultListId, onDone }: TaskFormProps
             min={MIN_DUE_DATE}
             max={MAX_DUE_DATE}
             value={dueDate}
-            onChange={(e) => setDueDate(e.target.value)}
+            onChange={(e) => changeDueDate(e.target.value)}
             error={errors.dueDate}
           />
           <Button
             variant="secondary"
             className={styles.clearDate}
             disabled={!dueDate}
-            onClick={() => setDueDate('')}
+            onClick={clearDueDate}
           >
             Clear date
           </Button>
         </div>
+        <div className={styles.dateRow}>
+          <TextField
+            ref={dueTimeRef}
+            className={styles.dateField}
+            label="Time (optional)"
+            type="time"
+            name="dueTime"
+            value={dueTime}
+            onChange={(e) => changeDueTime(e.target.value)}
+            disabled={!dueDate}
+            hint={dueDate ? undefined : TIME_NEEDS_DATE}
+            error={errors.dueTime}
+          />
+          <Button
+            variant="secondary"
+            className={styles.clearDate}
+            disabled={!dueTime}
+            onClick={clearDueTime}
+          >
+            Clear time
+          </Button>
+        </div>
+        <SelectField
+          label="Duration"
+          name="durationMinutes"
+          value={duration}
+          onChange={(e) => setDuration(e.target.value)}
+          disabled={!dueTime}
+          hint={dueTime ? undefined : DURATION_NEEDS_TIME}
+          error={errors.durationMinutes}
+        >
+          <option value="">None</option>
+          {durationOptions(task?.durationMinutes ?? null).map((minutes) => (
+            <option key={minutes} value={String(minutes)}>
+              {formatDurationShort(minutes)}
+            </option>
+          ))}
+        </SelectField>
         <SelectField
           label="Priority"
           name="priority"

@@ -34,6 +34,28 @@ describe('compareOpenTasks', () => {
       'none',
     ]);
   });
+
+  it('compareOpenTasks_TimedAndUntimedOnOneDate_TimedFirstByTimeThenPriority', () => {
+    const tasks = [
+      makeTask({ title: 'untimed-high', priority: 'high' }),
+      makeTask({ title: 'late-low', dueTime: '17:00', priority: 'low' }),
+      makeTask({ title: 'early', dueTime: '09:30', durationMinutes: 60 }),
+      makeTask({ title: 'untimed-low', priority: 'low' }),
+      makeTask({ title: 'tomorrow-early', dueDate: '2026-11-29', dueTime: '06:00' }),
+      makeTask({ title: 'late-high', dueTime: '17:00', priority: 'high' }),
+      makeTask({ title: 'midnight', dueTime: '00:00' }),
+    ];
+
+    expect(tasks.sort(compareOpenTasks).map((t) => t.title)).toEqual([
+      'midnight',
+      'early',
+      'late-high',
+      'late-low',
+      'untimed-high',
+      'untimed-low',
+      'tomorrow-early',
+    ]);
+  });
 });
 
 describe('withTaskState', () => {
@@ -47,6 +69,20 @@ describe('withTaskState', () => {
     const next = withTaskState(today, collection(a, b), toCompletionState(a, true, NOW));
 
     expect(titles(next)).toEqual(['b']);
+  });
+
+  it('withTaskState_UncompletedTimedTask_InsertsItBeforeUntimedTasksByTime', () => {
+    const early = makeTask({ title: 'early', dueTime: '08:00' });
+    const untimed = makeTask({ title: 'untimed', priority: 'high' });
+    const back = makeTask({ title: 'back', dueTime: '12:30', isCompleted: true });
+
+    const next = withTaskState(
+      today,
+      collection(early, untimed),
+      toCompletionState(back, false, NOW),
+    );
+
+    expect(titles(next)).toEqual(['early', 'back', 'untimed']);
   });
 
   it('withTaskState_UncompletedTaskDueToday_InsertsItInSortOrder', () => {

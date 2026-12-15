@@ -128,3 +128,27 @@ export function formatRelativeTime(
   }
   return format.format(0, 'second');
 }
+
+/** A local wall-clock time as 24-hour `HH:mm`, without a time zone (SPEC 4.2, ADR-037). */
+export type TimeOnly = string;
+
+const TIME_ONLY = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+/** `true` if `value` is a 24-hour `HH:mm` time (00:00 to 23:59, two digits each, no seconds). */
+export function isTimeOnly(value: string): boolean {
+  return TIME_ONLY.test(value);
+}
+
+/**
+ * Formats an `HH:mm` wall-clock time in the browser locale (or `locale`), e.g. "09:30" or "9:30 AM".
+ * Built from the string and formatted in UTC, so neither the device time zone nor DST can shift it.
+ * Throws `RangeError` if invalid.
+ */
+export function formatTimeOnly(value: TimeOnly, locale?: string): string {
+  const match = TIME_ONLY.exec(value);
+  if (!match) throw new RangeError(`Invalid time-only value: "${value}"`);
+  // `timeStyle: 'short'` = the locale's usual hour and minute form, e.g. "09:30" (en-GB), "9:30 AM" (en-US).
+  return new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone: 'UTC' }).format(
+    new Date(Date.UTC(2000, 0, 1, Number(match[1]), Number(match[2]))),
+  );
+}

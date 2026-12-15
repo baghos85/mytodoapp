@@ -149,6 +149,8 @@ describe('TaskDialog', () => {
       notes: 'Bring card',
       dueDate: '2026-11-29',
       priority: 'high',
+      dueTime: null,
+      durationMinutes: null,
     });
     expect(opener).toHaveFocus();
     const tomorrow = await screen.findByRole('region', { name: 'Tomorrow' });
@@ -265,6 +267,8 @@ describe('TaskDialog', () => {
       dueDate: null,
       priority: 'low',
       listId: workList.id,
+      dueTime: null,
+      durationMinutes: null,
     });
     // Without a due date the task left Upcoming, so focus goes to the page heading, not <body>.
     expect(await screen.findByText('No upcoming tasks.')).toBeInTheDocument();

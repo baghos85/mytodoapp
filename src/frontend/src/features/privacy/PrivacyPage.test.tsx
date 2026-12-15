@@ -46,7 +46,10 @@ describe('PrivacyPage', () => {
   it.each([
     ['what is stored', /Your email address/],
     ['password hash only', /A hash of your password\. Your password itself is never stored\./],
-    ['lists and tasks', /list names, task titles, notes, due dates, priorities/],
+    [
+      'lists and tasks',
+      /list names, task titles, notes, due dates, due times and durations, priorities/,
+    ],
     ['cookie', /strictly necessary\. There are no\s+tracking or analytics cookies/],
     ['why', /not sold or used for\s+advertising or analytics/],
     [

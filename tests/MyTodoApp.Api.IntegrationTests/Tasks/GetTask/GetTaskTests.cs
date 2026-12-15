@@ -21,8 +21,13 @@ public sealed class GetTaskTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var json = await TasksApi.ReadJsonAsync(response);
         Assert.Equal(
-            ["id", "listId", "listName", "title", "notes", "dueDate", "priority", "isCompleted", "completedAt", "createdAt", "updatedAt"],
+            [
+                "id", "listId", "listName", "title", "notes", "dueDate", "priority", "isCompleted", "completedAt", "createdAt",
+                "updatedAt", "dueTime", "durationMinutes",
+            ],
             json.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, json.GetProperty("dueTime").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, json.GetProperty("durationMinutes").ValueKind);
         Assert.Equal(created.Id.ToString(), json.GetProperty("id").GetString());
         Assert.Equal(list.Id.ToString(), json.GetProperty("listId").GetString());
         Assert.Equal("Work", json.GetProperty("listName").GetString());

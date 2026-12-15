@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using MyTodoApp.Api.Tasks.Common;
 using MyTodoApp.Application.Common;
 using MyTodoApp.Application.Tasks.UpdateTask;
+using MyTodoApp.Domain.Common;
 using MyTodoApp.Domain.Tasks;
 
 namespace MyTodoApp.Api.Tasks.UpdateTask;
@@ -31,7 +32,9 @@ public static class UpdateTaskEndpoint
             request.Notes,
             TaskFieldValidation.ParseDueDate(request.DueDate),
             TaskFieldValidation.ParsePriority(request.Priority, TaskPriority.Medium),
-            request.ListId!.Value);
+            request.ListId!.Value,
+            request.HasDueTime ? Optional<TimeOnly?>.Of(TaskFieldValidation.ParseDueTime(request.DueTime)) : default,
+            request.HasDurationMinutes ? Optional<int?>.Of(request.DurationMinutes) : default);
 
         await handler.HandleAsync(command, ct);
         return TypedResults.NoContent();

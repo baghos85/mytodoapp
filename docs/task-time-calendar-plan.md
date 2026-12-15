@@ -1,6 +1,6 @@
 # Plan: task times, durations and "Add to Google Calendar"
 
-> **Status: plan only, 2026-12-14 (revised 2026-12-15 after the owner's decision).** Nothing is built and **no issues exist until the owner approves this plan** and answers the open questions. The contract is in [SPEC §12](SPEC.md#12-planned-task-times-durations-and-add-to-google-calendar-not-built), the decision in [ADR-037](DECISIONS.md) (Proposed).
+> **Status: approved by the owner 2026-12-15 (all recommendations; answers below).** Issues #159 to #165. Built so far: the backend (#160). The contract is in [SPEC §12](SPEC.md#12-task-times-durations-and-add-to-google-calendar-partly-built) and the sections it points to, the decision in [ADR-037](DECISIONS.md) (Accepted).
 
 ## Goal
 
@@ -12,6 +12,17 @@ Tasks get an optional **time** and **duration**, so they can be real time blocks
 - 2026-12-14: the assistant can set/change date, time, duration: the **owner** writes the tools, in a separate issue. Agents write everything else.
 - **2026-12-15: Google button only, no calendar feed for now.** A subscribable ICS link was planned and reviewed in the earlier commits of PR #158; the owner deferred it because of the secret-link risk, the polling cost (up to about $33.50 a month when a calendar polls every 5 minutes; about $0 for hours-long polling) and the extra storage account, role, package, anonymous endpoint and write rules. ADR-037 summarises what a future version would need.
 
+## Owner answers (2026-12-15)
+
+All recommendations:
+- **Q1 (a):** wall-clock `TimeOnly`, no time zone stored.
+- **Q2 (a):** duration `null` when not given; the Google button uses 30 minutes; the dialog preselects 30 minutes.
+- **Q3 (a):** within a day, timed tasks first (by time), then untimed.
+- **Q12 (a):** in `PUT /tasks/{id}` a missing `dueTime` / `durationMinutes` keeps the stored value, an explicit `null` clears it, and clears cascade to missing dependent fields. Built in #160.
+- **Q9:** not needed (follows from Q12 (a)); `TaskTools` is unchanged until the owner's issue #163.
+- **Q10 (a):** no times in `create_tasks`.
+- **Q11 (a):** no notes in the Google link.
+
 ## The main choices, in plain words
 
 | Question | Recommendation | Why |
@@ -22,7 +33,7 @@ Tasks get an optional **time** and **duration**, so they can be real time blocks
 | Order within a day? | **Timed first** (by time), then untimed. | The more specific first, like "no due date last" today. |
 | What goes to Google? | Title, date, time and duration; **no notes**. Only when the user presses the button. | Private text stays with us. |
 
-## Open questions (owner): options and a recommendation each
+## Open questions (owner): options and a recommendation each (answered 2026-12-15, see above)
 
 **Q1. Storing the time.** (a) wall-clock `TimeOnly`, no zone stored; (b) UTC instant; (c) wall-clock + a zone per task or per user. **Recommended: (a).** (b) changes the shown time after travel or DST and can move a task to another date. (c) was needed only for the calendar feed (a calendar server fetches without a browser); without the feed nothing uses a stored zone, so it isn't worth storing. When built, the `CLAUDE.md` line "Store times as UTC" needs your small edit (instants UTC; due dates and times wall-clock).
 

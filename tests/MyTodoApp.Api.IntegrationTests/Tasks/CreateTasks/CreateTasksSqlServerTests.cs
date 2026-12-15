@@ -19,7 +19,7 @@ namespace MyTodoApp.Api.IntegrationTests.Tasks.CreateTasks;
 /// <summary>
 /// CreateTasks (no endpoint; the assistant's batch create) on real SQL Server through the real registrations: all
 /// tasks or none are saved, also when the list is deleted on another device before the insert or the last of several
-/// INSERT commands fails (the transaction rolls back the earlier ones), and other users' lists are not visible.
+/// INSERT commands fails (a 409 with the earlier ones rolled back), and other users' lists are not visible.
 /// </summary>
 public sealed class CreateTasksSqlServerTests(ApiFactory factory) : IClassFixture<ApiFactory>
 {
@@ -59,9 +59,11 @@ public sealed class CreateTasksSqlServerTests(ApiFactory factory) : IClassFixtur
         Assert.False(await ListExistsAsync(listId));
     }
 
-    // One INSERT command per task, so the earlier tasks are already in the database when the last INSERT fails: only
-    // the transaction can remove them. A list delete on another device cannot cause this failure (its foreign key check
-    // waits for the locks on the rows inserted so far), so the last INSERT points to a list that does not exist.
+    // One INSERT command per task, so the earlier tasks are already in the database when the last INSERT fails. EF's
+    // own SaveChanges transaction would roll them back too; the explicit ExecuteInTransactionAsync transaction is what
+    // makes the failure a 409 instead of a 404, so this test fails if either is removed. A list delete on another
+    // device cannot cause this failure (its foreign key check waits for the locks on the rows inserted so far), so the
+    // last INSERT points to a list that does not exist.
     [Fact]
     public async Task HandleAsync_OneInsertPerTaskAndTheLastIsRejected_RollsBackTheEarlierInserts()
     {

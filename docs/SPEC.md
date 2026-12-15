@@ -1,6 +1,6 @@
 # MyTodoApp: Specification
 
-> **Status:** v1, written by the architect agent (setup step 4.1); owner answers to the open questions applied 2026-11-27. Architecture (section 10) added in step 4.2. **Approved by the owner (step 4.3, 2026-11-27)**; second-round answers applied (section 9). Updated 2026-11-29 where the implementation is the better truth (4.1 enum casing, 5.4 tie-breaker, 10.3), with new open questions in section 9. Owner answers of 2026-11-30 applied (section 9: `completedTaskCount` in 4.2, 6.3; navigation after deleting a list) and v2 candidates noted in section 8. 2026-12-01: section 11 plans the v2 AI assistant (in sections 1 to 10 only this line and the v2 candidate note in section 8 changed). 2026-12-14: the assistant is built and switched on for the owner only (11.11, #150); privacy facts verified (11.15). 2026-12-14/15: section 12 plans task times, durations and an "Add to Google Calendar" button; 2026-12-15: the owner approved it (all recommendations, ADR-037 Accepted) and the backend part is built (#160: 3.3, 4.2, 4.6 (11) and (13), 5.1, 5.3 to 5.5). 2026-12-14: section 8 points to the mobile and subscription plan.
+> **Status:** v1, written by the architect agent (setup step 4.1); owner answers to the open questions applied 2026-11-27. Architecture (section 10) added in step 4.2. **Approved by the owner (step 4.3, 2026-11-27)**; second-round answers applied (section 9). Updated 2026-11-29 where the implementation is the better truth (4.1 enum casing, 5.4 tie-breaker, 10.3), with new open questions in section 9. Owner answers of 2026-11-30 applied (section 9: `completedTaskCount` in 4.2, 6.3; navigation after deleting a list) and v2 candidates noted in section 8. 2026-12-01: section 11 plans the v2 AI assistant (in sections 1 to 10 only this line and the v2 candidate note in section 8 changed). 2026-12-14: the assistant is built and switched on for the owner only (11.11, #150); privacy facts verified (11.15). 2026-12-14/15: section 12 plans task times, durations and an "Add to Google Calendar" button; 2026-12-15: the owner approved it (all recommendations, ADR-037 Accepted) and the backend part is built (#160: 3.3, 4.2, 4.6 (11) and (13), 5.1, 5.3 to 5.5). 2026-12-14: section 8 points to the mobile and subscription plan. 2026-12-15: the all-day "Add to Google Calendar" link is built (#159) and moved from section 12 into 2.3 (G1), 6.3 and 7.8.
 > This file is the single source of truth for *what* we build. Frontend and backend agents build against the API contract below, so keep it precise.
 
 ## 1. Overview
@@ -40,6 +40,7 @@ IDs (e.g. `A1`) are used to reference stories from GitHub issues. Everything in 
 | T4 | As a user, I can mark a task as done and undo that (mark as not done). |
 | T5 | As a user, I can delete a task after confirming. |
 | T6 | As a user, I can see at a glance a task's priority, due date and whether it is overdue. |
+| G1 | As a user, I can press **"Add to Google Calendar"** on a task with a due date; Google Calendar opens with an all-day event filled in, and I press Save. It is a copy: later changes to the task don't reach it (6.3, ADR-037). |
 
 ### 2.4 Filters (smart views)
 | ID | User story |
@@ -422,6 +423,7 @@ Where validation lives: format/length rules are DataAnnotations (plus `IValidata
 - **How to delete your account:** Account page → "Delete my account" → confirm with your password. Deletion is immediate and permanent.
 - Data export is not available yet.
 - **AI assistant (only if you use it):** the section of 11.15, without bracketed parts and the sentences they qualify.
+- **Add to Google Calendar:** "**Add to Google Calendar** sends that task's title and date to Google when you press it; the event in Google is a copy that we don't change or delete, under Google's terms. Nothing is sent to Google unless you press it."
 
 **Today (`/today`)**: two sections, "Overdue" (only if not empty) and "Today". Each task row: completion checkbox, title, priority indicator (icon + text label, not colour only), list name, and due-date label for overdue tasks. Inline **quick add** at the top (title + Enter) creates the task in the **Inbox** with `dueDate = today`. Empty state: "Nothing due today. Enjoy your day!"
 
@@ -434,6 +436,14 @@ Where validation lives: format/length rules are DataAnnotations (plus `IValidata
 **List (`/lists/:listId`)**: list name as the heading; menu with "Rename" and "Delete" (both hidden for the Inbox). Inline quick add (title + Enter, no due date, Medium priority). Open tasks sorted per 5.4, then a collapsed "Completed (n)" section that loads `status=completed` when expanded. `n` is the list's `completedTaskCount` (4.2), so it is known before expanding and always exact (also `0`); when the expanded response is `truncated`, the section shows the first 500 tasks and "Showing the 500 most recently completed tasks." (§9 Q1). Empty state: "No tasks in this list. Add one above." `404` → "This list doesn't exist." with a link to `/today`.
 
 **Task dialog (create/edit)**: fields: title (required), notes (multi-line), due date (native date input, can be cleared), priority (Low/Medium/High, default Medium), list (select, default current list or Inbox). If the chosen list was deleted on another device, the select shows a disabled "Unavailable" option as chosen (the task is never moved silently); Save then shows "Choose another list." at the field, focuses it (or an earlier invalid field), saves nothing and refetches the lists. The message disappears when another list is chosen or the refetch shows that the list exists. Save is blocked like this only if the latest load of the lists succeeded; otherwise the server decides. Edit mode also has "Delete" (with confirmation). Save is disabled while submitting. Server `400` errors are shown at the field. Opened by clicking a task row or "Add task"; closes with Esc or Cancel, and returns focus to the element that opened it.
+
+**Add to Google Calendar** (edit mode of the task dialog, ADR-037): a link **"Add to Google Calendar"** below the dialog's buttons, shown only when the **saved** task has a due date (unsaved edits in the dialog are not used). It opens Google Calendar in a new tab (`target="_blank" rel="noopener noreferrer"`); its accessible name is "Add to Google Calendar (opens in a new tab)" and its description (help text below it) is "Adds a copy to Google Calendar. Later changes to this task don't update it." It stays enabled offline, because it changes none of our data (the new tab simply fails to load). The link is built in `features/tasks/` for an **all-day** event:
+```
+https://calendar.google.com/calendar/render?action=TEMPLATE&text=<title>&dates=20261215/20261216&ctz=<browser zone>
+```
+- Parameters: `action=TEMPLATE`, `text` (the title), `dates` (`YYYYMMDD/YYYYMMDD`: the due date and the **next day**, because the end is exclusive, RFC 5545 §3.6.1), `ctz` (the browser's IANA zone, the same value as `timeZone` in 4.7). All values URL-encoded with `URLSearchParams`. No `details` (**no notes**, owner decision), no `location`.
+- **Google does not document this link**; the parameters come from a community reference checked against the live editor (12.10). A frontend unit test pins the format; the PR checks it by hand in a browser on desktop and Android.
+- No backend change and no CSP change: it is a navigation to another site, not a request from the page.
 
 **New / rename list dialog**: name field (required, max 100). `409` shown at the field ("A list with this name already exists."). After creation, navigate to the new list. After deleting a list, navigate to `/lists` (§9 Q2).
 
@@ -515,13 +525,14 @@ Latest two major versions of Chrome, Edge, Firefox and Safari (macOS and iOS/iPa
 - Data is stored only in Azure, EU region France Central (Azure SQL, Log Analytics), including the stored chat and assistant usage. Exception for assistant users: their messages and the tasks it looks up are sent to Claude through Microsoft Foundry (Sweden Central, Global Standard), where processing may take place outside the EU; the provider may keep flagged content and operational data (ADR-032, 11.15).
 - Data minimisation: only email, password hash (plus Identity's security fields) and the user's own lists and tasks (plus, for assistant users, the last 25 turns and monthly usage, 11.3). No analytics, tracking or third-party scripts. Shared with no one, except the AI provider for assistant users (11.15).
 - Right to erasure: self-service account deletion (A6, endpoint 21), effective immediately in the live database. Backups are deleted automatically within **about 14 days**: point-in-time restore (PITR) retention is **7 days**, and Azure keeps the backup files needed for that window for up to a week longer (Azure SQL automated backups, "Backup storage consumption"). The technical setting stays **7-day PITR** (fixed by the free offer, 10.1); the privacy notice (6.3) states "within about 14 days". If PITR retention ever changes, update the privacy notice in the same PR (ADR-014).
+- "Add to Google Calendar" (6.3): only when the user presses it, the user's browser opens Google Calendar with that task's title and date in the link; the app sends nothing to Google itself, and the event in Google is a copy under Google's terms. The privacy page (6.3) says so.
 - Right to be informed: the public `/privacy` page (6.3).
 - Logs contain no email addresses or task/list content (7.7) and are kept for 30 days (Log Analytics retention, 10.11), as stated in the privacy notice.
 
 ## 8. Out of scope (v1)
 - Search; dark mode / themes; localisation (English only).
 - Sharing lists or tasks, collaboration, multiple users per list.
-- Reminders, notifications (push or email), recurring tasks, subtasks, attachments, tags/labels, task due **times** (since 2026-12-15 **approved** with durations and an "Add to Google Calendar" button in section 12, ADR-037; the backend part is built, #160). A subscribable calendar feed (ICS link) is **deferred** by the owner (2026-12-15, ADR-037).
+- Reminders, notifications (push or email), recurring tasks, subtasks, attachments, tags/labels, task due **times** (since 2026-12-15 **approved** with durations and an "Add to Google Calendar" button in section 12, ADR-037; the backend part is built, #160, and the all-day "Add to Google Calendar" link, #159, 6.3). A subscribable calendar feed (ICS link) is **deferred** by the owner (2026-12-15, ADR-037).
 - Manual drag-and-drop ordering of tasks or lists; custom sort options.
 - Email confirmation, password reset / forgot password, change password, change email, two-factor authentication, external logins (Google, Microsoft...), "remember me" toggle.
 - Data export (GDPR data portability): planned as a future item.
@@ -1230,7 +1241,7 @@ Changes in issue 9, **before** anyone is allowed; **step 11 checks that no brack
 
 ## 12. Task times, durations and "Add to Google Calendar" (partly built)
 
-> **Status: approved by the owner 2026-12-15 (all recommendations of `docs/task-time-calendar-plan.md`); issues #159 to #165.** Decision: ADR-037 (**Accepted**). **Built:** the backend (#160), moved into 3.3, 4.2, 4.6 (11) and (13), 5.1 and 5.3 to 5.5. Until a part is built, sections 1 to 11 describe the app as it is. Each implementing PR moves its part into the sections it changes (6.3, 7.8, 10.8, 11.6, 11.15) and marks it as built here.
+> **Status: approved by the owner 2026-12-15 (all recommendations of `docs/task-time-calendar-plan.md`); issues #159 to #165.** Decision: ADR-037 (**Accepted**). **Built:** the backend (#160), moved into 3.3, 4.2, 4.6 (11) and (13), 5.1 and 5.3 to 5.5; the **all-day** "Add to Google Calendar" link and its privacy sentence (#159), moved into 2.3 (G1), 6.3 and 7.8. Still planned: times and durations in the UI and the timed link (#161, #162). Until a part is built, sections 1 to 11 describe the app as it is. Each implementing PR moves its part into the sections it changes (6.3, 7.8, 10.8, 11.6, 11.15) and marks it as built here.
 > Owner decisions: optional **time and duration**, a time needs a date (2026-12-14); the assistant can set date, time and duration, with tool changes written by the owner (ADR-031); calendars only through an **"Add to Google Calendar"** button, **no subscribable calendar feed for now** (2026-12-15, ADR-037 explains why).
 
 ### 12.1 User stories
@@ -1253,6 +1264,8 @@ Moved to 5.5 (validation and messages), 5.1 and 5.3 (Today, Upcoming and Overdue
 Moved to 4.2 (`TaskDto.dueTime` as `"HH:mm"`, `durationMinutes`), 4.6 (11) and 4.6 (13): missing = keep, explicit `null` = clear, clears cascade to missing dependent fields (owner, Q12 (a)). `CreateTasks` (#153, no endpoint) is unchanged: no time for batches *(Q10)*. No new endpoints.
 
 ### 12.5 "Add to Google Calendar" link (frontend only)
+> **All-day part built** (#159): see 6.3 (task dialog). Still planned here: the timed `dates` form and `ctz` handling for times (#162).
+
 Built in `features/tasks/` from the **saved** task (not unsaved edits in the dialog), opened with `target="_blank" rel="noopener noreferrer"`:
 ```
 https://calendar.google.com/calendar/render?action=TEMPLATE
@@ -1268,13 +1281,13 @@ https://calendar.google.com/calendar/render?action=TEMPLATE
 
 ### 12.6 UI
 - **Task dialog** (6.3): after "Due date", a **Time** field (native `<input type="time">`, label "Time (optional)") and a **Duration** select (label "Duration"): 15 min, 30 min, 45 min, 1 h, 1 h 30 min, 2 h, 3 h, 4 h, 6 h, 8 h, 12 h, 24 h, plus the task's own value if it is another one (e.g. 25 min set by the assistant). Time is disabled while there is no date, Duration while there is no time (each with a visible reason via `aria-describedby`). Choosing a time when Duration is empty preselects **30 min** *(Q2)*. Clearing the date clears time and duration; clearing the time clears the duration. The dialog always sends both properties on save. Server `400`s show at the field.
-- **Edit mode** of the dialog: a link-styled button **"Add to Google Calendar"** (opens in a new tab; accessible name includes "opens in a new tab"), shown when the saved task has a due date. It stays enabled offline, because it changes none of our data (the new tab simply fails to load).
+- **Edit mode** of the dialog (**built for all-day events**, #159, see 6.3): a link-styled button **"Add to Google Calendar"** (opens in a new tab; accessible name includes "opens in a new tab"), shown when the saved task has a due date. It stays enabled offline, because it changes none of our data (the new tab simply fails to load).
 - **Task rows** (Today, Upcoming, lists): a timed task shows its time, and the duration if given, e.g. "09:30 · 1 h", formatted in the browser locale (`Intl.DateTimeFormat` with `hour`/`minute`, built from the string, never `new Date('YYYY-MM-DD...')`, 10.8). Accessible text: "at 09:30 for 1 hour".
 - **Offline cache** (7.5): a cached task without `dueTime`/`durationMinutes` (an older response, up to 7 days) is read as `null`.
 
 ### 12.7 Privacy
 - The privacy page (6.3) "What is stored" adds "due times and durations".
-- New sentence (ships with the all-day button, plan issue 1, before times exist; issue 4 adds "and time"): "**Add to Google Calendar** sends that task's title, date and time to Google when you press it; the event in Google is a copy that we don't change or delete, under Google's terms." Nothing is sent to Google unless the user presses it.
+- New sentence (**built** with the all-day button, #159, without "and time": see 6.3 and 7.8; #162 adds "and time"): "**Add to Google Calendar** sends that task's title, date and time to Google when you press it; the event in Google is a copy that we don't change or delete, under Google's terms." Nothing is sent to Google unless the user presses it.
 - 11.15 (assistant): "due dates" becomes "due dates and times" when the tools return times (owner issue).
 - Logs (7.7): unchanged; no task content.
 

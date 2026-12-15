@@ -3,7 +3,7 @@ import { useMe } from '../auth/hooks';
 import styles from './PrivacyPage.module.css';
 
 /**
- * Privacy notice (SPEC 6.3, 7.8, 11.15, ADR-014, ADR-032): static, public, precached for offline. If
+ * Privacy notice (SPEC 6.3, 7.8, 11.15, ADR-014, ADR-032, ADR-037): static, public, precached for offline. If
  * retention, region, logging or the AI provider change, this text changes in the same PR.
  */
 export function PrivacyPage() {
@@ -90,6 +90,16 @@ export function PrivacyPage() {
           <strong>This does not delete copies the AI provider may still keep.</strong>
         </p>
         <p>Don&rsquo;t type anything you don&rsquo;t want to send to an AI provider.</p>
+      </section>
+
+      {/* SPEC 6.3, 7.8, ADR-037: the link sends the task's time too once tasks have times (SPEC 12.7). */}
+      <section>
+        <h2>Add to Google Calendar</h2>
+        <p>
+          <strong>Add to Google Calendar</strong> sends that task&rsquo;s title and date to Google
+          when you press it; the event in Google is a copy that we don&rsquo;t change or delete,
+          under Google&rsquo;s terms. Nothing is sent to Google unless you press it.
+        </p>
       </section>
 
       <section>

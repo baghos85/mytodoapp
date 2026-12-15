@@ -154,6 +154,153 @@ public sealed class UpdateTaskTests(ApiFactory factory) : IClassFixture<ApiFacto
     }
 
     [Fact]
+    public async Task UpdateTask_NewTimeAndDuration_Returns204AndSavesThem()
+    {
+        using var client = factory.CreateCookieClient();
+        await client.RegisterAndLoginAsync(factory);
+        var inbox = await client.Http.GetInboxAsync();
+        var task = await client.Http.CreateTaskOkAsync(inbox.Id, "Task", dueDate: "2026-12-15");
+
+        using var response = await client.Http.UpdateTaskAsync(task.Id, WithTime(task, "16:45", 90));
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        using var get = await client.Http.GetTaskAsync(task.Id);
+        var json = await TasksApi.ReadJsonAsync(get);
+        Assert.Equal("16:45", json.GetProperty("dueTime").GetString());
+        Assert.Equal(90, json.GetProperty("durationMinutes").GetInt32());
+    }
+
+    /// <summary>App versions from before task times don't send the fields; their edits keep the stored values.</summary>
+    [Fact]
+    public async Task UpdateTask_BodyWithoutTimeFields_KeepsTimeAndDuration()
+    {
+        using var client = factory.CreateCookieClient();
+        await client.RegisterAndLoginAsync(factory);
+        var inbox = await client.Http.GetInboxAsync();
+        var work = await client.Http.CreateListOkAsync("Work");
+        var task = await client.Http.CreateTimedTaskOkAsync(inbox.Id);
+
+        using var response = await client.Http.UpdateTaskAsync(
+            task.Id, task.ToUpdateBody() with { Title = "Renamed", DueDate = "2026-12-20", ListId = work.Id });
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        var updated = await client.Http.GetTaskOkAsync(task.Id);
+        Assert.Equal("Renamed", updated.Title);
+        Assert.Equal("2026-12-20", updated.DueDate);
+        Assert.Equal("09:30", updated.DueTime);
+        Assert.Equal(60, updated.DurationMinutes);
+    }
+
+    [Fact]
+    public async Task UpdateTask_NullTimeAndDuration_ClearsThemAndKeepsDate()
+    {
+        using var client = factory.CreateCookieClient();
+        await client.RegisterAndLoginAsync(factory);
+        var task = await client.Http.CreateTimedTaskOkAsync((await client.Http.GetInboxAsync()).Id);
+
+        using var response = await client.Http.UpdateTaskAsync(task.Id, WithTime(task, null, null));
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        var updated = await client.Http.GetTaskOkAsync(task.Id);
+        Assert.Equal("2026-12-15", updated.DueDate);
+        Assert.Null(updated.DueTime);
+        Assert.Null(updated.DurationMinutes);
+    }
+
+    [Fact]
+    public async Task UpdateTask_NullDurationOnly_ClearsDurationAndKeepsTime()
+    {
+        using var client = factory.CreateCookieClient();
+        await client.RegisterAndLoginAsync(factory);
+        var task = await client.Http.CreateTimedTaskOkAsync((await client.Http.GetInboxAsync()).Id);
+
+        using var response = await client.Http.UpdateTaskAsync(
+            task.Id, new { task.Title, task.Notes, task.DueDate, task.Priority, task.ListId, durationMinutes = (int?)null });
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        var updated = await client.Http.GetTaskOkAsync(task.Id);
+        Assert.Equal("09:30", updated.DueTime);
+        Assert.Null(updated.DurationMinutes);
+    }
+
+    /// <summary>The clear cascade (SPEC 4.6 (13)): clearing the date clears a time and duration the body leaves out.</summary>
+    [Fact]
+    public async Task UpdateTask_NullDueDateWithoutTimeFields_Returns204AndClearsAllThree()
+    {
+        using var client = factory.CreateCookieClient();
+        await client.RegisterAndLoginAsync(factory);
+        var task = await client.Http.CreateTimedTaskOkAsync((await client.Http.GetInboxAsync()).Id);
+
+        using var response = await client.Http.UpdateTaskAsync(task.Id, task.ToUpdateBody() with { DueDate = null });
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        var updated = await client.Http.GetTaskOkAsync(task.Id);
+        Assert.Null(updated.DueDate);
+        Assert.Null(updated.DueTime);
+        Assert.Null(updated.DurationMinutes);
+    }
+
+    /// <summary>The clear cascade (SPEC 4.6 (13)): clearing the time clears a duration the body leaves out.</summary>
+    [Fact]
+    public async Task UpdateTask_NullTimeWithoutDuration_Returns204AndClearsBoth()
+    {
+        using var client = factory.CreateCookieClient();
+        await client.RegisterAndLoginAsync(factory);
+        var task = await client.Http.CreateTimedTaskOkAsync((await client.Http.GetInboxAsync()).Id);
+
+        using var response = await client.Http.UpdateTaskAsync(
+            task.Id, new { task.Title, task.Notes, task.DueDate, task.Priority, task.ListId, dueTime = (string?)null });
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        var updated = await client.Http.GetTaskOkAsync(task.Id);
+        Assert.Equal("2026-12-15", updated.DueDate);
+        Assert.Null(updated.DueTime);
+        Assert.Null(updated.DurationMinutes);
+    }
+
+    [Theory]
+    [InlineData("""{"title": "Ok", "notes": null, "dueDate": null, "dueTime": "09:30", "priority": "low", "listId": "LIST"}""", "dueTime", "A time needs a due date.")]
+    [InlineData("""{"title": "Ok", "notes": null, "dueDate": "2026-12-15", "dueTime": null, "durationMinutes": 30, "priority": "low", "listId": "LIST"}""", "durationMinutes", "A duration needs a time.")]
+    [InlineData("""{"title": "Ok", "notes": null, "dueDate": "2026-12-15", "dueTime": "9:30", "priority": "low", "listId": "LIST"}""", "dueTime", "The time must be HH:mm (24-hour).")]
+    [InlineData("""{"title": "Ok", "notes": null, "dueDate": "2026-12-15", "dueTime": "12:00:30", "priority": "low", "listId": "LIST"}""", "dueTime", "The time must be HH:mm (24-hour).")]
+    [InlineData("""{"title": "Ok", "notes": null, "dueDate": "2026-12-15", "durationMinutes": 1441, "priority": "low", "listId": "LIST"}""", "durationMinutes", "The duration must be between 5 minutes and 24 hours.")]
+    [InlineData("""{"title": "Ok", "notes": null, "dueDate": "2026-12-15", "durationMinutes": 4, "priority": "low", "listId": "LIST"}""", "durationMinutes", "The duration must be between 5 minutes and 24 hours.")]
+    public async Task UpdateTask_InvalidTimeOrDuration_Returns400KeyedByFieldAndChangesNothing(string body, string field, string message)
+    {
+        using var client = factory.CreateCookieClient();
+        await client.RegisterAndLoginAsync(factory);
+        var inbox = await client.Http.GetInboxAsync();
+        var task = await client.Http.CreateTimedTaskOkAsync(inbox.Id, "Keep");
+
+        using var response = await client.Http.SendJsonAsync(
+            HttpMethod.Put, TasksApi.TaskPath(task.Id), body.Replace("LIST", inbox.Id.ToString()));
+
+        var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal([field], problem.GetProperty("errors").EnumerateObject().Select(p => p.Name));
+        Assert.Equal([message], AuthApi.Errors(problem, field));
+        Assert.Equal(task, await client.Http.GetTaskOkAsync(task.Id));
+    }
+
+    [Fact]
+    public async Task UpdateTask_AnotherUsersTimedTask_Returns404AndKeepsItsTime()
+    {
+        using var owner = factory.CreateCookieClient();
+        using var other = factory.CreateCookieClient();
+        await owner.RegisterAndLoginAsync(factory);
+        await other.RegisterAndLoginAsync(factory);
+        var task = await owner.Http.CreateTimedTaskOkAsync((await owner.Http.GetInboxAsync()).Id, "Secret");
+        var otherInbox = await other.Http.GetInboxAsync();
+
+        using var response = await other.Http.UpdateTaskAsync(
+            task.Id, WithTime(task with { ListId = otherInbox.Id }, null, null));
+
+        await AuthApi.ReadProblemAsync(response, HttpStatusCode.NotFound);
+        using var get = await other.Http.GetTaskAsync(task.Id);
+        Assert.Equal(HttpStatusCode.NotFound, get.StatusCode);
+        Assert.Equal(task, await owner.Http.GetTaskOkAsync(task.Id));
+    }
+
+    [Fact]
     public async Task UpdateTask_UnknownTask_Returns404()
     {
         using var client = factory.CreateCookieClient();
@@ -212,4 +359,8 @@ public sealed class UpdateTaskTests(ApiFactory factory) : IClassFixture<ApiFacto
 
         await AuthApi.ReadProblemAsync(response, HttpStatusCode.Unauthorized);
     }
+
+    /// <summary>A complete <c>PUT</c> body from <paramref name="task"/> that also sends <c>dueTime</c> and <c>durationMinutes</c>.</summary>
+    private static object WithTime(TaskJson task, string? dueTime, int? durationMinutes) =>
+        new { task.Title, task.Notes, task.DueDate, task.Priority, task.ListId, dueTime, durationMinutes };
 }

@@ -223,6 +223,30 @@ public sealed class GetListTasksHandlerTests : IDisposable
         await Assert.ThrowsAsync<TaskListNotFoundException>(() => HandleAsync(userId, otherInbox.Id, "all"));
     }
 
+    [Fact]
+    public async Task HandleAsync_TimedAndUntimedTasksOnOneDay_TimedFirstByTimeThenUntimedThenNoDueDate()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var inbox = await _database.GetInboxAsync(userId, Ct);
+        var day = new DateOnly(2026, 12, 15);
+        var untimedHigh = await _database.AddTaskAsync(userId, inbox.Id, Ct, dueDate: day, priority: TaskPriority.High);
+        var afternoonLow = await _database.AddTaskAsync(
+            userId, inbox.Id, Ct, dueDate: day, priority: TaskPriority.Low, dueTime: new TimeOnly(14, 0));
+        var untimedLow = await _database.AddTaskAsync(userId, inbox.Id, Ct, dueDate: day, priority: TaskPriority.Low);
+        var morning = await _database.AddTaskAsync(userId, inbox.Id, Ct, dueDate: day, dueTime: new TimeOnly(9, 30), durationMinutes: 60);
+        var midnight = await _database.AddTaskAsync(userId, inbox.Id, Ct, dueDate: day, dueTime: new TimeOnly(0, 0));
+        var earlierDayLate = await _database.AddTaskAsync(userId, inbox.Id, Ct, dueDate: day.AddDays(-1), dueTime: new TimeOnly(23, 0));
+        var undated = await _database.AddTaskAsync(userId, inbox.Id, Ct, priority: TaskPriority.High);
+
+        var result = await HandleAsync(userId, inbox.Id, null);
+
+        Assert.Equal(
+            [earlierDayLate.Id, midnight.Id, morning.Id, afternoonLow.Id, untimedHigh.Id, untimedLow.Id, undated.Id],
+            result.Items.Select(t => t.Id));
+        Assert.Equal(new TimeOnly(9, 30), result.Items[2].DueTime);
+        Assert.Equal(60, result.Items[2].DurationMinutes);
+    }
+
     private async Task<TaskCollectionDto> HandleAsync(Guid userId, Guid listId, string? status)
     {
         await using var context = _database.CreateContext();

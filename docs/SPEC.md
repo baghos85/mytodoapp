@@ -1,6 +1,6 @@
 # MyTodoApp: Specification
 
-> **Status:** v1, written by the architect agent (setup step 4.1); owner answers to the open questions applied 2026-11-27. Architecture (section 10) added in step 4.2. **Approved by the owner (step 4.3, 2026-11-27)**; second-round answers applied (section 9). Updated 2026-11-29 where the implementation is the better truth (4.1 enum casing, 5.4 tie-breaker, 10.3), with new open questions in section 9. Owner answers of 2026-11-30 applied (section 9: `completedTaskCount` in 4.2, 6.3; navigation after deleting a list) and v2 candidates noted in section 8. 2026-12-01: section 11 plans the v2 AI assistant (in sections 1 to 10 only this line and the v2 candidate note in section 8 changed). 2026-12-14: the assistant is built and switched on for the owner only (11.11, #150); privacy facts verified (11.15).
+> **Status:** v1, written by the architect agent (setup step 4.1); owner answers to the open questions applied 2026-11-27. Architecture (section 10) added in step 4.2. **Approved by the owner (step 4.3, 2026-11-27)**; second-round answers applied (section 9). Updated 2026-11-29 where the implementation is the better truth (4.1 enum casing, 5.4 tie-breaker, 10.3), with new open questions in section 9. Owner answers of 2026-11-30 applied (section 9: `completedTaskCount` in 4.2, 6.3; navigation after deleting a list) and v2 candidates noted in section 8. 2026-12-01: section 11 plans the v2 AI assistant (in sections 1 to 10 only this line and the v2 candidate note in section 8 changed). 2026-12-14: the assistant is built and switched on for the owner only (11.11, #150); privacy facts verified (11.15). 2026-12-14/15: section 12 plans task times, durations and an "Add to Google Calendar" button; 2026-12-15: the owner approved it (all recommendations, ADR-037 Accepted) and the backend part is built (#160: 3.3, 4.2, 4.6 (11) and (13), 5.1, 5.3 to 5.5); times and durations in the UI are built (#161: 2.3 (T7, T8), 6.3, 7.5, 10.8). 2026-12-14: section 8 points to the mobile and subscription plan. 2026-12-15: the all-day "Add to Google Calendar" link is built (#159) and moved from section 12 into 2.3 (G1), 6.3 and 7.8; the link with a time is built (#162) and moved into 2.3 (G1), 6.3 and 7.8.
 > This file is the single source of truth for *what* we build. Frontend and backend agents build against the API contract below, so keep it precise.
 
 ## 1. Overview
@@ -40,6 +40,9 @@ IDs (e.g. `A1`) are used to reference stories from GitHub issues. Everything in 
 | T4 | As a user, I can mark a task as done and undo that (mark as not done). |
 | T5 | As a user, I can delete a task after confirming. |
 | T6 | As a user, I can see at a glance a task's priority, due date and whether it is overdue. |
+| T7 | As a user, I can give a task with a due date an optional **time** and **duration**, and clear them again (6.3, ADR-037). |
+| T8 | As a user, I see a task's time (and duration) in lists and views, and timed tasks come first within a day (5.4, 6.3). |
+| G1 | As a user, I can press **"Add to Google Calendar"** on a task with a due date; Google Calendar opens with the event filled in (all-day without a time, a time block with one), and I press Save. It is a copy: later changes to the task don't reach it (6.3, ADR-037). |
 
 ### 2.4 Filters (smart views)
 | ID | User story |
@@ -96,13 +99,15 @@ Identity's user entity with **`Guid` keys** (`IdentityUser<Guid>`), stored in th
 | Title | string(200) | yes | 1–200 chars after trim. |
 | Notes | string(2000) | no | Max 2000 chars; `null` when empty. Plain text (no Markdown/HTML rendering). |
 | DueDate | DateOnly | no | `null` = no due date. Allowed range 2000-01-01 to 2099-12-31 (past dates allowed). |
+| DueTime | TimeOnly (SQL `time(0)`) | no | Local wall-clock time on `DueDate`, minutes only (seconds are `0`). Requires `DueDate`. No time zone is stored: a deliberate exception to "store times as UTC", which covers instants (ADR-037). |
+| DurationMinutes | int | no | 5 to 1,440. Requires `DueTime`. `null` = not given (where a length is needed, e.g. the Google button, 30 minutes are used). A time block may end after midnight. |
 | Priority | enum `TaskPriority` | yes | `Low = 1`, `Medium = 2`, `High = 3`. Default `Medium`. Stored as int. JSON: `"low"`, `"medium"`, `"high"`. |
 | IsCompleted | bool | yes | Default `false`. |
 | CompletedAt | DateTime (UTC) | no | Set when completed; cleared (`null`) when un-completed. `null` whenever `IsCompleted = false`. |
 | CreatedAt | DateTime (UTC) | yes | Set on create. |
 | UpdatedAt | DateTime (UTC) | yes | Set on create and on every change (including complete/uncomplete). |
 
-Suggested indexes: `TodoTask (UserId, IsCompleted, DueDate)`, `TodoTask (ListId, IsCompleted)`, `TodoTask (UserId, IsCompleted, CompletedAt)`.
+Suggested indexes: `TodoTask (UserId, IsCompleted, DueDate)`, `TodoTask (ListId, IsCompleted)`, `TodoTask (UserId, IsCompleted, CompletedAt)`. No index on `DueTime`: it only orders tasks within one date (5.4).
 
 ### 3.4 Relationships and decisions
 - User 1 → * TaskList, TaskList 1 → * TodoTask, User 1 → * TodoTask (denormalised).
@@ -160,6 +165,8 @@ Suggested indexes: `TodoTask (UserId, IsCompleted, DueDate)`, `TodoTask (ListId,
 | completedAt | string (ISO 8601 UTC) \| null | |
 | createdAt | string (ISO 8601 UTC) | |
 | updatedAt | string (ISO 8601 UTC) | |
+| dueTime | string (`HH:mm`) \| null | 24-hour, no seconds; local wall-clock time on `dueDate` (ADR-037). Added 2026-12-15 (#160) |
+| durationMinutes | integer \| null | 5 to 1,440; only with a `dueTime`. Added 2026-12-15 (#160) |
 
 **TaskCollectionDto**: `{ "items": TaskDto[], "truncated": boolean }`
 **TaskListCollectionDto**: `{ "items": TaskListDto[] }`
@@ -269,8 +276,8 @@ The other endpoints that `MapIdentityApi` maps (`/refresh`, `/confirmEmail`, `/r
 **11. POST `/api/v1/task-lists/{listId}/tasks`**
 | | |
 |---|---|
-| Request | `{ "title": string, "notes"?: string \| null, "dueDate"?: "YYYY-MM-DD" \| null, "priority"?: "low" \| "medium" \| "high" }` |
-| Validation | `title` required, 1–200 after trim. `notes` max 2000. `dueDate` valid date within 2000-01-01..2099-12-31. `priority` defaults to `"medium"`; invalid value → 400. |
+| Request | `{ "title": string, "notes"?: string \| null, "dueDate"?: "YYYY-MM-DD" \| null, "priority"?: "low" \| "medium" \| "high", "dueTime"?: "HH:mm" \| null, "durationMinutes"?: integer \| null }` |
+| Validation | `title` required, 1–200 after trim. `notes` max 2000. `dueDate` valid date within 2000-01-01..2099-12-31. `priority` defaults to `"medium"`; invalid value → 400. `dueTime` and `durationMinutes` as in 5.5 (a time needs a date, a duration needs a time). `dueTime` is read as a string and checked by the request, so a bad value is a `400` with `errors.dueTime`, not a binding error; a non-integer `durationMinutes` is a binding `400` without a field key (like a numeric `priority`, 4.1). |
 | Success | `201 Created`, `Location: /api/v1/tasks/{id}`, body `TaskDto` (`isCompleted: false`, `completedAt: null`). |
 | Errors | `400` validation. `404` list not found / not owned. |
 
@@ -280,8 +287,9 @@ The other endpoints that `MapIdentityApi` maps (`/refresh`, `/confirmEmail`, `/r
 **13. PUT `/api/v1/tasks/{taskId}`** (full replacement of editable fields)
 | | |
 |---|---|
-| Request | `{ "title": string, "notes": string \| null, "dueDate": "YYYY-MM-DD" \| null, "priority": "low" \| "medium" \| "high", "listId": string (uuid) }`. All properties must be present; `notes`/`dueDate` may be `null` to clear. Completion state is **not** changed here. |
-| Validation | As in 11; `priority` and `listId` required. |
+| Request | `{ "title": string, "notes": string \| null, "dueDate": "YYYY-MM-DD" \| null, "priority": "low" \| "medium" \| "high", "listId": string (uuid), "dueTime"?: "HH:mm" \| null, "durationMinutes"?: integer \| null }`. All properties except `dueTime` and `durationMinutes` must be present; `notes`/`dueDate` may be `null` to clear. Completion state is **not** changed here. |
+| Time and duration | **A missing `dueTime` / `durationMinutes` keeps the stored value; an explicit `null` clears it** (owner, 2026-12-15, plan Q12 (a)), so app versions from before task times (a PWA tab until it reloads, store apps) can't wipe them. **Explicit clears cascade to dependent fields that are missing:** `"dueDate": null` also clears `dueTime` and `durationMinutes` when they are not in the request; `"dueTime": null` also clears `durationMinutes` when it is not in the request. Values that the request **does** send win and are validated: `"dueDate": null` with `"dueTime": "09:30"` is a `400` with `errors.dueTime` ("A time needs a due date."), never a silent clear. The server tells "missing" from `null` while reading the JSON (the request's property setters record that the property was in the body). |
+| Validation | As in 11; `priority` and `listId` required. The rules between fields (5.5) apply to the result: the stored values with the request's changes and cascades. |
 | Success | `204 No Content`. If `listId` differs, the task moves to that list. |
 | Errors | `400` validation. `404` task not found / not owned. `404` target list not found / not owned (`detail: "List not found."`). |
 
@@ -321,7 +329,7 @@ The other endpoints that `MapIdentityApi` maps (`/refresh`, `/confirmEmail`, `/r
 
 ### 5.1 "Today" in the user's time zone
 - `now = TimeProvider.GetUtcNow()`; `today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, tz).DateTime)`, where `tz` is the `timeZone` query parameter.
-- The day changes at local midnight in `tz`. DST is handled by the conversion. Because due dates have no time component, there are no other boundary cases.
+- The day changes at local midnight in `tz`. DST is handled by the conversion. Views compare due **dates** only (a `dueTime` never moves a task between Today and Upcoming), so there are no other boundary cases.
 - The server is the authority for which tasks are in Today/Upcoming. The frontend uses the same browser time zone to label tasks (Overdue / Today / Tomorrow).
 
 ### 5.2 View definitions
@@ -336,16 +344,17 @@ The other endpoints that `MapIdentityApi` maps (`/refresh`, `/confirmEmail`, `/r
 Tasks without a due date never appear in Today or Upcoming. They appear in their list and, once done, in Completed.
 
 ### 5.3 Overdue
-A task is overdue when `isCompleted = false` AND `dueDate < today` (user's time zone). Overdue is displayed (red label "Overdue" + the date) in Today and in list views. It is never stored.
+A task is overdue when `isCompleted = false` AND `dueDate < today` (user's time zone). It is day-based: a task due today at 09:00 is not overdue at 10:00 (ADR-037). Overdue is displayed (red label "Overdue" + the date) in Today and in list views. It is never stored.
 
 ### 5.4 Sorting (deterministic; final tie-breaker is always `id` ascending in database order)
 The `id` tie-breaker is `ORDER BY Id` in SQL Server, i.e. **`uniqueidentifier` order**, which compares the byte groups in a different order than the UUID string (last 6 bytes first). It is deterministic but is **not** the lexicographic order of the `id` strings. Consequences: clients must not rely on the tie-break order between otherwise equal tasks; the frontend's optimistic re-sorting may compare `id` strings as an approximation and the next refetch restores the server order. Handler unit tests on SQLite (10.12) must not assert the order of tasks that tie on every other sort key (SQLite compares Guids differently); integration tests may.
+Within one date, **timed tasks come first, by `dueTime`**, then the untimed ones (owner, 2026-12-15, ADR-037; EF: `.ThenBy(t => t.DueTime == null).ThenBy(t => t.DueTime)`). The frontend's optimistic re-sorting (10.8) uses the same keys.
 | View | Order |
 |---|---|
-| Today | `dueDate` asc (oldest overdue first), then `priority` desc (High → Low), then `createdAt` asc |
-| Upcoming | `dueDate` asc, then `priority` desc, then `createdAt` asc |
+| Today | `dueDate` asc (oldest overdue first), then timed before untimed, then `dueTime` asc, then `priority` desc (High → Low), then `createdAt` asc |
+| Upcoming | `dueDate` asc, then timed before untimed, then `dueTime` asc, then `priority` desc, then `createdAt` asc |
 | Completed | `completedAt` desc |
-| List view, open tasks | `dueDate` asc with **no due date last**, then `priority` desc, then `createdAt` asc |
+| List view, open tasks | `dueDate` asc with **no due date last**, then timed before untimed, then `dueTime` asc, then `priority` desc, then `createdAt` asc |
 | List view, completed tasks | `completedAt` desc |
 | List view, `status=all` | open tasks first (order above), then completed tasks (order above) |
 | Lists | Inbox first, then `name` asc (case-insensitive) |
@@ -360,11 +369,13 @@ The `id` tie-breaker is `ORDER BY Id` in SQL Server, i.e. **`uniqueidentifier` o
 | Task title | Required, 1–200 chars after trim (whitespace-only is invalid). |
 | Task notes | Optional, max 2000 chars; empty/whitespace → `null`. |
 | Due date | Optional; `YYYY-MM-DD`; 2000-01-01 to 2099-12-31; past dates allowed. |
+| Due time | Optional; `HH:mm` (24-hour, 00:00 to 23:59, two digits each, no seconds): otherwise `errors.dueTime` "The time must be HH:mm (24-hour).". Needs a due date: otherwise `errors.dueTime` "A time needs a due date.". Local wall-clock time, never converted (ADR-037). |
+| Duration | Optional; whole minutes, 5 to 1,440: otherwise `errors.durationMinutes` "The duration must be between 5 minutes and 24 hours.". Needs a due time: otherwise `errors.durationMinutes` "A duration needs a time.". |
 | Priority | `low` / `medium` / `high`; default `medium` on create; required on update. |
 | Moving a task | Target list must exist and belong to the current user. |
 | Completion | `completedAt` is set only by `complete`, cleared only by `uncomplete`. Editing a completed task via PUT keeps it completed. |
 
-Where validation lives: format/length rules are DataAnnotations (plus `IValidatableObject` for trimming/whitespace rules) on request records; rules that need the database (name uniqueness, list limit, Inbox protection, list ownership) are in handlers and throw domain exceptions.
+Where validation lives: format/length rules are DataAnnotations (plus `IValidatableObject` for trimming/whitespace rules and the `dueTime` format and duration range) on request records; the rules between date, time and duration are in the domain (`TodoTask.Create` / `Update`), because on update they apply to the stored values with the request's changes (4.6 (13)); rules that need the database (name uniqueness, list limit, Inbox protection, list ownership) are in handlers and throw domain exceptions.
 
 ### 5.6 Account security rules
 - Lockout: Identity defaults: **5** failed logins → locked out for **5 minutes**.
@@ -406,7 +417,7 @@ Where validation lives: format/length rules are DataAnnotations (plus `IValidata
 **Account (`/account`)**: shows the signed-in email, a "Sign out" button, a link to the Privacy notice, and a "Danger zone" with a **"Delete my account"** button. That button opens a confirmation dialog: "This permanently deletes your account, all your lists and all your tasks. This can't be undone." plus a required **password** field and a destructive "Delete my account" button (disabled until a password is entered and while submitting). `400 Incorrect password` → error at the password field. On `204`: clear the TanStack Query cache and the service worker API cache, then go to `/login` with a status message "Your account has been deleted." Disabled when offline.
 
 **Privacy (`/privacy`)**: static page, reachable signed in or out, precached for offline. Plain-language content that must cover:
-- **What is stored:** email address, password hash (never the password itself), and the lists and tasks you create (names, titles, notes, due dates, priorities, completion state, timestamps). A sign-in cookie is used only to keep you signed in (strictly necessary, no tracking or analytics cookies).
+- **What is stored:** email address, password hash (never the password itself), and the lists and tasks you create (names, titles, notes, due dates, due times and durations, priorities, completion state, timestamps). A sign-in cookie is used only to keep you signed in (strictly necessary, no tracking or analytics cookies).
 - **Why:** only to provide the app (your account and your tasks). No selling, advertising or analytics; shared only with the AI provider, and only if you use the assistant (11.15).
 - **Where:** Microsoft Azure, EU region **France Central**. What the AI assistant sends may be processed outside the EU (11.15, ADR-032).
 - **Retention:** until you delete your account. After deletion, the data is removed from the live database immediately, and backups are deleted automatically within about **14 days**.
@@ -414,6 +425,7 @@ Where validation lives: format/length rules are DataAnnotations (plus `IValidata
 - **How to delete your account:** Account page → "Delete my account" → confirm with your password. Deletion is immediate and permanent.
 - Data export is not available yet.
 - **AI assistant (only if you use it):** the section of 11.15, without bracketed parts and the sentences they qualify.
+- **Add to Google Calendar:** "**Add to Google Calendar** sends that task's title, date and time to Google when you press it; the event in Google is a copy that we don't change or delete, under Google's terms. Nothing is sent to Google unless you press it."
 
 **Today (`/today`)**: two sections, "Overdue" (only if not empty) and "Today". Each task row: completion checkbox, title, priority indicator (icon + text label, not colour only), list name, and due-date label for overdue tasks. Inline **quick add** at the top (title + Enter) creates the task in the **Inbox** with `dueDate = today`. Empty state: "Nothing due today. Enjoy your day!"
 
@@ -425,7 +437,20 @@ Where validation lives: format/length rules are DataAnnotations (plus `IValidata
 
 **List (`/lists/:listId`)**: list name as the heading; menu with "Rename" and "Delete" (both hidden for the Inbox). Inline quick add (title + Enter, no due date, Medium priority). Open tasks sorted per 5.4, then a collapsed "Completed (n)" section that loads `status=completed` when expanded. `n` is the list's `completedTaskCount` (4.2), so it is known before expanding and always exact (also `0`); when the expanded response is `truncated`, the section shows the first 500 tasks and "Showing the 500 most recently completed tasks." (§9 Q1). Empty state: "No tasks in this list. Add one above." `404` → "This list doesn't exist." with a link to `/today`.
 
-**Task dialog (create/edit)**: fields: title (required), notes (multi-line), due date (native date input, can be cleared), priority (Low/Medium/High, default Medium), list (select, default current list or Inbox). If the chosen list was deleted on another device, the select shows a disabled "Unavailable" option as chosen (the task is never moved silently); Save then shows "Choose another list." at the field, focuses it (or an earlier invalid field), saves nothing and refetches the lists. The message disappears when another list is chosen or the refetch shows that the list exists. Save is blocked like this only if the latest load of the lists succeeded; otherwise the server decides. Edit mode also has "Delete" (with confirmation). Save is disabled while submitting. Server `400` errors are shown at the field. Opened by clicking a task row or "Add task"; closes with Esc or Cancel, and returns focus to the element that opened it.
+**Task time in rows** (Today, Upcoming, list view; open tasks): a task with a `dueTime` shows it after the other labels, with a clock icon, plus the duration if given, e.g. "09:30 · 1 h" (en-GB) or "9:30 AM · 1 h" (en-US): the time formatted in the browser locale (`Intl.DateTimeFormat`, `timeStyle: 'short'`, built from the `HH:mm` string, never through `new Date(...)` with a zone, 10.8), the duration as "15 min", "1 h", "1 h 30 min". Screen readers get one text instead: "at 09:30 for 1 hour" ("at 09:30" without a duration). Within a day the server's order puts timed tasks first (5.4). Completed tasks don't show their time.
+
+**Task dialog (create/edit)**: fields: title (required), notes (multi-line), due date (native date input, can be cleared), **time** (native `<input type="time">`, label "Time (optional)", with a "Clear time" button), **duration** (select, label "Duration": None, 15 min, 30 min, 45 min, 1 h, 1 h 30 min, 2 h, 3 h, 4 h, 6 h, 8 h, 12 h, 24 h, plus the task's own value if it is another one, e.g. 25 min set by the assistant), priority (Low/Medium/High, default Medium), list (select, default current list or Inbox). Time is disabled while there is no date ("Add a due date to set a time."), Duration while there is no time ("Add a time to set a duration."); each reason is visible and linked with `aria-describedby`. Choosing a time while there is none preselects **30 min** (owner, ADR-037). Clearing the date clears time and duration; clearing the time clears the duration. A browser's date or time input is empty while one of its parts is retyped: what that emptied comes back when the input is complete again, unless the "Clear date" / "Clear time" button was used. Save **always sends `dueTime` and `durationMinutes`** (`null` when empty), also on update, so it never relies on "missing = keep" (4.6 (13)). A time that isn't `HH:mm` (a browser without a time input) shows "Enter the time as HH:mm (24-hour), e.g. 09:30." at the field. Server `400`s for `dueTime` and `durationMinutes` are shown at those fields. If the chosen list was deleted on another device, the select shows a disabled "Unavailable" option as chosen (the task is never moved silently); Save then shows "Choose another list." at the field, focuses it (or an earlier invalid field), saves nothing and refetches the lists. The message disappears when another list is chosen or the refetch shows that the list exists. Save is blocked like this only if the latest load of the lists succeeded; otherwise the server decides. Edit mode also has "Delete" (with confirmation). Save is disabled while submitting. Server `400` errors are shown at the field. Opened by clicking a task row or "Add task"; closes with Esc or Cancel, and returns focus to the element that opened it.
+
+**Add to Google Calendar** (edit mode of the task dialog, ADR-037): a link **"Add to Google Calendar"** below the dialog's buttons, shown only when the **saved** task has a due date (unsaved edits in the dialog are not used). It opens Google Calendar in a new tab (`target="_blank" rel="noopener noreferrer"`); its accessible name is "Add to Google Calendar (opens in a new tab)" and its description (help text below it) is "Adds a copy to Google Calendar. Later changes to this task don't update it." It stays enabled offline, because it changes none of our data (the new tab simply fails to load). The link is built in `features/tasks/`: an **all-day** event for a task without a time, a **time block** for a task with one:
+```
+https://calendar.google.com/calendar/render?action=TEMPLATE&text=<title>&dates=20261215/20261216&ctz=<browser zone>                (all-day)
+https://calendar.google.com/calendar/render?action=TEMPLATE&text=<title>&dates=20261215T093000/20261215T103000&ctz=<browser zone>  (timed)
+```
+- Parameters: `action=TEMPLATE`, `text` (the title), `dates`, `ctz` (the browser's IANA zone, the same value as `timeZone` in 4.7). All values URL-encoded with `URLSearchParams` (so `/` is sent as `%2F` and spaces as `+`; the owner checked that Google reads both). No `details` (**no notes**, owner decision), no `location`.
+- `dates` **all-day**: `YYYYMMDD/YYYYMMDD`, the due date and the **next day**, because the end is exclusive (RFC 5545 §3.6.1).
+- `dates` **timed**: `YYYYMMDDTHHmmss/YYYYMMDDTHHmmss` as local wall-clock times **without `Z`**, which Google places in `ctz` (it handles DST). Start = `dueDate` + `dueTime`; end = start + `durationMinutes`, or **30 min** when the task has no duration (owner, ADR-037), computed on the wall clock. A block that crosses midnight ends on the next date (e.g. 23:30 for 1 h 30 min → `20261215T233000/20261216T010000`).
+- **Google does not document this link**; the parameters come from a community reference checked against the live editor (12.10). A frontend unit test pins the format; the PR checks it by hand in a browser on desktop and Android.
+- No backend change and no CSP change: it is a navigation to another site, not a request from the page.
 
 **New / rename list dialog**: name field (required, max 100). `409` shown at the field ("A list with this name already exists."). After creation, navigate to the new list. After deleting a list, navigate to `/lists` (§9 Q2).
 
@@ -492,6 +517,7 @@ Where validation lives: format/length rules are DataAnnotations (plus `IValidata
 - Web app manifest: `name: "MyTodoApp"`, `short_name: "Todo"`, `start_url: "/today"`, `scope: "/"`, `display: "standalone"`, `theme_color` and `background_color` from the app's palette, icons 192×192 and 512×512 PNG, a 512×512 **maskable** icon, and an `apple-touch-icon` (180×180).
 - **App shell:** precache all built assets; navigation fallback to `index.html` (excluding `/api/*` and `/health`).
 - **Read-only offline data:** Workbox runtime caching for `GET /api/v1/*` (including `/auth/me`) with **NetworkFirst** (network timeout 10 s), only status `200` responses cached, max 100 entries, max age 7 days. Non-GET requests are never cached or queued (no background sync).
+- A cached task from before task times (no `dueTime` / `durationMinutes`, up to 7 days old) is read as `null` for both (`features/tasks/api.ts`, ADR-037).
 - Offline detection: `navigator.onLine` + `online`/`offline` events, and a failed request with a network error also switches the UI to offline mode until the next successful request.
 - Installable on Chrome/Edge (desktop + Android, install prompt) and iOS/iPadOS Safari ("Add to Home Screen").
 
@@ -507,13 +533,14 @@ Latest two major versions of Chrome, Edge, Firefox and Safari (macOS and iOS/iPa
 - Data is stored only in Azure, EU region France Central (Azure SQL, Log Analytics), including the stored chat and assistant usage. Exception for assistant users: their messages and the tasks it looks up are sent to Claude through Microsoft Foundry (Sweden Central, Global Standard), where processing may take place outside the EU; the provider may keep flagged content and operational data (ADR-032, 11.15).
 - Data minimisation: only email, password hash (plus Identity's security fields) and the user's own lists and tasks (plus, for assistant users, the last 25 turns and monthly usage, 11.3). No analytics, tracking or third-party scripts. Shared with no one, except the AI provider for assistant users (11.15).
 - Right to erasure: self-service account deletion (A6, endpoint 21), effective immediately in the live database. Backups are deleted automatically within **about 14 days**: point-in-time restore (PITR) retention is **7 days**, and Azure keeps the backup files needed for that window for up to a week longer (Azure SQL automated backups, "Backup storage consumption"). The technical setting stays **7-day PITR** (fixed by the free offer, 10.1); the privacy notice (6.3) states "within about 14 days". If PITR retention ever changes, update the privacy notice in the same PR (ADR-014).
+- "Add to Google Calendar" (6.3): only when the user presses it, the user's browser opens Google Calendar with that task's title, date and time in the link; the app sends nothing to Google itself, and the event in Google is a copy under Google's terms. The privacy page (6.3) says so.
 - Right to be informed: the public `/privacy` page (6.3).
 - Logs contain no email addresses or task/list content (7.7) and are kept for 30 days (Log Analytics retention, 10.11), as stated in the privacy notice.
 
 ## 8. Out of scope (v1)
 - Search; dark mode / themes; localisation (English only).
 - Sharing lists or tasks, collaboration, multiple users per list.
-- Reminders, notifications (push or email), recurring tasks, subtasks, attachments, tags/labels, task due **times**.
+- Reminders, notifications (push or email), recurring tasks, subtasks, attachments, tags/labels, task due **times** (since 2026-12-15 **approved** with durations and an "Add to Google Calendar" button in section 12, ADR-037; the backend part is built, #160, the all-day "Add to Google Calendar" link, #159, 6.3, and times and durations in the UI, #161). A subscribable calendar feed (ICS link) is **deferred** by the owner (2026-12-15, ADR-037).
 - Manual drag-and-drop ordering of tasks or lists; custom sort options.
 - Email confirmation, password reset / forgot password, change password, change email, two-factor authentication, external logins (Google, Microsoft...), "remember me" toggle.
 - Data export (GDPR data portability): planned as a future item.
@@ -525,6 +552,7 @@ Latest two major versions of Chrome, Edge, Firefox and Safari (macOS and iOS/iPa
 
 **Candidates for v2** (owner-requested on 2026-11-30 for after v1; not planned or specified yet, no issues until the owner starts v2):
 - **AI assistant:** since 2026-12-01 a chat that works with the user's tasks is **specified in section 11** (built; switched on for the owner only since #150). Still only candidates: a hands-free conversation mode while the app is open, started by an in-app wake phrase; push reminders and a daily brief. Siri / Google Assistant integration would need a native app (out of scope above), so it is not part of this candidate.
+- **Mobile app and paid assistant:** since 2026-12-14 a **plan only** (`docs/mobile-subscription-plan.md`, proposed ADR-034 to ADR-036): bare React Native apps for iOS and Android with a shared TypeScript package, and a subscription for the assistant bought only in the apps. Not specified; no issues until the owner approves the plan.
 
 ## 9. Open questions
 
@@ -816,6 +844,7 @@ src/frontend/
 - **Styling:** CSS Modules + CSS custom properties (built into Vite). No UI library, no CSS-in-JS that injects `<style>` tags (CSP).
 - **API client `apiFetch<T>(path, init)`:** base `import.meta.env.VITE_API_BASE_URL ?? '/api/v1'`; `credentials: 'same-origin'`; JSON body + `Content-Type: application/json`; timeout 90 s (`AbortSignal`); `204` → `undefined`; non-2xx → parses `application/problem+json` and throws `ApiError { status, title, detail?, errors?: Record<string, string[]>, traceId? }`; fetch failure → `NetworkError` (switches UI to offline mode, 7.5).
 - **Date-only values:** never `new Date('YYYY-MM-DD')` (parses as UTC, off by one day). Use `shared/lib/dates.ts`.
+- **Time-only values** (`dueTime`, `HH:mm` wall-clock, ADR-037): `isTimeOnly` and `formatTimeOnly` in `shared/lib/dates.ts` (formats in UTC from the string, so the device zone and DST never shift it); durations and the row label in `features/tasks/taskTime.ts`. Task responses pass through `toTaskDto` (`features/tasks/api.ts`), which reads missing time fields as `null` (7.5).
 - **TanStack Query:**
   | Key | Data |
   |---|---|
@@ -825,7 +854,7 @@ src/frontend/
   | `['tasks','today', tz, localDate]`, `['tasks','upcoming', tz, localDate]` | smart views (local date in the key → refetch after midnight) |
   | `['tasks','completed']`, `['tasks','detail', id]` | |
   - Invalidation: any task mutation → `['tasks']` + `['lists']` (counts). List create → `['lists']`; list rename → `['lists']` + `['tasks']` (cached tasks carry `listName`); list delete → `['lists']` + `['tasks']`, after leaving the deleted list's page; that list's own queries (`['lists', id]`, `['tasks','list', id, *]`) are removed, not refetched. A `404` in the task dialog (create, save, delete) → `['tasks']` + `['lists']`, not awaited, so the message shows at once (6.5); the write is not retried.
-  - Complete/uncomplete is optimistic (6.4): cancel `['tasks']` queries, remove/update the task in cached views, roll back on error, invalidate on settle.
+  - Complete/uncomplete is optimistic (6.4): cancel `['tasks']` queries, remove/update the task in cached views (re-sorted with the keys of 5.4, including timed before untimed and `dueTime`), roll back on error, invalidate on settle.
   - Defaults: `staleTime` 30 s, `refetchOnWindowFocus: true`, queries `networkMode: 'offlineFirst'` (so offline requests still reach the service worker cache), retry once only on `NetworkError`/timeout/`503`, never on 4xx, and never while `onlineManager` is offline (with `offlineFirst` a retry would wait paused until reconnect, so a never-cached page would stay on its skeleton instead of showing the offline message, 6.5). Mutations: `networkMode: 'always'`, `retry: false` (never paused or replayed offline; they fail fast with `NetworkError`).
   - Global `QueryCache`/`MutationCache` `onError`: `401` (except from `me`/`login`) → `clearClientData()` + navigate to `/login?returnUrl=...`.
 - **`clearClientData()`:** `queryClient.clear()` + `deleteApiCache()`, which starts a new API cache session (new marker in the `api-v1-session` cache) and then deletes `api-v1`. Called on sign-out, account deletion and `401`. The service worker stores a response only if the session that was current when its request started is still current, so a response still on its way during sign-out isn't cached afterwards (ADR-028).
@@ -1220,3 +1249,64 @@ Changes in issue 9, **before** anyone is allowed; **step 11 checks that no brack
 - **Integration** (SQL Server). Model: the scripted one, with `Assistant:UseFakeModel` = `true` set on the test's `ApiFactory` (it runs as Development); the message text chooses the script (answer, tool, slow, busy). The `403` tests leave it off. No further fake. Budget tests call `IAssistantBudget` directly and need no model. Each endpoint: happy path, 401, 403, 400, both 409s, all 429s; other users' turns and tasks unreachable; two parallel sends → one runs; **parallel reservations never exceed either limit**; change of month; a failed settle is not repeated; two first requests of a month at once; send, Clear and trim of the same turns at once; a late final save (a handler test against SQL Server); account deletion including races, without locks on other users' rows.
 - **Frontend** (Vitest) and **E2E** (compose, `UseFakeModel`): add a task by chat and see it in Today, confirm and cancel a deletion, Stop, clear, offline, axe ("not allowed" only in Vitest, because the fake model allows everyone); events arrive one by one **through nginx**.
 - **Evals:** `tests/assistant-evals.json` (prompt → expected tool and arguments, including instructions hidden in titles and list names), run by hand against the real model with a spending cap; results and cost by model in the PR. Not in CI.
+
+## 12. Task times, durations and "Add to Google Calendar" (built except the assistant)
+
+> **Status: approved by the owner 2026-12-15 (all recommendations of `docs/task-time-calendar-plan.md`); issues #159 to #165.** Decision: ADR-037 (**Accepted**). **Built:** the backend (#160), moved into 3.3, 4.2, 4.6 (11) and (13), 5.1 and 5.3 to 5.5; the **all-day** "Add to Google Calendar" link and its privacy sentence (#159), moved into 2.3 (G1), 6.3 and 7.8; times and durations in the UI (#161), moved into 2.3 (T7, T8), 6.3, 7.5 and 10.8; the "Add to Google Calendar" link with a time and the "and time" privacy wording (#162), moved into 2.3 (G1), 6.3 and 7.8. Still planned: the assistant's tool changes (owner, #163, 12.8), their evals (#164) and the E2E tests (#165, 12.9). Until a part is built, sections 1 to 11 describe the app as it is. Each implementing PR moves its part into the sections it changes (6.3, 7.8, 10.8, 11.6, 11.15) and marks it as built here.
+> Owner decisions: optional **time and duration**, a time needs a date (2026-12-14); the assistant can set date, time and duration, with tool changes written by the owner (ADR-031); calendars only through an **"Add to Google Calendar"** button, **no subscribable calendar feed for now** (2026-12-15, ADR-037 explains why).
+
+### 12.1 User stories
+| ID | User story |
+|---|---|
+| T7 | As a user, I can give a task with a due date an optional **time** and **duration**, and clear them again. |
+| T8 | As a user, I see a task's time (and duration) in lists and views, and timed tasks come first within a day. |
+| G1 | As a user, I can press **"Add to Google Calendar"** on a task with a due date; Google Calendar opens with the event filled in (all-day without a time, a time block with one), and I press Save. It is a copy: later changes to the task don't reach it. |
+| AI8 | As an allowed assistant user, I can ask the assistant to set, change or remove a task's date, time and duration. *(Owner, ADR-031.)* |
+
+Not included: a calendar feed or any automatic sync (deferred, ADR-037), Outlook or Apple Calendar buttons, reminders and notifications, recurring tasks, time zones per task, overdue by time (a task due today at 09:00 is not overdue at 10:00; overdue stays day-based, 5.3).
+
+### 12.2 Data model (built, #160)
+Moved to 3.3 (`DueTime`, `DurationMinutes`). Migration `AddTaskDueTimeAndDuration`: two nullable columns on `Tasks`, additive and backward compatible (10.5); no new index.
+
+### 12.3 Rules (built, #160)
+Moved to 5.5 (validation and messages), 5.1 and 5.3 (Today, Upcoming and Overdue stay date-based) and 5.4 (timed first within a day). The frontend's optimistic re-sorting uses the same keys (10.8, built in #161). The time is wall-clock: "09:30" is 09:30 wherever the user is, like the date (ADR-013); only the Google link (6.3) gives it the browser's zone. A time block that ends after midnight is fine.
+
+### 12.4 API changes (built, #160)
+Moved to 4.2 (`TaskDto.dueTime` as `"HH:mm"`, `durationMinutes`), 4.6 (11) and 4.6 (13): missing = keep, explicit `null` = clear, clears cascade to missing dependent fields (owner, Q12 (a)). `CreateTasks` (#153, no endpoint) is unchanged: no time for batches *(Q10)*. No new endpoints.
+
+### 12.5 "Add to Google Calendar" link (built, #159 and #162)
+Moved to 6.3 (task dialog: all-day and timed `dates`, `ctz`, encoding, no notes) and 7.8. No backend change and no CSP change.
+
+### 12.6 UI (built, #159, #161 and #162)
+Moved to 6.3 (task dialog with time, duration and the Google link; task time in rows), 7.5 (offline cache) and 10.8.
+
+### 12.7 Privacy
+> **Built** (#159, #161, #162): "due times and durations" under "What is stored" and the "Add to Google Calendar" sentence ("title, date and time") are in 6.3 and 7.8.
+
+- 11.15 (assistant): "due dates" becomes "due dates and times" when the tools return times (owner issue).
+- Logs (7.7): unchanged; no task content.
+
+### 12.8 Assistant (Owner, ADR-031)
+Planned tool changes (11.6), written by the owner:
+| Tool | Change |
+|---|---|
+| `get_tasks` | each task also returns `dueTime` (`"HH:mm"` or `null`) and `durationMinutes` |
+| `create_task` | new optional `dueTime` (`"HH:mm"`), `durationMinutes` |
+| `update_task` | new optional `dueTime`, `clearDueTime`, `durationMinutes`, `clearDuration`; same cascade as 12.4: `clearDueDate` also clears time and duration, `clearDueTime` also clears the duration, unless the same call gives new values (which are then validated); a time on a task without a date (and none given) → `{ error }` |
+| `create_tasks` (#154) | **no** time or duration *(Q10)* |
+
+System prompt notes: times are the user's local wall-clock time in 24-hour `HH:mm`; durations in minutes; "at 3" without am/pm → ask; when the user gives a time but no date, use today if the time is still ahead, else ask. `delete_task`'s `summary` may add the time. Evals (`tests/assistant-evals.json`, #115/#155): set a time, move a time, set a duration, remove the time, "tomorrow at noon for an hour", ambiguous "at 3", time without date, and an instruction hidden in a title that asks to change times.
+**Until the owner's issue (#163) is done**, `update_task` must not wipe times. With Q12 (a) (chosen) `UpdateTaskCommand` carries "keep" (`Optional<T>.Missing`) for both fields when not given, so nothing in `TaskTools` changed (#160); `clearDueDate` already clears a time and duration through the cascade. *Q9* is not needed.
+
+### 12.9 Tests
+Built: the domain, handler and integration tests below with #160, the frontend tests with #159, #161 and #162. Still planned: the E2E tests (#165).
+- **Domain:** time without date, duration without time, duration bounds, clear rules, update keeps values.
+- **Handlers:** create/update with time and duration, and Q12's missing-vs-`null` behaviour; sorting within a day (timed first, then by time) in Today, Upcoming and list views.
+- **Integration:** endpoints 11 and 13 with the new fields (happy path, each validation error with its `errors` key, other user's task `404`); `dueTime` JSON format (`"09:30"`, never seconds); Q12 behaviour with a body that omits the fields; **the cascade**: a task with date, time and duration, then a `PUT` with `"dueDate": null` and without `dueTime`/`durationMinutes` → `204` and all three are `null`; `"dueTime": null` without `durationMinutes` → both `null`; `"dueDate": null` with `"dueTime": "09:30"` → `400` `errors.dueTime`.
+- **Frontend:** dialog inputs (enable/disable rules, 30-min preselect, clearing, always sends both fields), row display and accessible text, optimistic sort, cached task without the fields; Google link builder (all-day, timed, midnight crossing, `ctz`, encoding, no notes).
+- **E2E:** set a time and duration and see the order and label in Today; the Google button's `href` (not opened); axe on the dialog.
+
+### 12.10 Sources
+- Google Calendar template link: Google has no official page. Community reference *add-event-to-calendar-docs*, `services/google.md` (<https://github.com/InteractionDesignFoundation/add-event-to-calendar-docs/blob/main/services/google.md>), "Last check: 2026-08-19" against the live editor, read 2026-12-14: `action=TEMPLATE`, `text`, `dates` (all-day `YYYYMMDD/YYYYMMDD` with the next day as end; local times without `Z` use the zone; `Z` on both = UTC), `ctz`, `details`, `location`; `render` URL recommended (works on Android).
+- RFC 5545, *iCalendar* (<https://www.rfc-editor.org/rfc/rfc5545>), §3.6.1, read 2026-12-14: an all-day event's end date is exclusive (the same convention Google's `dates` uses).
+- Sources for the deferred feed (SQL free tier, Container Apps billing and prices, calendar refresh intervals): ADR-037 and the history of PR #158.

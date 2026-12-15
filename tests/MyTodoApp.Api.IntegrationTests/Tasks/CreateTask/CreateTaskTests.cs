@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using MyTodoApp.Api.IntegrationTests.Common;
 
 namespace MyTodoApp.Api.IntegrationTests.Tasks.CreateTask;
@@ -97,6 +98,87 @@ public sealed class CreateTaskTests(ApiFactory factory) : IClassFixture<ApiFacto
     [InlineData("""{"title": "Ok", "priority": "MEDIUM"}""", "priority", "The priority must be low, medium or high.")]
     [InlineData("""{"title": "Ok", "priority": ""}""", "priority", "The priority must be low, medium or high.")]
     public async Task CreateTask_InvalidField_Returns400KeyedByField(string body, string field, string message)
+    {
+        using var client = factory.CreateCookieClient();
+        await client.RegisterAndLoginAsync(factory);
+        var inbox = await client.Http.GetInboxAsync();
+
+        using var response = await client.Http.SendJsonAsync(HttpMethod.Post, TasksApi.ListTasksPath(inbox.Id), body);
+
+        var problem = await AuthApi.ReadProblemAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal([field], problem.GetProperty("errors").EnumerateObject().Select(p => p.Name));
+        Assert.Equal([message], AuthApi.Errors(problem, field));
+        Assert.Empty((await client.Http.GetListTasksOkAsync(inbox.Id, "all")).Items);
+    }
+
+    [Fact]
+    public async Task CreateTask_TimeAndDuration_Returns201WithTimeAsHourMinute()
+    {
+        using var client = factory.CreateCookieClient();
+        await client.RegisterAndLoginAsync(factory);
+        var inbox = await client.Http.GetInboxAsync();
+
+        using var response = await client.Http.CreateTaskAsync(
+            inbox.Id, new { title = "Dentist", dueDate = "2026-12-24", dueTime = "09:05", durationMinutes = 45 });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var json = await TasksApi.ReadJsonAsync(response);
+        Assert.Equal("09:05", json.GetProperty("dueTime").GetString());
+        Assert.Equal(45, json.GetProperty("durationMinutes").GetInt32());
+        var stored = await TasksApi.FindTaskAsync(factory, json.GetProperty("id").GetGuid());
+        Assert.Equal(new TimeOnly(9, 5), stored?.DueTime);
+        Assert.Equal(45, stored?.DurationMinutes);
+
+        using var get = await client.Http.GetTaskAsync(json.GetProperty("id").GetGuid());
+        var fetched = await TasksApi.ReadJsonAsync(get);
+        Assert.Equal("09:05", fetched.GetProperty("dueTime").GetString());
+        Assert.Equal(45, fetched.GetProperty("durationMinutes").GetInt32());
+    }
+
+    [Fact]
+    public async Task CreateTask_NoTime_ReturnsNullTimeAndDurationProperties()
+    {
+        using var client = factory.CreateCookieClient();
+        await client.RegisterAndLoginAsync(factory);
+        var inbox = await client.Http.GetInboxAsync();
+
+        using var response = await client.Http.CreateTaskAsync(inbox.Id, new { title = "Task", dueDate = "2026-12-24" });
+
+        var json = await TasksApi.ReadJsonAsync(response);
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("dueTime").ValueKind);
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("durationMinutes").ValueKind);
+    }
+
+    [Theory]
+    [InlineData("00:00")]
+    [InlineData("23:59")]
+    public async Task CreateTask_TimeAtDayBoundary_Returns201(string dueTime)
+    {
+        using var client = factory.CreateCookieClient();
+        await client.RegisterAndLoginAsync(factory);
+        var inbox = await client.Http.GetInboxAsync();
+
+        var task = await client.Http.CreateTimedTaskOkAsync(inbox.Id, dueTime: dueTime, durationMinutes: 1440);
+
+        Assert.Equal(dueTime, task.DueTime);
+        Assert.Equal(1440, task.DurationMinutes);
+    }
+
+    [Theory]
+    [InlineData("""{"title": "Ok", "dueDate": "2026-12-24", "dueTime": "9:30"}""", "dueTime", "The time must be HH:mm (24-hour).")]
+    [InlineData("""{"title": "Ok", "dueDate": "2026-12-24", "dueTime": "24:00"}""", "dueTime", "The time must be HH:mm (24-hour).")]
+    [InlineData("""{"title": "Ok", "dueDate": "2026-12-24", "dueTime": "09:60"}""", "dueTime", "The time must be HH:mm (24-hour).")]
+    [InlineData("""{"title": "Ok", "dueDate": "2026-12-24", "dueTime": "09:30:00"}""", "dueTime", "The time must be HH:mm (24-hour).")]
+    [InlineData("""{"title": "Ok", "dueDate": "2026-12-24", "dueTime": " 09:30"}""", "dueTime", "The time must be HH:mm (24-hour).")]
+    [InlineData("""{"title": "Ok", "dueDate": "2026-12-24", "dueTime": "9:30 PM"}""", "dueTime", "The time must be HH:mm (24-hour).")]
+    [InlineData("""{"title": "Ok", "dueDate": "2026-12-24", "dueTime": ""}""", "dueTime", "The time must be HH:mm (24-hour).")]
+    [InlineData("""{"title": "Ok", "dueTime": "09:30"}""", "dueTime", "A time needs a due date.")]
+    [InlineData("""{"title": "Ok", "dueDate": null, "dueTime": "09:30"}""", "dueTime", "A time needs a due date.")]
+    [InlineData("""{"title": "Ok", "dueDate": "2026-12-24", "durationMinutes": 30}""", "durationMinutes", "A duration needs a time.")]
+    [InlineData("""{"title": "Ok", "dueDate": "2026-12-24", "dueTime": "09:30", "durationMinutes": 4}""", "durationMinutes", "The duration must be between 5 minutes and 24 hours.")]
+    [InlineData("""{"title": "Ok", "dueDate": "2026-12-24", "dueTime": "09:30", "durationMinutes": 1441}""", "durationMinutes", "The duration must be between 5 minutes and 24 hours.")]
+    [InlineData("""{"title": "Ok", "dueDate": "2026-12-24", "dueTime": "09:30", "durationMinutes": -5}""", "durationMinutes", "The duration must be between 5 minutes and 24 hours.")]
+    public async Task CreateTask_InvalidTimeOrDuration_Returns400KeyedByField(string body, string field, string message)
     {
         using var client = factory.CreateCookieClient();
         await client.RegisterAndLoginAsync(factory);

@@ -46,7 +46,10 @@ describe('PrivacyPage', () => {
   it.each([
     ['what is stored', /Your email address/],
     ['password hash only', /A hash of your password\. Your password itself is never stored\./],
-    ['lists and tasks', /list names, task titles, notes, due dates, priorities/],
+    [
+      'lists and tasks',
+      /list names, task titles, notes, due dates, due times and durations, priorities/,
+    ],
     ['cookie', /strictly necessary\. There are no\s+tracking or analytics cookies/],
     ['why', /not sold or used for\s+advertising or analytics/],
     [
@@ -82,6 +85,16 @@ describe('PrivacyPage', () => {
     ['logs retention', /Logs are kept for 30 days/],
     ['how to delete', /Delete my account.*confirm with your\s+password/],
     ['export', /Data export is not available yet/],
+    // SPEC 6.3, 7.8.
+    [
+      'google calendar: what is sent',
+      /Add to Google Calendar\s+sends that task’s title, date and time\s+to\s+Google\s+when you press it/,
+    ],
+    [
+      'google calendar: copy',
+      /the event in Google is a copy that we don’t change or delete,\s+under Google’s terms\./,
+    ],
+    ['google calendar: only on press', /Nothing is sent to Google unless you press it\./],
   ])('PrivacyPage_Content_Covers_%s', async (_topic, text) => {
     stubFetch({ 'GET /auth/me': meHandler(null) });
     await renderPrivacy();

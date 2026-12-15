@@ -26,7 +26,9 @@ public sealed class CreateTaskHandler(IAppDbContext db, ICurrentUser currentUser
             command.Notes,
             command.DueDate,
             command.Priority,
-            timeProvider.GetUtcNow());
+            timeProvider.GetUtcNow(),
+            command.DueTime,
+            command.DurationMinutes);
 
         db.Tasks.Add(task);
         await db.SaveChangesAsync(ct);

@@ -526,3 +526,36 @@ A request that starts after the new marker is cached normally: after sign-out an
 **Alternatives:** Assigning the API's role by hand: a manual step outside Bicep and lost if the resource is recreated. The template "Constrain roles and principals": one principal list for all roles, so AcrPull would be limited too, or the new role could go to the web and migrate identities. A wider role such as `Azure AI User` or `Azure AI Developer`: more than calling the model needs.
 
 **Consequences:** The deploy identity still cannot assign any other role, nor this role to anyone but the API identity. **Accepted limit:** the condition checks role and principal, not scope, so a Bicep change could give the API identity this role on the whole resource group; every Bicep change goes through a PR and review. If `id-mytodoapp-api` is ever recreated, its principal id changes and the owner must update the condition. The owner's own assignment is a manual step to repeat if the Foundry resource is recreated.
+
+---
+
+## ADR-037: Task times and durations as local wall-clock time; calendars only through an "Add to Google Calendar" link
+**Status:** Proposed (2026-12-14, architect; revised 2026-12-15 after the owner's decision to defer the calendar feed). Open questions in `docs/task-time-calendar-plan.md`. Nothing is built. *Numbering:* PR #157 proposes ADR-034 to ADR-036 and also appends to the end of this file; whichever PR merges second resolves that conflict, and if this one merges first, ADR-037 stands before 034–036 in the file (harmless).
+
+**Context:** The owner wants tasks to get an optional **time and duration**, so that they can become real time blocks in a calendar, without any Google sign-in, OAuth or Google app review. The assistant must be able to set and change date, time and duration; the owner writes the tool changes (ADR-031). Today, due dates are `DateOnly` and "today" is computed per request from the browser's IANA time zone; no time zone is stored (ADR-013).
+
+**Decision:**
+1. **Time is a local wall-clock time, stored without a time zone.** `TodoTask` gets `DueTime` (`TimeOnly?`, SQL `time(0)`, minutes only) and `DurationMinutes` (`int?`, 5 to 1,440). A time needs a date; a duration needs a time; `null` duration means "not given" (30 minutes where a length is needed). The app shows the time as entered ("09:30") in every time zone, like the date. Rules live in the domain (`TodoTask.Create` / `Update`). The server never converts the time, so it needs **no stored time zone**.
+   - **Deliberate exception to `CLAUDE.md` "Store times as UTC":** that rule is about instants (`CreatedAt`, `UpdatedAt`, `CompletedAt`, assistant and usage timestamps), which stay UTC. A due time is a wall-clock value like the due date (ADR-013). `CLAUDE.md` is not changed by this PR; when the backend issue is built, the owner updates the line, e.g. "Store instants as UTC; due dates and due times are local wall-clock values (ADR-013, ADR-037)".
+2. **"Add to Google Calendar"** is a plain link built in the frontend from the saved task (`https://calendar.google.com/calendar/render?action=TEMPLATE&text=...&dates=...&ctz=<browser zone>`): all-day without a time, a time block with one (duration or 30 minutes). No backend, no Google API, no notes. It is a copy; later changes don't reach Google.
+3. **Contract changes are additive** (`dueTime` as `"HH:mm"`, `durationMinutes`). For `PUT /tasks/{id}` the plan recommends "missing = keep the stored value, explicit `null` = clear" for these two properties only (plan Q12), because old app versions (PWA tabs for hours, the store apps of PR #157 for months) don't send them.
+4. **Sorting:** within one date, timed tasks come first, by time; then untimed ones; then priority and creation time as today (SPEC 5.4).
+5. **Assistant:** the owner adds `dueTime` / `durationMinutes` (and clear flags) to `create_task` and `update_task`; `create_tasks` (#154) gets **no** time.
+
+**Alternatives:**
+- *Store a UTC instant* (`DueAt`): exact for one zone, but the wall-clock meaning is lost: after travel or a DST change "dentist at 10:00" shows 09:00 or 11:00, and a task's date could change with the zone, which breaks Today/Upcoming (ADR-013 compares dates). Rejected.
+- *Store a zone per task or per user:* only needed to place times on an absolute timeline without a browser, which nothing does now (the Google link uses the browser's zone). Can be added later without changing the stored wall-clock time.
+- **A private, subscribable calendar feed (ICS link), deferred by the owner (2026-12-15).** Planned and reviewed in the earlier commits of PR #158. Why not now:
+  - *Cost:* calendar apps poll on their own schedule (Outlook.com about every 3 h, Outlook on the web about every 6 h, Apple down to every 5 min). A feed read from SQL wakes the free-offer database each time (≥ about 450 of 100,000 vCore-seconds a month per wake; about 220 wakes use up the month and **pause the database for every user until the 1st**, SPEC 10.1). Even served without SQL, a 5-minute poll keeps the web and API containers awake: about **$33.50 a month** at active rates (hours-long polling: about $0).
+  - *Risk:* a secret link that shows task titles to anyone who has it, copies kept by the calendar provider after revocation.
+  - *Infrastructure and complexity:* a storage account, a wider role condition for the deploy identity, the `Azure.Storage.Blobs` package, an anonymous endpoint, nginx log changes.
+  - *A future version would need at least:* ICS snapshots in Blob Storage written on change (never read SQL on a fetch); write rules so a file never outlives its row (overwrite only with `If-Match`, create only on create/regenerate then re-check, delete before and after commit); a concurrency token on the feed row (`TokenHash`) for same-row races (found in the third review); a per-user switch checked at fetch time; and an alert on the remaining free allowance. Revisit with a new ADR.
+- *Google Calendar API with OAuth* (real sync): needs Google sign-in and Google's verification; ruled out by the owner.
+
+**Consequences:**
+- Migration: two nullable columns on `Tasks`; additive, backward compatible (SPEC 10.5). No new Azure resource, package or endpoint.
+- **Old clients:** with Q12 "missing = keep", old app versions can't clear a time by accident; the request records must tell "missing" from `null` (no new package). If the owner chooses "missing = null", old PWA tabs and old store apps clear times on every edit of a timed task until they update.
+- **Old cached responses** (service worker, up to 7 days) have no `dueTime`; the frontend reads a missing field as `null`.
+- Calendar entries are one-off copies in Google only; nothing appears automatically, and Outlook and Apple users get nothing (accepted by the owner).
+- The Google template link is not documented by Google (parameters from a community reference checked against the live editor on 2026-08-19); if Google changes it, the button breaks but nothing else does.
+- The privacy page says what the button sends to Google, and the assistant section mentions times.

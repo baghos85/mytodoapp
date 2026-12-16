@@ -17,6 +17,8 @@ internal sealed class TodoTaskConfiguration : IEntityTypeConfiguration<TodoTask>
         builder.Property(x => x.Id).ValueGeneratedNever();
         builder.Property(x => x.Title).HasMaxLength(TodoTask.TitleMaxLength);
         builder.Property(x => x.Notes).HasMaxLength(TodoTask.NotesMaxLength);
+        // time(0): whole minutes are all the domain allows (ADR-037), so no fractional seconds are stored.
+        builder.Property(x => x.DueTime).HasPrecision(0);
 
         // Today / Upcoming.
         builder.HasIndex(x => new { x.UserId, x.IsCompleted, x.DueDate });

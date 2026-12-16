@@ -147,6 +147,7 @@ Format: `## ADR-NNN: Title` → **Status** (Proposed / Accepted / Superseded by 
 - **Scheme agnostic:** endpoints use only `RequireAuthorization()`; Application code gets the user only via `ICurrentUser`; no code reads cookies directly. Bearer tokens (Identity bearer or JWT via OIDC) can be added later beside the cookie.
 
 **Consequences:** No token handling in the SPA (no XSS-stealable tokens). Bearer login is unsupported in v1. Adding mobile auth later is configuration + a new ADR, not a rewrite.
+- *See ADR-036 (proposed, 2026-12-14): bearer tokens beside the cookie for the mobile app.*
 - *Update (2026-11-30, owner decision of 2026-11-28, #31):* cookies stay **stateless** in v1 (no server-side session store or revocation list). Sign-out deletes the cookie on that device; a cookie copied earlier stays valid, and because the expiry is 14-day **sliding**, a copy that keeps being used is renewed indefinitely until the security stamp changes (e.g. password/stamp change) or the account is deleted. `SecurityStampValidatorOptions.ValidationInterval` is **5 minutes** (default 30), so at that point the cookie stops working within 5 minutes, at the cost of one user lookup per signed-in user every 5 minutes. Revisit with a server-side session store if real revocation is needed. See SPEC 7.2.
 
 ---
@@ -526,3 +527,88 @@ A request that starts after the new marker is cached normally: after sign-out an
 **Alternatives:** Assigning the API's role by hand: a manual step outside Bicep and lost if the resource is recreated. The template "Constrain roles and principals": one principal list for all roles, so AcrPull would be limited too, or the new role could go to the web and migrate identities. A wider role such as `Azure AI User` or `Azure AI Developer`: more than calling the model needs.
 
 **Consequences:** The deploy identity still cannot assign any other role, nor this role to anyone but the API identity. **Accepted limit:** the condition checks role and principal, not scope, so a Bicep change could give the API identity this role on the whole resource group; every Bicep change goes through a PR and review. If `id-mytodoapp-api` is ever recreated, its principal id changes and the owner must update the condition. The owner's own assignment is a manual step to repeat if the Foundry resource is recreated.
+
+---
+
+## ADR-034: Mobile app in bare React Native with a shared TypeScript package
+**Status:** Proposed (2026-12-14; plan in `docs/mobile-subscription-plan.md`, waiting for the owner)
+
+**Context:** The owner wants iOS and Android apps with the same features as the web app, against the same API (decisions of 2026-12-14). React Native has no DOM or CSS, so the UI can't be shared, but types, API calls, query hooks and logic can.
+
+**Decision (proposed):**
+- **Bare React Native CLI, no Expo** (owner, 2026-12-14). iOS builds by the owner's own pipeline; Android: owner to decide (plan Q9). No native builds in GitHub Actions; CI runs lint, typecheck and Jest for the app.
+- Layout: `src/mobile/` (feature folders as in the web app) and `src/client-core/` (`@mytodoapp/client-core`: types, API calls over an injectable transport, query keys and options, hooks without UI, dates, SSE parser, texts). The web app consumes the package too.
+- Consumption through **npm workspaces**, if a spike proves Metro, autolinking and the web Docker build work with it; otherwise TypeScript paths plus bundler aliases.
+- The mobile app calls the public URL through nginx (ADR-009); no CORS and no topology change.
+
+**Alternatives:** Expo (owner: no). Flutter or native apps (no code shared with the web). A wrapped PWA (store review risk, no in-app purchase). Copying code into the app (two copies to keep in sync).
+
+**Consequences:** The web Docker build context moves to include `src/client-core`; compose, CI and deploy change with it, without behaviour change. New npm packages need approval (plan Q9). The API URL is fixed in each app build, so the custom domain (#46) should be settled before the first store release.
+
+---
+
+## ADR-035: Paid AI assistant: in-app purchases only, our own entitlement table, budgets per plan
+**Status:** Proposed (2026-12-14; plan in `docs/mobile-subscription-plan.md`, waiting for the owner)
+
+**Context:** The owner decided (2026-12-14) that using the AI assistant is what is paid, and that payments happen **only in the mobile apps** through App Store In-App Purchase and Google Play Billing, with **no payment provider on the web**. The budget code already looks limits up in one place (`IAssistantAccess`, SPEC 11.9) so plans can be added.
+
+**Decision (proposed):**
+- Plans `free` (small monthly allowance for everyone, once the assistant is open) and `plus` (an auto-renewable monthly subscription, bought in the app). The allowance stays per UTC month (SPEC 11.9).
+- The entitlement belongs to the **MyTodoApp account** and applies on web, iOS and Android (Apple 3.1.3(b) allows this direction). The apps never mention buying elsewhere; the web may point to the apps.
+- **Our own `Subscriptions` table is the source of truth** for the API. The assistant reads only this table, never a store or service during a chat. It is updated from verified server notifications (webhooks) and from a sync call after purchase or restore; webhook bodies are never trusted alone.
+- App-wide limits: a **free pool** cap and a higher **hard cap** for all usage (plan Q2).
+- **RevenueCat recommended** for store verification and notifications (free up to $2,500 monthly tracked revenue, then 1%, read 2026-12-14; whether on all of it or only above $2,500: to verify), behind our table; the alternative is our own implementation (plan Q8). Package approval follows the owner's choice.
+- New secrets go GitHub secret → `@secure()` Bicep parameter → Container Apps secret, as for `AllowedUsers`.
+
+**Alternatives:** Web payments (owner: no). Unlocking only on the platform of purchase (arguably against the spirit of Apple 3.1.2(a), and more complex). Asking RevenueCat or the stores during each chat (a runtime dependency and latency on every turn).
+
+**Consequences:** Opening the assistant to everyone (email verification, consent, ADR-032 reconsidered) comes first. Store accounts, fees (about 15% at our size) and review rules apply. If RevenueCat is chosen, a US-based processor is added to the privacy page and store labels. Account deletion shows that a store subscription keeps billing until cancelled in the store. SPEC 7.8 and 11.9 / 11.11 change when accepted.
+
+---
+
+## ADR-036: Mobile sign-in with Identity bearer tokens beside the cookie
+**Status:** Proposed (2026-12-14; plan in `docs/mobile-subscription-plan.md`, waiting for the owner). Would supersede the "cookie only" part of ADR-010 once accepted.
+
+**Context:** ADR-010 keeps v1 cookie-only but scheme-agnostic so a mobile client can be added "with configuration + a new ADR". The mobile app (ADR-034) needs sign-in that fits secure device storage.
+
+**Decision (proposed):**
+- Enable ASP.NET Core Identity's **bearer tokens** (`MapIdentityApi` login without `useCookies`, and `/refresh`) **beside** the cookie. A policy scheme picks bearer when an `Authorization: Bearer` header is present, otherwise the cookie. The web keeps the cookie exactly as now.
+- The mobile app stores the refresh token in the iOS Keychain / Android Keystore and keeps the access token in memory; on `401` it refreshes once, then signs out.
+- Endpoints and handlers don't change (`RequireAuthorization()`, `ICurrentUser`). Login and refresh share the `auth` rate limit.
+
+**Alternatives:** Own JWT with a refresh-token table (revocable, but more code and a new package). An OpenID Connect server or Entra External ID (more to run and learn). Cookies in the native app (no secure storage).
+
+**Consequences:** The tokens are Identity's own format, not JWT (Microsoft: meant for simple scenarios). Sign-out doesn't revoke them on the server; a copied refresh token stays valid until it expires (14 days by default) or, **to verify**, the security stamp changes, like today's cookie (SPEC 7.2). An issued **access token** is not re-checked and stays valid until it expires (1 hour by default), against 5 minutes for the cookie; a shorter `BearerTokenExpiration` (e.g. 15 minutes) is to be tried in the spike. SPEC 4.4, 7.1, 8 and 10.2 change when accepted.
+
+---
+
+## ADR-037: Task times and durations as local wall-clock time; calendars only through an "Add to Google Calendar" link
+**Status:** Accepted (owner, 2026-12-15: all recommendations of `docs/task-time-calendar-plan.md`, answers recorded there). Proposed 2026-12-14 by the architect, revised 2026-12-15 after the owner's decision to defer the calendar feed. The backend part is built (#160); the rest follows in #159 and #161 to #165.
+
+**Context:** The owner wants tasks to get an optional **time and duration**, so that they can become real time blocks in a calendar, without any Google sign-in, OAuth or Google app review. The assistant must be able to set and change date, time and duration; the owner writes the tool changes (ADR-031). Today, due dates are `DateOnly` and "today" is computed per request from the browser's IANA time zone; no time zone is stored (ADR-013).
+
+**Decision:**
+1. **Time is a local wall-clock time, stored without a time zone.** `TodoTask` gets `DueTime` (`TimeOnly?`, SQL `time(0)`, minutes only) and `DurationMinutes` (`int?`, 5 to 1,440). A time needs a date; a duration needs a time; `null` duration means "not given" (30 minutes where a length is needed). The app shows the time as entered ("09:30") in every time zone, like the date. Rules live in the domain (`TodoTask.Create` / `Update`). The server never converts the time, so it needs **no stored time zone**.
+   - **Deliberate exception to `CLAUDE.md` "Store times as UTC":** that rule is about instants (`CreatedAt`, `UpdatedAt`, `CompletedAt`, assistant and usage timestamps), which stay UTC. A due time is a wall-clock value like the due date (ADR-013). `CLAUDE.md` was not changed by the planning PR; with the backend issue (#160) the owner updates the line, e.g. "Store instants as UTC; due dates and due times are local wall-clock values (ADR-013, ADR-037)".
+2. **"Add to Google Calendar"** is a plain link built in the frontend from the saved task (`https://calendar.google.com/calendar/render?action=TEMPLATE&text=...&dates=...&ctz=<browser zone>`): all-day without a time, a time block with one (duration or 30 minutes). No backend, no Google API, no notes. It is a copy; later changes don't reach Google.
+3. **Contract changes are additive** (`dueTime` as `"HH:mm"`, `durationMinutes`). For `PUT /tasks/{id}`, "missing = keep the stored value, explicit `null` = clear" for these two properties only, and explicit clears cascade to missing dependent fields (plan Q12 (a), chosen), because old app versions (PWA tabs for hours, the store apps of PR #157 for months) don't send them.
+4. **Sorting:** within one date, timed tasks come first, by time; then untimed ones; then priority and creation time as today (SPEC 5.4).
+5. **Assistant:** the owner adds `dueTime` / `durationMinutes` (and clear flags) to `create_task` and `update_task`; `create_tasks` (#154) gets **no** time.
+
+**Alternatives:**
+- *Store a UTC instant* (`DueAt`): exact for one zone, but the wall-clock meaning is lost: after travel or a DST change "dentist at 10:00" shows 09:00 or 11:00, and a task's date could change with the zone, which breaks Today/Upcoming (ADR-013 compares dates). Rejected.
+- *Store a zone per task or per user:* only needed to place times on an absolute timeline without a browser, which nothing does now (the Google link uses the browser's zone). Can be added later without changing the stored wall-clock time.
+- **A private, subscribable calendar feed (ICS link), deferred by the owner (2026-12-15).** Planned and reviewed in the earlier commits of PR #158. Why not now:
+  - *Cost:* calendar apps poll on their own schedule (Outlook.com about every 3 h, Outlook on the web about every 6 h, Apple down to every 5 min). A feed read from SQL wakes the free-offer database each time (≥ about 450 of 100,000 vCore-seconds a month per wake; about 220 wakes use up the month and **pause the database for every user until the 1st**, SPEC 10.1). Even served without SQL, a 5-minute poll keeps the web and API containers awake: about **$33.50 a month** at active rates (hours-long polling: about $0).
+  - *Risk:* a secret link that shows task titles to anyone who has it, copies kept by the calendar provider after revocation.
+  - *Infrastructure and complexity:* a storage account, a wider role condition for the deploy identity, the `Azure.Storage.Blobs` package, an anonymous endpoint, nginx log changes.
+  - *A future version would need at least:* ICS snapshots in Blob Storage written on change (never read SQL on a fetch); write rules so a file never outlives its row (overwrite only with `If-Match`, create only on create/regenerate then re-check, delete before and after commit); a concurrency token on the feed row (`TokenHash`) for same-row races (found in the third review); a per-user switch checked at fetch time; and an alert on the remaining free allowance. Revisit with a new ADR.
+- *Google Calendar API with OAuth* (real sync): needs Google sign-in and Google's verification; ruled out by the owner.
+
+**Consequences:**
+- Migration: two nullable columns on `Tasks`; additive, backward compatible (SPEC 10.5). No new Azure resource, package or endpoint.
+- **Old clients:** with Q12 "missing = keep" (chosen), old app versions can't clear a time by accident. The update request tells "missing" from `null` with property setters that record that the property was in the body (no new package), and `UpdateTaskCommand` carries a small `Optional<T>` (Domain/Common) whose default means "keep", so callers that don't know about times, like the assistant's `update_task`, keep them unchanged.
+- **Old cached responses** (service worker, up to 7 days) have no `dueTime`; the frontend reads a missing field as `null`.
+- Calendar entries are one-off copies in Google only; nothing appears automatically, and Outlook and Apple users get nothing (accepted by the owner).
+- The Google template link is not documented by Google (parameters from a community reference checked against the live editor on 2026-08-19); if Google changes it, the button breaks but nothing else does.
+- The privacy page says what the button sends to Google, and the assistant section mentions times.

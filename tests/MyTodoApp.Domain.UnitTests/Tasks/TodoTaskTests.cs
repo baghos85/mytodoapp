@@ -8,6 +8,7 @@ public sealed class TodoTaskTests
 {
     private static readonly Guid UserId = Guid.CreateVersion7();
     private static readonly Guid ListId = Guid.CreateVersion7();
+    private static readonly DateOnly Date = new(2026, 12, 15);
     private readonly FixedTimeProvider _time = new();
 
     [Fact]
@@ -306,6 +307,198 @@ public sealed class TodoTaskTests
     }
 
     [Fact]
+    public void Create_TimeAndDuration_SetsThem()
+    {
+        var task = CreateTask(dueDate: Date, dueTime: new TimeOnly(9, 30), durationMinutes: 60);
+
+        Assert.Equal(new TimeOnly(9, 30), task.DueTime);
+        Assert.Equal(60, task.DurationMinutes);
+    }
+
+    [Fact]
+    public void Create_TimeWithoutDuration_StoresNullDuration()
+    {
+        var task = CreateTask(dueDate: Date, dueTime: new TimeOnly(23, 59));
+
+        Assert.Equal(new TimeOnly(23, 59), task.DueTime);
+        Assert.Null(task.DurationMinutes);
+    }
+
+    [Fact]
+    public void Create_NoTime_StoresNulls()
+    {
+        var task = CreateTask(dueDate: Date);
+
+        Assert.Null(task.DueTime);
+        Assert.Null(task.DurationMinutes);
+    }
+
+    [Theory]
+    [InlineData(TodoTask.MinDurationMinutes)]
+    [InlineData(TodoTask.MaxDurationMinutes)]
+    public void Create_DurationAtRangeBoundary_Succeeds(int minutes)
+    {
+        Assert.Equal(minutes, CreateTask(dueDate: Date, dueTime: new TimeOnly(0, 0), durationMinutes: minutes).DurationMinutes);
+    }
+
+    public static TheoryData<DateOnly?, TimeOnly?, int?, string, string> InvalidTimes => new()
+    {
+        { null, new TimeOnly(9, 30), null, "dueTime", "A time needs a due date." },
+        { Date, null, 30, "durationMinutes", "A duration needs a time." },
+        { null, null, 30, "durationMinutes", "A duration needs a time." },
+        { Date, new TimeOnly(9, 30), 4, "durationMinutes", "The duration must be between 5 minutes and 24 hours." },
+        { Date, new TimeOnly(9, 30), 1441, "durationMinutes", "The duration must be between 5 minutes and 24 hours." },
+        { Date, new TimeOnly(9, 30), 0, "durationMinutes", "The duration must be between 5 minutes and 24 hours." },
+        { Date, new TimeOnly(9, 30), -30, "durationMinutes", "The duration must be between 5 minutes and 24 hours." },
+        { Date, new TimeOnly(9, 30, 15), null, "dueTime", "The time must be HH:mm (24-hour)." },
+        { Date, new TimeOnly(9, 30, 0, 1), null, "dueTime", "The time must be HH:mm (24-hour)." },
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidTimes))]
+    public void Create_InvalidTimeOrDuration_ThrowsForField(
+        DateOnly? dueDate, TimeOnly? dueTime, int? durationMinutes, string field, string message)
+    {
+        var exception = Assert.Throws<DomainValidationException>(
+            () => CreateTask(dueDate: dueDate, dueTime: dueTime, durationMinutes: durationMinutes));
+
+        Assert.Equal(field, exception.Field);
+        Assert.Equal(message, exception.Message);
+    }
+
+    [Fact]
+    public void Update_TimeAndDurationMissing_KeepsThem()
+    {
+        var task = CreateTimedTask();
+
+        task.Update("Renamed", null, new DateOnly(2027, 1, 2), TaskPriority.High, _time.GetUtcNow());
+
+        Assert.Equal(new DateOnly(2027, 1, 2), task.DueDate);
+        Assert.Equal(new TimeOnly(9, 30), task.DueTime);
+        Assert.Equal(60, task.DurationMinutes);
+    }
+
+    [Fact]
+    public void Update_NewTimeAndDuration_ReplacesThem()
+    {
+        var task = CreateTimedTask();
+
+        task.Update(
+            "Task", null, Date, TaskPriority.Medium, _time.GetUtcNow(), Optional<TimeOnly?>.Of(new TimeOnly(14, 0)), Optional<int?>.Of(15));
+
+        Assert.Equal(new TimeOnly(14, 0), task.DueTime);
+        Assert.Equal(15, task.DurationMinutes);
+    }
+
+    [Fact]
+    public void Update_NewTimeDurationMissing_KeepsDuration()
+    {
+        var task = CreateTimedTask();
+
+        task.Update("Task", null, Date, TaskPriority.Medium, _time.GetUtcNow(), Optional<TimeOnly?>.Of(new TimeOnly(14, 0)));
+
+        Assert.Equal(new TimeOnly(14, 0), task.DueTime);
+        Assert.Equal(60, task.DurationMinutes);
+    }
+
+    [Fact]
+    public void Update_NullDurationTimeMissing_ClearsDurationOnly()
+    {
+        var task = CreateTimedTask();
+
+        task.Update("Task", null, Date, TaskPriority.Medium, _time.GetUtcNow(), durationMinutes: Optional<int?>.Of(null));
+
+        Assert.Equal(new TimeOnly(9, 30), task.DueTime);
+        Assert.Null(task.DurationMinutes);
+    }
+
+    [Fact]
+    public void Update_NullDueDateTimeAndDurationMissing_CascadesAndClearsAll()
+    {
+        var task = CreateTimedTask();
+
+        task.Update("Task", null, null, TaskPriority.Medium, _time.GetUtcNow());
+
+        Assert.Null(task.DueDate);
+        Assert.Null(task.DueTime);
+        Assert.Null(task.DurationMinutes);
+    }
+
+    [Fact]
+    public void Update_NullTimeDurationMissing_CascadesAndClearsDuration()
+    {
+        var task = CreateTimedTask();
+
+        task.Update("Task", null, Date, TaskPriority.Medium, _time.GetUtcNow(), Optional<TimeOnly?>.Of(null));
+
+        Assert.Equal(Date, task.DueDate);
+        Assert.Null(task.DueTime);
+        Assert.Null(task.DurationMinutes);
+    }
+
+    [Fact]
+    public void Update_NullDueDateNewTimeGiven_ThrowsForDueTimeAndChangesNothing()
+    {
+        var task = CreateTimedTask();
+
+        var exception = Assert.Throws<DomainValidationException>(
+            () => task.Update("Task", null, null, TaskPriority.Medium, _time.GetUtcNow(), Optional<TimeOnly?>.Of(new TimeOnly(10, 0))));
+
+        Assert.Equal("dueTime", exception.Field);
+        Assert.Equal("A time needs a due date.", exception.Message);
+        AssertUnchangedTimedTask(task);
+    }
+
+    [Fact]
+    public void Update_NullTimeDurationGiven_ThrowsForDurationAndChangesNothing()
+    {
+        var task = CreateTimedTask();
+
+        var exception = Assert.Throws<DomainValidationException>(
+            () => task.Update(
+                "Task", null, Date, TaskPriority.Medium, _time.GetUtcNow(), Optional<TimeOnly?>.Of(null), Optional<int?>.Of(30)));
+
+        Assert.Equal("durationMinutes", exception.Field);
+        AssertUnchangedTimedTask(task);
+    }
+
+    [Fact]
+    public void Update_DurationOutOfRange_ThrowsForDurationAndChangesNothing()
+    {
+        var task = CreateTimedTask();
+
+        var exception = Assert.Throws<DomainValidationException>(
+            () => task.Update("Task", null, Date, TaskPriority.Medium, _time.GetUtcNow(), durationMinutes: Optional<int?>.Of(1441)));
+
+        Assert.Equal("durationMinutes", exception.Field);
+        AssertUnchangedTimedTask(task);
+    }
+
+    [Fact]
+    public void Update_DurationGivenOnUntimedTask_ThrowsForDuration()
+    {
+        var task = CreateTask(dueDate: Date);
+
+        var exception = Assert.Throws<DomainValidationException>(
+            () => task.Update("Task", null, Date, TaskPriority.Medium, _time.GetUtcNow(), durationMinutes: Optional<int?>.Of(30)));
+
+        Assert.Equal("durationMinutes", exception.Field);
+        Assert.Null(task.DurationMinutes);
+    }
+
+    [Fact]
+    public void Update_TimeGivenOnUndatedTaskWithNewDate_SetsDateAndTime()
+    {
+        var task = CreateTask();
+
+        task.Update("Task", null, Date, TaskPriority.Medium, _time.GetUtcNow(), Optional<TimeOnly?>.Of(new TimeOnly(8, 0)), Optional<int?>.Of(45));
+
+        Assert.Equal(Date, task.DueDate);
+        Assert.Equal(new TimeOnly(8, 0), task.DueTime);
+        Assert.Equal(45, task.DurationMinutes);
+    }
+
+    [Fact]
     public void TaskNotFoundException_Created_IsNotFoundWithGenericMessage()
     {
         var exception = new TaskNotFoundException();
@@ -318,6 +511,19 @@ public sealed class TodoTaskTests
         string title = "Buy milk",
         string? notes = null,
         DateOnly? dueDate = null,
-        TaskPriority priority = TaskPriority.Medium) =>
-        TodoTask.Create(UserId, ListId, title, notes, dueDate, priority, _time.GetUtcNow());
+        TaskPriority priority = TaskPriority.Medium,
+        TimeOnly? dueTime = null,
+        int? durationMinutes = null) =>
+        TodoTask.Create(UserId, ListId, title, notes, dueDate, priority, _time.GetUtcNow(), dueTime, durationMinutes);
+
+    /// <summary>A task due <see cref="Date"/> at 09:30 for 60 minutes.</summary>
+    private TodoTask CreateTimedTask() =>
+        CreateTask(title: "Task", dueDate: Date, dueTime: new TimeOnly(9, 30), durationMinutes: 60);
+
+    private static void AssertUnchangedTimedTask(TodoTask task)
+    {
+        Assert.Equal(Date, task.DueDate);
+        Assert.Equal(new TimeOnly(9, 30), task.DueTime);
+        Assert.Equal(60, task.DurationMinutes);
+    }
 }

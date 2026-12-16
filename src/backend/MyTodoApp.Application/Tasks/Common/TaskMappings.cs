@@ -23,7 +23,9 @@ public static class TaskMappings
             task.IsCompleted,
             task.CompletedAt,
             task.CreatedAt,
-            task.UpdatedAt));
+            task.UpdatedAt,
+            task.DueTime,
+            task.DurationMinutes));
 
     /// <summary>Maps a task whose list name is already known (e.g. right after creating it).</summary>
     public static TaskDto ToDto(this TodoTask task, string listName) =>
@@ -38,5 +40,7 @@ public static class TaskMappings
             task.IsCompleted,
             task.CompletedAt,
             task.CreatedAt,
-            task.UpdatedAt);
+            task.UpdatedAt,
+            task.DueTime,
+            task.DurationMinutes);
 }

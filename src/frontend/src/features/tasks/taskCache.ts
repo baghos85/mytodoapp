@@ -20,14 +20,21 @@ function compareText(a: string, b: string): number {
 }
 
 /**
- * Open tasks (SPEC 5.4): `dueDate` asc (none last), `priority` desc, `createdAt` asc, `id` asc (string
- * order, an approximation of the server's `uniqueidentifier` order, see `compareText`).
+ * Open tasks (SPEC 5.4): `dueDate` asc (none last), timed before untimed, `dueTime` asc, `priority` desc,
+ * `createdAt` asc, `id` asc (string order, an approximation of the server's `uniqueidentifier` order, see
+ * `compareText`).
  */
 export function compareOpenTasks(a: TaskDto, b: TaskDto): number {
   if (a.dueDate !== b.dueDate) {
     if (a.dueDate === null) return 1;
     if (b.dueDate === null) return -1;
     return compareText(a.dueDate, b.dueDate);
+  }
+  if (a.dueTime !== b.dueTime) {
+    if (a.dueTime === null) return 1;
+    if (b.dueTime === null) return -1;
+    // `HH:mm` (two digits each) sorts as text in time order.
+    return compareText(a.dueTime, b.dueTime);
   }
   return (
     PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority] ||

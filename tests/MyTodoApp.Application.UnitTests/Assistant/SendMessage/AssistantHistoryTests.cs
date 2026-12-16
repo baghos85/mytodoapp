@@ -69,6 +69,18 @@ public sealed class AssistantHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task BuildAsync_TurnWithACountedAction_KeepsTheCountInTheDoneLine()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        await AddTurnAsync(userId, "Make a Trip list with 10 things", "Done.", actions: ["create_list", "create_tasks:10"]);
+        var newTurn = await AddTurnAsync(userId, "Thanks", null);
+
+        var history = await BuildAsync(userId, newTurn.Id);
+
+        Assert.Equal("Done.\n[App: done: create_list, create_tasks:10]", history[1].Text);
+    }
+
+    [Fact]
     public async Task BuildAsync_FailedTurn_SaysItWasNotFinished()
     {
         var userId = await _database.AddUserAsync(Ct);

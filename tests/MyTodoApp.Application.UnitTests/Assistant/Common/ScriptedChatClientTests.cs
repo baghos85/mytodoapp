@@ -120,6 +120,87 @@ public sealed class ScriptedChatClientTests
     }
 
     [Fact]
+    public async Task Stream_AddTasks_AsksForCreateTasksWithTheTitles()
+    {
+        var call = await SingleToolCallAsync([new(ChatRole.User, "add tasks Bread, Milk ,Eggs")]);
+
+        Assert.Equal("create_tasks", call.Name);
+        Assert.Equal(new Dictionary<string, object?> { ["titles"] = new[] { "Bread", "Milk", "Eggs" } }, call.Arguments);
+    }
+
+    [Fact]
+    public async Task Stream_MakeList_AsksForCreateListWithTheName()
+    {
+        var call = await SingleToolCallAsync([new(ChatRole.User, "make list Trip")]);
+
+        Assert.Equal("create_list", call.Name);
+        Assert.Equal(new Dictionary<string, object?> { ["name"] = "Trip" }, call.Arguments);
+    }
+
+    [Fact]
+    public async Task Stream_MakeListWith_AsksForTheListFirst()
+    {
+        var call = await SingleToolCallAsync([new(ChatRole.User, "make list Trip with Passport, Tickets")]);
+
+        Assert.Equal("create_list", call.Name);
+        Assert.Equal(new Dictionary<string, object?> { ["name"] = "Trip" }, call.Arguments);
+    }
+
+    [Fact]
+    public async Task Stream_MakeListWithAfterTheListWasCreated_AsksForCreateTasksInIt()
+    {
+        var listId = Guid.NewGuid();
+        var result = JsonSerializer.SerializeToElement(new CreatedListResult(listId, "Trip"), JsonSerializerOptions.Web);
+
+        var call = await SingleToolCallAsync(
+        [
+            new(ChatRole.User, "make list Trip with Passport, Tickets"),
+            new(ChatRole.Assistant, [new FunctionCallContent("call-1", "create_list")]),
+            new(ChatRole.Tool, [new FunctionResultContent("call-1", result)]),
+        ]);
+
+        Assert.Equal("create_tasks", call.Name);
+        Assert.Equal(new[] { "Passport", "Tickets" }, call.Arguments!["titles"]);
+        Assert.Equal(listId.ToString(), call.Arguments["listId"]);
+    }
+
+    [Fact]
+    public async Task Stream_MakeListWithButTheListFailed_SaysDone()
+    {
+        var result = JsonSerializer.SerializeToElement(new ToolError("A list with this name already exists."), JsonSerializerOptions.Web);
+
+        var updates = await StreamAsync(
+        [
+            new(ChatRole.User, "make list Trip with Passport"),
+            new(ChatRole.Assistant, [new FunctionCallContent("call-1", "create_list")]),
+            new(ChatRole.Tool, [new FunctionResultContent("call-1", result)]),
+        ],
+            Ct);
+
+        Assert.Equal(ScriptedChatClient.Done, string.Concat(updates.Select(u => u.Text)));
+    }
+
+    [Fact]
+    public async Task Stream_MakeListWithAfterTheTasks_SaysDone()
+    {
+        var listId = Guid.NewGuid();
+        var list = JsonSerializer.SerializeToElement(new CreatedListResult(listId, "Trip"), JsonSerializerOptions.Web);
+        var tasks = JsonSerializer.SerializeToElement(new { tasks = Array.Empty<object>() });
+
+        var updates = await StreamAsync(
+        [
+            new(ChatRole.User, "make list Trip with Passport"),
+            new(ChatRole.Assistant, [new FunctionCallContent("call-1", "create_list")]),
+            new(ChatRole.Tool, [new FunctionResultContent("call-1", list)]),
+            new(ChatRole.Assistant, [new FunctionCallContent("call-2", "create_tasks")]),
+            new(ChatRole.Tool, [new FunctionResultContent("call-2", tasks)]),
+        ],
+            Ct);
+
+        Assert.Equal(ScriptedChatClient.Done, string.Concat(updates.Select(u => u.Text)));
+    }
+
+    [Fact]
     public async Task Stream_AfterADeleteToolResult_SaysDone()
     {
         var result = JsonSerializer.SerializeToElement(new { confirmationShown = true, deleted = false });

@@ -60,7 +60,7 @@ public sealed class DotNetAssistantEngineTests : IDisposable
         await RunAsync(userId, model, "Hi", Ct);
 
         var options = Assert.Single(model.Options);
-        Assert.Equal(6, options!.Tools!.Count);
+        Assert.Equal(8, options!.Tools!.Count);
         Assert.Equal(1_000, options.MaxOutputTokens);
         Assert.Equal(ReasoningEffort.None, options.Reasoning!.Effort);
     }

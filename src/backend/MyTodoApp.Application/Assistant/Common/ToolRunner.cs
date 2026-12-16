@@ -24,6 +24,7 @@ public sealed partial class ToolRunner(IServiceScopeFactory scopeFactory, Assist
 
         var started = Stopwatch.GetTimestamp();
         var status = "failed";
+        int? count = null;
         await using var scope = scopeFactory.CreateAsyncScope();
         try
         {
@@ -31,6 +32,7 @@ public sealed partial class ToolRunner(IServiceScopeFactory scopeFactory, Assist
             if (result is not ToolError)
             {
                 status = "succeeded";
+                count = (result as ICountedToolResult)?.Count;
             }
 
             return result;
@@ -42,12 +44,13 @@ public sealed partial class ToolRunner(IServiceScopeFactory scopeFactory, Assist
         finally
         {
             LogToolCall(toolName, status, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-            turn.Events.Enqueue(new ToolCalledEvent(toolName, status));
+            turn.Events.Enqueue(new ToolCalledEvent(toolName, status, count));
 
-            // A write that succeeded: remember it, and tell the screen to load the data again (SPEC 11.5).
+            // A write that succeeded: remember it (with its count, e.g. create_tasks:10), and tell the screen to load
+            // the data again (SPEC 11.3, 11.5).
             if (changesData && status == "succeeded")
             {
-                turn.ActionsDone.Add(toolName);
+                turn.ActionsDone.Add(count is { } n ? $"{toolName}:{n}" : toolName);
                 turn.Events.Enqueue(new DataChangedEvent(["tasks", "lists"]));
             }
         }
@@ -59,3 +62,12 @@ public sealed partial class ToolRunner(IServiceScopeFactory scopeFactory, Assist
 
 /// <summary>A short error result the model can explain to the user.</summary>
 public sealed record ToolError(string Error);
+
+/// <summary>
+/// A tool result with a count for the screen and <c>ActionsDone</c> (SPEC 11.5, 11.14). Implement it explicitly, so
+/// the count is not a property of the result the model sees.
+/// </summary>
+public interface ICountedToolResult
+{
+    int Count { get; }
+}

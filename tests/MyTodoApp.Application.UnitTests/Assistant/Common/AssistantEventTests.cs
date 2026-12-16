@@ -11,6 +11,8 @@ public sealed class AssistantEventTests
     {
         { new TextDeltaEvent("Hi"), """{"type":"textDelta","text":"Hi"}""" },
         { new ToolCalledEvent("get_lists", "succeeded"), """{"type":"toolCalled","tool":"get_lists","status":"succeeded"}""" },
+        { new ToolCalledEvent("create_tasks", "succeeded", 10), """{"type":"toolCalled","tool":"create_tasks","status":"succeeded","count":10}""" },
+        { new ToolCalledEvent("create_tasks", "failed"), """{"type":"toolCalled","tool":"create_tasks","status":"failed"}""" },
         { new DataChangedEvent(["tasks", "lists"]), """{"type":"dataChanged","resources":["tasks","lists"]}""" },
         { new ConfirmationRequiredEvent("deleteTask", Id, "Delete?"), """{"type":"confirmationRequired","action":"deleteTask","taskId":"01900000-0000-7000-8000-000000000000","summary":"Delete?"}""" },
         { new ErrorEvent("Oops", "Try again."), """{"type":"error","title":"Oops","detail":"Try again."}""" },

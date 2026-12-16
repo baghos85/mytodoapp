@@ -168,8 +168,43 @@ public sealed class ToolRunnerTests
         Assert.Empty(_turn.ActionsDone);
     }
 
+    [Fact]
+    public async Task RunAsync_WriteWithACountSucceeds_ReportsAndRemembersTheCount()
+    {
+        var runner = CreateRunner();
+
+        await runner.RunAsync("create_tasks", _ => Task.FromResult<object>(new Counted(10)), changesData: true);
+
+        Assert.Equal(new ToolCalledEvent("create_tasks", "succeeded", 10), _turn.Events.First());
+        Assert.Equal(["create_tasks:10"], _turn.ActionsDone);
+    }
+
+    [Fact]
+    public async Task RunAsync_WriteWithACountFails_HasNoCount()
+    {
+        var runner = CreateRunner();
+
+        await runner.RunAsync("create_tasks", _ => throw new TaskListNotFoundException(), changesData: true);
+
+        Assert.Equal([new ToolCalledEvent("create_tasks", "failed")], _turn.Events);
+        Assert.Empty(_turn.ActionsDone);
+    }
+
+    [Fact]
+    public async Task RunAsync_ResultWithoutACount_HasNoCountInTheEventOrActions()
+    {
+        var runner = CreateRunner();
+
+        await runner.RunAsync("create_task", _ => Task.FromResult<object>("done"), changesData: true);
+
+        Assert.Null(Assert.IsType<ToolCalledEvent>(_turn.Events.First()).Count);
+        Assert.Equal(["create_task"], _turn.ActionsDone);
+    }
+
     private ToolRunner CreateRunner() =>
         new(_services.GetRequiredService<IServiceScopeFactory>(), _turn, _logger);
 
     private sealed class Marker;
+
+    private sealed record Counted(int Count) : ICountedToolResult;
 }

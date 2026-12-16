@@ -4,10 +4,12 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using MyTodoApp.Application.Common;
 using MyTodoApp.Application.TaskLists.Common;
+using MyTodoApp.Application.TaskLists.CreateTaskList;
 using MyTodoApp.Application.TaskLists.GetTaskLists;
 using MyTodoApp.Application.Tasks.Common;
 using MyTodoApp.Application.Tasks.CompleteTask;
 using MyTodoApp.Application.Tasks.CreateTask;
+using MyTodoApp.Application.Tasks.CreateTasks;
 using MyTodoApp.Application.Tasks.GetCompletedTasks;
 using MyTodoApp.Application.Tasks.GetListTasks;
 using MyTodoApp.Application.Tasks.GetTask;
@@ -29,9 +31,11 @@ public sealed class TaskTools(ToolRunner runner, AssistantTurnContext turn)
         AIFunctionFactory.Create(GetListsAsync, "get_lists"),
         AIFunctionFactory.Create(GetTasksAsync, "get_tasks"),
         AIFunctionFactory.Create(CreateTaskAsync, "create_task"),
+        AIFunctionFactory.Create(CreateTasksAsync, "create_tasks"),
         AIFunctionFactory.Create(UpdateTaskAsync, "update_task"),
         AIFunctionFactory.Create(CompleteTaskAsync, "complete_task"),
         AIFunctionFactory.Create(DeleteTaskAsync, "delete_task"),
+        AIFunctionFactory.Create(CreateListAsync, "create_list"),
     ];
 
     [Description("Gets the user's lists.")]
@@ -99,7 +103,7 @@ public sealed class TaskTools(ToolRunner runner, AssistantTurnContext turn)
         }, changesData: true);
 
 
-    [Description("Creates a task for the user. Without a list it goes to the Inbox.")]
+    [Description("Creates one task for the user. Without a list it goes to the Inbox. For 2 or more tasks use create_tasks; use this one for a single task or for notes.")]
     public Task<object> CreateTaskAsync(
         [Description("Required: the title.")] string? title = null,
         [Description("The id of a list from get_lists. Leave it out for the Inbox.")] string? listId = null,
@@ -151,6 +155,61 @@ public sealed class TaskTools(ToolRunner runner, AssistantTurnContext turn)
             var task = await handler.HandleAsync(
                 new CreateTaskCommand(targetListId, title, notes, due, taskPriority), CancellationToken.None);
             return new CreatedTaskResult(task.Id, task.Title, task.DueDate, task.ListName);
+        }, changesData: true);
+
+    [Description("Creates up to 20 tasks for the user in one go, all in the same list and with the same due date and priority. Use it for 2 or more tasks; use create_task for a single task or for notes. Without a list they go to the Inbox.")]
+    public Task<object> CreateTasksAsync(
+        [Description("Required: the titles, 1 to 20.")] string[]? titles = null,
+        [Description("The id of a list from get_lists. Leave it out for the Inbox.")] string? listId = null,
+        [Description("The due date for every task, YYYY-MM-DD.")] string? dueDate = null,
+        [Description("low, medium or high, for every task. Default: medium.")] string? priority = null) => runner.RunAsync("create_tasks", async services =>
+        {
+            // More than 20 titles, or a bad one, is checked by the handler (its message says which title).
+            if (titles is not { Length: > 0 })
+            {
+                return new ToolError("titles is missing.");
+            }
+
+            Guid? givenListId = null;
+            if (listId is not null)
+            {
+                if (!Guid.TryParse(listId, out var parsedListId))
+                {
+                    return new ToolError("listId is not an id.");
+                }
+
+                givenListId = parsedListId;
+            }
+
+            DateOnly? due = null;
+            if (dueDate is not null)
+            {
+                if (!TryParseDate(dueDate, out var parsedDue))
+                {
+                    return new ToolError("dueDate must be YYYY-MM-DD.");
+                }
+
+                due = parsedDue;
+            }
+
+            var taskPriority = TaskPriority.Medium;
+            if (priority is not null)
+            {
+                if (ParsePriority(priority) is not { } parsedPriority)
+                {
+                    return new ToolError("priority must be low, medium or high.");
+                }
+
+                taskPriority = parsedPriority;
+            }
+
+            // One handler call, all or nothing: a bad title or list saves none of them (SPEC 11.6). A write that has
+            // started is finished, even if the user leaves.
+            var handler = services.GetRequiredService<ICommandHandler<CreateTasksCommand, IReadOnlyList<TaskDto>>>();
+            var tasks = await handler.HandleAsync(
+                new CreateTasksCommand(titles, givenListId, due, taskPriority), CancellationToken.None);
+            return new CreatedTasksResult(
+                [.. tasks.Select(task => new CreatedTaskResult(task.Id, task.Title, task.DueDate, task.ListName))]);
         }, changesData: true);
 
     [Description("Changes one of the user's tasks. Only the values given change; everything else stays as it is.")]
@@ -243,6 +302,23 @@ public sealed class TaskTools(ToolRunner runner, AssistantTurnContext turn)
             turn.Events.Enqueue(new ConfirmationRequiredEvent("deleteTask", task.Id, DeleteSummary.For(task)));
             return new DeleteResult(ConfirmationShown: true, Deleted: false);
         });
+
+    [Description("Creates a new list for the user. Only when the user explicitly asks for a new list; check get_lists first, and never create a list that already exists or one the user only mentioned (ask instead).")]
+    public Task<object> CreateListAsync(
+        [Description("Required: the name of the new list.")] string? name = null) => runner.RunAsync("create_list", async services =>
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                return new ToolError("name is missing.");
+            }
+
+            // A write that has started is finished, even if the user leaves (SPEC 11.6). A duplicate name or the
+            // 100-list limit is a ConflictException: an error, never the existing list.
+            var handler = services.GetRequiredService<ICommandHandler<CreateTaskListCommand, TaskListDto>>();
+            var list = await handler.HandleAsync(new CreateTaskListCommand(name), CancellationToken.None);
+            return new CreatedListResult(list.Id, list.Name);
+        }, changesData: true);
+
     private static async Task<Guid> FindInboxIdAsync(IServiceProvider services)
     {
         var lists = await QueryAsync<GetTaskListsQuery, TaskListCollectionDto>(
@@ -286,6 +362,15 @@ public sealed record OkResult(bool Ok);
 
 /// <summary>Result of <c>create_task</c>.</summary>
 public sealed record CreatedTaskResult(Guid Id, string Title, DateOnly? DueDate, string List);
+
+/// <summary>Result of <c>create_tasks</c>: the tasks in the order of the titles. Its count is not sent to the model.</summary>
+public sealed record CreatedTasksResult(IReadOnlyList<CreatedTaskResult> Tasks) : ICountedToolResult
+{
+    int ICountedToolResult.Count => Tasks.Count;
+}
+
+/// <summary>Result of <c>create_list</c>: the name as stored (trimmed).</summary>
+public sealed record CreatedListResult(Guid Id, string Name);
 
 /// <summary>Result of <c>delete_task</c>: the card is shown, nothing is deleted yet.</summary>
 public sealed record DeleteResult(bool ConfirmationShown, bool Deleted);

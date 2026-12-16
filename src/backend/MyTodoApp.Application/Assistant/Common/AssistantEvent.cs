@@ -15,8 +15,14 @@ public abstract record AssistantEvent;
 /// <summary>A piece of the answer.</summary>
 public sealed record TextDeltaEvent(string Text) : AssistantEvent;
 
-/// <summary>A tool ran; <paramref name="Status"/> is <c>succeeded</c> or <c>failed</c>.</summary>
-public sealed record ToolCalledEvent(string Tool, string Status) : AssistantEvent;
+/// <summary>
+/// A tool ran; <paramref name="Status"/> is <c>succeeded</c> or <c>failed</c>. <paramref name="Count"/> only for a
+/// tool that reports one (a succeeded <c>create_tasks</c>: the tasks created); left out of the JSON when null.
+/// </summary>
+public sealed record ToolCalledEvent(
+    string Tool,
+    string Status,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Count = null) : AssistantEvent;
 
 /// <summary>A tool changed data, so the screen must load it again.</summary>
 public sealed record DataChangedEvent(IReadOnlyList<string> Resources) : AssistantEvent;

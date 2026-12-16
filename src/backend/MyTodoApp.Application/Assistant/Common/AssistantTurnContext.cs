@@ -11,7 +11,10 @@ public sealed class AssistantTurnContext
 
     public Queue<AssistantEvent> Events { get; } = new();
 
-    /// <summary>Names of the write tools that succeeded, in order (stored as ActionsDone).</summary>
+    /// <summary>
+    /// Names of the write tools that succeeded, in order (stored as ActionsDone); a tool with a count as
+    /// <c>name:count</c>, e.g. <c>create_tasks:10</c>.
+    /// </summary>
     public List<string> ActionsDone { get; } = [];
 
     public Guid? ConfirmTaskId { get; set; }

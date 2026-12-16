@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using MyTodoApp.Application.Assistant.Common;
@@ -5,6 +7,7 @@ using MyTodoApp.Application.Common;
 using MyTodoApp.Application.UnitTests.Common;
 using MyTodoApp.Application.UnitTests.TaskLists.Common;
 using MyTodoApp.Application.UnitTests.Tasks.Common;
+using MyTodoApp.Domain.TaskLists;
 using MyTodoApp.Domain.Tasks;
 
 namespace MyTodoApp.Application.UnitTests.Assistant.Common;
@@ -448,7 +451,321 @@ public sealed class TaskToolsTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateAITools_Always_OffersTheSixToolsWithDescriptions()
+    public async Task CreateTasks_OnlyTitles_AddsThemToTheInboxInOrder()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var inbox = await _database.GetInboxAsync(userId, Ct);
+
+        var (result, turn) = await RunInTurnAsync(userId, t => t.CreateTasksAsync([" Bread ", "Milk", "Eggs"]));
+
+        var created = Assert.IsType<CreatedTasksResult>(result);
+        Assert.Equal(["Bread", "Milk", "Eggs"], created.Tasks.Select(t => t.Title));
+        Assert.All(created.Tasks, t => Assert.Equal("Inbox", t.List));
+        Assert.All(created.Tasks, t => Assert.Null(t.DueDate));
+        await using var context = _database.CreateContext();
+        var stored = await context.Tasks.Where(t => t.UserId == userId).ToListAsync(Ct);
+        Assert.Equal(3, stored.Count);
+        Assert.All(stored, t => Assert.Equal((inbox.Id, TaskPriority.Medium), (t.ListId, t.Priority)));
+        Assert.Collection(
+            turn.Events,
+            e => Assert.Equal(new ToolCalledEvent("create_tasks", "succeeded", 3), e),
+            e => Assert.IsType<DataChangedEvent>(e));
+        Assert.Equal(["create_tasks:3"], turn.ActionsDone);
+    }
+
+    [Fact]
+    public async Task CreateTasks_AllValues_StoresThemForEveryTask()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var list = await _database.AddListAsync(userId, "Groceries", Ct);
+
+        var result = Assert.IsType<CreatedTasksResult>(await RunAsync(
+            userId, t => t.CreateTasksAsync(["Bread", "Milk"], list.Id.ToString(), "2026-12-04", "High")));
+
+        Assert.Equal(
+            [
+                new CreatedTaskResult(result.Tasks[0].Id, "Bread", new DateOnly(2026, 12, 4), "Groceries"),
+                new CreatedTaskResult(result.Tasks[1].Id, "Milk", new DateOnly(2026, 12, 4), "Groceries"),
+            ],
+            result.Tasks);
+        foreach (var created in result.Tasks)
+        {
+            var task = await _database.FindTaskAsync(created.Id, Ct);
+            Assert.Equal((list.Id, TaskPriority.High, (string?)null), (task!.ListId, task.Priority, task.Notes));
+        }
+    }
+
+    [Fact]
+    public async Task CreateTasks_Twenty_AddsAllOfThemInOneCall()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var titles = Enumerable.Range(1, 20).Select(i => $"Food {i}").ToArray();
+
+        var (result, turn) = await RunInTurnAsync(userId, t => t.CreateTasksAsync(titles));
+
+        Assert.Equal(20, Assert.IsType<CreatedTasksResult>(result).Tasks.Count);
+        Assert.Equal(1, turn.ToolCalls);
+        Assert.Equal(["create_tasks:20"], turn.ActionsDone);
+    }
+
+    [Fact]
+    public async Task CreateTasks_TwentyOneTitles_ReturnsAnErrorAndSavesNothing()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var titles = Enumerable.Range(1, 21).Select(i => $"Food {i}").ToArray();
+
+        var (result, turn) = await RunInTurnAsync(userId, t => t.CreateTasksAsync(titles));
+
+        Assert.Equal(new ToolError("Give 1 to 20 titles."), result);
+        await AssertNoTasksAsync(userId);
+        Assert.Equal([new ToolCalledEvent("create_tasks", "failed")], turn.Events);
+        Assert.Empty(turn.ActionsDone);
+    }
+
+    [Fact]
+    public async Task CreateTasks_OneBadTitle_ReturnsAnErrorAndSavesNone()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        var result = await RunAsync(userId, t => t.CreateTasksAsync(["Bread", "  ", "Eggs"]));
+
+        Assert.Equal(new ToolError("Title 2: The title must be between 1 and 200 characters."), result);
+        await AssertNoTasksAsync(userId);
+    }
+
+    [Fact]
+    public async Task CreateTasks_AnotherUsersList_IsNotFoundAndCreatesNothing()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var otherUserId = await _database.AddUserAsync(Ct);
+        var otherList = await _database.AddListAsync(otherUserId, "Secret", Ct);
+
+        var result = await RunAsync(userId, t => t.CreateTasksAsync(["Sneaky", "Sneakier"], otherList.Id.ToString()));
+
+        Assert.Equal(new ToolError("List not found."), result);
+        await using var context = _database.CreateContext();
+        Assert.Empty(context.Tasks);
+    }
+
+    public static TheoryData<string[]?, string?, string?, string?, string> CreateTasksBadValues => new()
+    {
+        { null, null, null, null, "titles is missing." },
+        { [], null, null, null, "titles is missing." },
+        { ["Bread", "Milk"], "Groceries", null, null, "listId is not an id." },
+        { ["Bread", "Milk"], null, "tomorrow", null, "dueDate must be YYYY-MM-DD." },
+        { ["Bread", "Milk"], null, null, "urgent", "priority must be low, medium or high." },
+    };
+
+    [Theory]
+    [MemberData(nameof(CreateTasksBadValues))]
+    public async Task CreateTasks_BadValue_ReturnsAShortErrorAndSavesNothing(
+        string[]? titles, string? listId, string? dueDate, string? priority, string expected)
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        var result = await RunAsync(userId, t => t.CreateTasksAsync(titles, listId, dueDate, priority));
+
+        Assert.Equal(new ToolError(expected), result);
+        await AssertNoTasksAsync(userId);
+    }
+
+    [Fact]
+    public async Task CreateTasks_DateOutOfRange_ReturnsTheDomainMessageAndSavesNothing()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        var result = await RunAsync(userId, t => t.CreateTasksAsync(["Bread", "Milk"], dueDate: "1999-12-31"));
+
+        Assert.Equal(new ToolError("The due date must be between 2000-01-01 and 2099-12-31."), result);
+        await AssertNoTasksAsync(userId);
+    }
+
+    [Fact]
+    public async Task CreateTasks_AfterAFailedBatch_TheNextBatchWorks()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        var (result, turn) = await RunInTurnAsync(userId, async t =>
+        {
+            await t.CreateTasksAsync(["Bread", ""]);
+            return await t.CreateTasksAsync(["Bread", "Milk"]);
+        });
+
+        Assert.Equal(2, Assert.IsType<CreatedTasksResult>(result).Tasks.Count);
+        Assert.Equal(2, turn.ToolCalls);
+        Assert.Equal(["create_tasks:2"], turn.ActionsDone);
+    }
+
+    [Fact]
+    public async Task CreateTasks_Result_SendsTheModelOnlyTheTasks()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        var result = await RunAsync(userId, t => t.CreateTasksAsync(["Bread", "Milk"]));
+
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(result, JsonSerializerOptions.Web));
+        Assert.Equal(["tasks"], json.RootElement.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(
+            ["id", "title", "dueDate", "list"],
+            json.RootElement.GetProperty("tasks")[0].EnumerateObject().Select(p => p.Name));
+    }
+
+    [Fact]
+    public async Task CreateTasks_TitlesAsAModelSendsThem_AreReadAndOnlyTheTasksGoBack()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        using var arguments = JsonDocument.Parse("""{ "titles": ["Bread", "Milk"] }""");
+
+        var result = await RunAsync(userId, async t =>
+        {
+            var tool = t.CreateAITools().Cast<AIFunction>().Single(tool => tool.Name == "create_tasks");
+            var args = new AIFunctionArguments(
+                arguments.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value.Clone()));
+            return await tool.InvokeAsync(args, Ct) ?? "";
+        });
+
+        var json = Assert.IsType<JsonElement>(result);
+        Assert.Equal(["tasks"], json.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(
+            ["Bread", "Milk"],
+            json.GetProperty("tasks").EnumerateArray().Select(t => t.GetProperty("title").GetString()));
+    }
+
+    [Fact]
+    public async Task CreateList_Name_CreatesItTrimmedAndReportsIt()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        var (result, turn) = await RunInTurnAsync(userId, t => t.CreateListAsync("  Trip  "));
+
+        var created = Assert.IsType<CreatedListResult>(result);
+        Assert.Equal("Trip", created.Name);
+        await using var context = _database.CreateContext();
+        var list = await context.TaskLists.SingleAsync(l => l.Id == created.Id, Ct);
+        Assert.Equal((userId, "Trip", false), (list.UserId, list.Name, list.IsDefault));
+        Assert.Collection(
+            turn.Events,
+            e => Assert.Equal(new ToolCalledEvent("create_list", "succeeded"), e),
+            e => Assert.IsType<DataChangedEvent>(e));
+        Assert.Equal(["create_list"], turn.ActionsDone);
+        Assert.Equal(1, turn.ToolCalls);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task CreateList_MissingOrBlankName_ReturnsAShortErrorAndSavesNothing(string? name)
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        var (result, turn) = await RunInTurnAsync(userId, t => t.CreateListAsync(name));
+
+        Assert.Equal(new ToolError("name is missing."), result);
+        await AssertOnlyTheInboxAsync(userId);
+        Assert.Equal([new ToolCalledEvent("create_list", "failed")], turn.Events);
+        Assert.Empty(turn.ActionsDone);
+    }
+
+    [Fact]
+    public async Task CreateList_NameTooLong_ReturnsTheDomainMessageAndSavesNothing()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        var result = await RunAsync(userId, t => t.CreateListAsync(new string('x', TaskList.NameMaxLength + 1)));
+
+        Assert.Equal(new ToolError("The name must be between 1 and 100 characters."), result);
+        await AssertOnlyTheInboxAsync(userId);
+    }
+
+    [Fact]
+    public async Task CreateList_NameAlreadyUsed_ReturnsAnErrorNotTheExistingList()
+    {
+        // SQLite compares case-sensitively; another casing is covered against SQL Server (CreateList endpoint tests).
+        var userId = await _database.AddUserAsync(Ct);
+        await _database.AddListAsync(userId, "Groceries", Ct);
+
+        var (result, turn) = await RunInTurnAsync(userId, t => t.CreateListAsync(" Groceries "));
+
+        Assert.Equal(new ToolError("A list with this name already exists."), result);
+        await using var context = _database.CreateContext();
+        Assert.Equal(2, await context.TaskLists.CountAsync(l => l.UserId == userId, Ct));
+        Assert.Equal([new ToolCalledEvent("create_list", "failed")], turn.Events);
+        Assert.Empty(turn.ActionsDone);
+    }
+
+    [Fact]
+    public async Task CreateList_AnotherUsersListName_IsFree()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        var otherUserId = await _database.AddUserAsync(Ct);
+        await _database.AddListAsync(otherUserId, "Groceries", Ct);
+
+        var result = await RunAsync(userId, t => t.CreateListAsync("Groceries"));
+
+        Assert.Equal("Groceries", Assert.IsType<CreatedListResult>(result).Name);
+    }
+
+    [Fact]
+    public async Task CreateList_HundredListsAlready_ReturnsTheLimitAndSavesNothing()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        await AddListsAsync(userId, TaskList.MaxListsPerUser - 1);
+
+        var result = await RunAsync(userId, t => t.CreateListAsync("One more"));
+
+        Assert.Equal(new ToolError("You can have at most 100 lists."), result);
+        await using var context = _database.CreateContext();
+        Assert.Equal(TaskList.MaxListsPerUser, await context.TaskLists.CountAsync(l => l.UserId == userId, Ct));
+    }
+
+    [Fact]
+    public async Task CreateList_The100thList_IsCreated()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+        await AddListsAsync(userId, TaskList.MaxListsPerUser - 2);
+
+        var result = await RunAsync(userId, t => t.CreateListAsync("Last one"));
+
+        Assert.IsType<CreatedListResult>(result);
+        await using var context = _database.CreateContext();
+        Assert.Equal(TaskList.MaxListsPerUser, await context.TaskLists.CountAsync(l => l.UserId == userId, Ct));
+    }
+
+    [Fact]
+    public async Task CreateListThenCreateTasks_NewList_AddsTheTasksToItWithTwoCalls()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        var (result, turn) = await RunInTurnAsync(userId, async t =>
+        {
+            var list = Assert.IsType<CreatedListResult>(await t.CreateListAsync("Trip"));
+            return await t.CreateTasksAsync(["Passport", "Tickets"], list.Id.ToString());
+        });
+
+        Assert.All(Assert.IsType<CreatedTasksResult>(result).Tasks, task => Assert.Equal("Trip", task.List));
+        Assert.Equal(2, turn.ToolCalls);
+        Assert.Equal(["create_list", "create_tasks:2"], turn.ActionsDone);
+    }
+
+    [Fact]
+    public async Task OtherTools_Succeed_ReportNoCount()
+    {
+        var userId = await _database.AddUserAsync(Ct);
+
+        var (_, turn) = await RunInTurnAsync(userId, async t =>
+        {
+            await t.GetListsAsync(Ct);
+            await t.CreateTaskAsync("Bread");
+            return await t.CreateListAsync("Trip");
+        });
+
+        Assert.All(turn.Events.OfType<ToolCalledEvent>(), e => Assert.Null(e.Count));
+        Assert.Equal(["create_task", "create_list"], turn.ActionsDone);
+    }
+
+    [Fact]
+    public async Task CreateAITools_Always_OffersTheEightToolsWithDescriptions()
     {
         var userId = await _database.AddUserAsync(Ct);
 
@@ -456,7 +773,7 @@ public sealed class TaskToolsTests : IDisposable
         await RunAsync(userId, t => Task.FromResult<object>(tools = t.CreateAITools()));
 
         Assert.Equal(
-            ["get_lists", "get_tasks", "create_task", "update_task", "complete_task", "delete_task"],
+            ["get_lists", "get_tasks", "create_task", "create_tasks", "update_task", "complete_task", "delete_task", "create_list"],
             tools.Select(tool => tool.Name));
         Assert.All(tools, tool => Assert.False(string.IsNullOrWhiteSpace(tool.Description)));
     }
@@ -481,9 +798,11 @@ public sealed class TaskToolsTests : IDisposable
     [InlineData("get_lists", "succeeded")]
     [InlineData("get_tasks", "failed")]
     [InlineData("create_task", "failed")]
+    [InlineData("create_tasks", "failed")]
     [InlineData("update_task", "failed")]
     [InlineData("complete_task", "failed")]
     [InlineData("delete_task", "failed")]
+    [InlineData("create_list", "failed")]
     public async Task CreateAITools_CalledWithoutArguments_RunsItsOwnChecks(string name, string status)
     {
         var userId = await _database.AddUserAsync(Ct);
@@ -503,6 +822,14 @@ public sealed class TaskToolsTests : IDisposable
 
     private async Task<object> RunAsync(Guid userId, Func<TaskTools, Task<object>> call, List<AssistantEvent>? events = null)
     {
+        var (result, turn) = await RunInTurnAsync(userId, call);
+        events?.AddRange(turn.Events);
+        return result;
+    }
+
+    // One turn: every tool call in "call" shares its AssistantTurnContext (tool count, events, actions).
+    private async Task<(object Result, AssistantTurnContext Turn)> RunInTurnAsync(Guid userId, Func<TaskTools, Task<object>> call)
+    {
         await using var services = new ServiceCollection()
             .AddLogging()
             .AddApplication()
@@ -515,7 +842,29 @@ public sealed class TaskToolsTests : IDisposable
         turn.TimeZone = "Europe/Paris";
 
         var result = await call(request.ServiceProvider.GetRequiredService<TaskTools>());
-        events?.AddRange(turn.Events);
-        return result;
+        return (result, turn);
+    }
+
+    private async Task AssertNoTasksAsync(Guid userId)
+    {
+        await using var context = _database.CreateContext();
+        Assert.False(await context.Tasks.AnyAsync(t => t.UserId == userId, Ct));
+    }
+
+    private async Task AssertOnlyTheInboxAsync(Guid userId)
+    {
+        await using var context = _database.CreateContext();
+        Assert.Equal(["Inbox"], await context.TaskLists.Where(l => l.UserId == userId).Select(l => l.Name).ToListAsync(Ct));
+    }
+
+    private async Task AddListsAsync(Guid userId, int count)
+    {
+        await using var context = _database.CreateContext();
+        for (var i = 1; i <= count; i++)
+        {
+            context.TaskLists.Add(TaskList.Create(userId, $"List {i:D3}", _database.Time.GetUtcNow()));
+        }
+
+        await context.SaveChangesAsync(Ct);
     }
 }

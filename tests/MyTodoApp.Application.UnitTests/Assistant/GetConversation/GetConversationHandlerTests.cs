@@ -117,11 +117,11 @@ public sealed class GetConversationHandlerTests : IDisposable
     public async Task HandleAsync_ActionsDone_AreSplitIntoToolNames()
     {
         var userId = await _database.AddUserAsync(Ct);
-        await _database.AddTurnAsync(userId, Ct, actionsDone: ["create_task", "complete_task", "create_task"]);
+        await _database.AddTurnAsync(userId, Ct, actionsDone: ["create_task", "complete_task", "create_tasks:10"]);
 
         var conversation = await HandleAsync(userId);
 
-        Assert.Equal(["create_task", "complete_task", "create_task"], Assert.Single(conversation.Turns).ActionsDone);
+        Assert.Equal(["create_task", "complete_task", "create_tasks:10"], Assert.Single(conversation.Turns).ActionsDone);
     }
 
     [Fact]

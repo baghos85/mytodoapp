@@ -67,6 +67,75 @@ public sealed class SendMessageTests(ApiFactory factory) : IClassFixture<ApiFact
     }
 
     [Fact]
+    public async Task SendMessage_AddSeveralTasks_StreamsTheCountAndStoresItInActionsDone()
+    {
+        await using var host = CreateHost();
+        var (client, user) = await host.SignInAsync();
+        using var _ = client;
+        var inbox = await client.Http.GetInboxAsync();
+
+        using var response = await client.Http.SendMessageAsync("add tasks Bread, Milk, Eggs");
+
+        var events = await AssistantApi.ReadEventsAsync(response);
+        var turnId = Assert.Single(await AssistantApi.TurnIdsOfAsync(host.App, user.Id));
+        Assert.Equal(
+            [
+                """{"type":"toolCalled","tool":"create_tasks","status":"succeeded","count":3}""",
+                """{"type":"dataChanged","resources":["tasks","lists"]}""",
+                """{"type":"textDelta","text":"Do"}""",
+                """{"type":"textDelta","text":"ne."}""",
+                $$"""{"type":"done","turnId":"{{turnId}}"}""",
+            ],
+            events);
+
+        var tasks = (await client.Http.GetListTasksOkAsync(inbox.Id)).Items;
+        Assert.Equal(["Bread", "Eggs", "Milk"], tasks.Select(t => t.Title).Order());
+        var turn = Assert.Single(await client.Http.GetTurnsOkAsync());
+        Assert.Equal(["create_tasks:3"], turn.GetProperty("actionsDone").EnumerateArray().Select(a => a.GetString()));
+    }
+
+    [Fact]
+    public async Task SendMessage_MakeAListWithTasks_CreatesBothWithTwoTools()
+    {
+        await using var host = CreateHost();
+        var (client, _) = await host.SignInAsync();
+        using var __ = client;
+
+        using var response = await client.Http.SendMessageAsync("make list Trip with Passport, Tickets");
+
+        var events = await AssistantApi.ReadEventsAsync(response);
+        Assert.Equal(
+            """{"type":"toolCalled","tool":"create_list","status":"succeeded"}""",
+            Assert.Single(events, e => e.Contains("\"create_list\"", StringComparison.Ordinal)));
+        Assert.Contains("""{"type":"toolCalled","tool":"create_tasks","status":"succeeded","count":2}""", events);
+        var trip = Assert.Single(await client.Http.GetListsOkAsync(), l => l.Name == "Trip");
+        Assert.Equal(
+            ["Passport", "Tickets"],
+            (await client.Http.GetListTasksOkAsync(trip.Id)).Items.Select(t => t.Title).Order());
+        var turn = Assert.Single(await client.Http.GetTurnsOkAsync());
+        Assert.Equal(
+            ["create_list", "create_tasks:2"],
+            turn.GetProperty("actionsDone").EnumerateArray().Select(a => a.GetString()));
+    }
+
+    [Fact]
+    public async Task SendMessage_MakeAListThatExists_ReportsFailedAndCreatesNothing()
+    {
+        await using var host = CreateHost();
+        var (client, _) = await host.SignInAsync();
+        using var __ = client;
+        await client.Http.CreateListOkAsync("Trip");
+
+        using var response = await client.Http.SendMessageAsync("make list trip");
+
+        var events = await AssistantApi.ReadEventsAsync(response);
+        Assert.Equal("""{"type":"toolCalled","tool":"create_list","status":"failed"}""", events[0]);
+        Assert.DoesNotContain(events, e => e.Contains("dataChanged", StringComparison.Ordinal));
+        Assert.Single(await client.Http.GetListsOkAsync(), l => !l.IsDefault);
+        Assert.Empty(Assert.Single(await client.Http.GetTurnsOkAsync()).GetProperty("actionsDone").EnumerateArray());
+    }
+
+    [Fact]
     public async Task SendMessage_DeleteMyTask_StreamsTheConfirmationAndDeletesNothing()
     {
         await using var host = CreateHost();

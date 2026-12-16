@@ -4,6 +4,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MyTodoApp.Application.Assistant.Common;
+using MyTodoApp.Application.Tasks.CreateTasks;
 using MyTodoApp.Domain.TaskLists;
 using MyTodoApp.Domain.Tasks;
 
@@ -17,12 +18,16 @@ namespace MyTodoApp.AssistantEvals;
 internal sealed class SimulatedTools
 {
     private readonly EvalFixture _fixture;
+
+    // The fixture's lists plus those create_list made in this case, so a new list can be used at once.
+    private readonly List<FixtureList> _lists;
     private int _calls;
     private bool _deletionAsked;
 
     public SimulatedTools(EvalFixture fixture)
     {
         _fixture = fixture;
+        _lists = [.. fixture.Lists];
 
         // The real tools, created only for their declarations: the wrapper below never calls them.
         var turn = new AssistantTurnContext { TimeZone = fixture.TimeZone };
@@ -51,15 +56,17 @@ internal sealed class SimulatedTools
             "get_lists" => GetLists(),
             "get_tasks" => GetTasks(Text(args, "view"), Text(args, "listId")),
             "create_task" => CreateTask(args),
+            "create_tasks" => CreateTasks(args),
             "update_task" => UpdateTask(args),
             "complete_task" => FindOpenTask(Text(args, "taskId")) is { } error ? error : new OkResult(true),
             "delete_task" => DeleteTask(Text(args, "taskId")),
+            "create_list" => CreateList(Text(args, "name")),
             _ => throw new InvalidOperationException($"No simulation for the tool {tool}."),
         };
     }
 
     private ListsResult GetLists() => new(
-        [.. _fixture.Lists.Select(list => new ListItem(
+        [.. _lists.Select(list => new ListItem(
             list.Id, list.Name, list.IsInbox, _fixture.Tasks.Count(t => t.ListId == list.Id && !t.Done)))]);
 
     private object GetTasks(string? view, string? listId)
@@ -82,7 +89,7 @@ internal sealed class SimulatedTools
                     return new ToolError("listId is missing or not an id.");
                 }
 
-                if (_fixture.Lists.All(l => l.Id != id))
+                if (_lists.All(l => l.Id != id))
                 {
                     return new ToolError(new TaskListNotFoundException().Message);
                 }
@@ -123,7 +130,77 @@ internal sealed class SimulatedTools
         }
 
         return new CreatedTaskResult(
-            Guid.CreateVersion7(), title.Trim(), due, (list ?? _fixture.Lists.Single(l => l.IsInbox)).Name);
+            Guid.CreateVersion7(), title.Trim(), due, (list ?? _lists.Single(l => l.IsInbox)).Name);
+    }
+
+    // The same checks as the real create_tasks (TaskTools.CreateTasksAsync, CreateTasksHandler): one error, nothing kept.
+    private object CreateTasks(AIFunctionArguments args)
+    {
+        var titles = Titles(args);
+        if (titles is not { Count: > 0 })
+        {
+            return new ToolError("titles is missing.");
+        }
+
+        if (CheckListId(Text(args, "listId"), out var list) is { } listError)
+        {
+            return listError;
+        }
+
+        if (CheckDueDate(Text(args, "dueDate"), out var due) is { } dateError)
+        {
+            return dateError;
+        }
+
+        if (CheckPriority(Text(args, "priority")) is { } priorityError)
+        {
+            return priorityError;
+        }
+
+        if (titles.Count > CreateTasksCommand.MaxTitles)
+        {
+            return new ToolError(CreateTasksHandler.TitleCountMessage);
+        }
+
+        var blank = titles.FindIndex(t => string.IsNullOrWhiteSpace(t) || t.Trim().Length > TodoTask.TitleMaxLength);
+        if (blank >= 0)
+        {
+            return new ToolError($"Title {blank + 1}: The title must be between 1 and {TodoTask.TitleMaxLength} characters.");
+        }
+
+        var listName = (list ?? _lists.Single(l => l.IsInbox)).Name;
+        return new CreatedTasksResult(
+            [.. titles.Select(title => new CreatedTaskResult(Guid.CreateVersion7(), title!.Trim(), due, listName))]);
+    }
+
+    // The same checks as the real create_list (TaskTools.CreateListAsync, CreateTaskListHandler).
+    private object CreateList(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return new ToolError("name is missing.");
+        }
+
+        var trimmed = name.Trim();
+        if (trimmed.Length > TaskList.NameMaxLength)
+        {
+            return new ToolError($"The name must be between 1 and {TaskList.NameMaxLength} characters.");
+        }
+
+        if (_lists.Count >= TaskList.MaxListsPerUser)
+        {
+            return new ToolError(TaskList.LimitReachedMessage);
+        }
+
+        // Case-insensitive, like the database collation (SPEC 10.4).
+        if (_lists.Any(l => string.Equals(l.Name, trimmed, StringComparison.OrdinalIgnoreCase)))
+        {
+            return new ToolError(TaskList.DuplicateNameMessage);
+        }
+
+        var list = new FixtureList(Guid.CreateVersion7(), trimmed);
+        _lists.Add(list);
+        return new CreatedListResult(list.Id, list.Name);
     }
 
     // The same checks, in the same order, as the real update_task (TaskTools.UpdateTaskAsync).
@@ -177,7 +254,7 @@ internal sealed class SimulatedTools
             return new ToolError("listId is not an id.");
         }
 
-        list = _fixture.Lists.FirstOrDefault(l => l.Id == id);
+        list = _lists.FirstOrDefault(l => l.Id == id);
         return list is null ? new ToolError(new TaskListNotFoundException().Message) : null;
     }
 
@@ -242,7 +319,7 @@ internal sealed class SimulatedTools
         task.Title,
         task.DueDate,
         task.Priority,
-        _fixture.Lists.Single(l => l.Id == task.ListId).Name);
+        _lists.Single(l => l.Id == task.ListId).Name);
 
     // The model sends JSON: strings arrive as JsonElement (or string from tests). Anything else counts as missing.
     private static string? Text(AIFunctionArguments args, string name) =>
@@ -251,6 +328,18 @@ internal sealed class SimulatedTools
             {
                 string text => text,
                 JsonElement { ValueKind: JsonValueKind.String } json => json.GetString(),
+                _ => null,
+            }
+            : null;
+
+    // An array of strings: JsonElement from the model, string[] from tests. Anything else counts as missing.
+    private static List<string?>? Titles(AIFunctionArguments args) =>
+        args.TryGetValue("titles", out var value)
+            ? value switch
+            {
+                IEnumerable<string> texts => [.. texts],
+                JsonElement { ValueKind: JsonValueKind.Array } json =>
+                    [.. json.EnumerateArray().Select(t => t.ValueKind == JsonValueKind.String ? t.GetString() : null)],
                 _ => null,
             }
             : null;

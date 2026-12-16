@@ -90,6 +90,10 @@ Stop and remove the stack (and the database volume) with `docker compose down -v
 | `assistant.spec.ts` (5) | Offline: field, Send and Clear disabled with the reason, the conversation stays (axe); online again a message is answered |
 | `assistant.spec.ts` (6) | `delete <taskId>` → confirmation card, nothing deleted yet (axe) → keyboard (Shift+Tab, Enter) Delete → card closes, focus in the field, the task is gone (`404`, not in the Inbox) |
 | `assistant.spec.ts` (7) | `delete <taskId>` → keyboard Cancel → card closes, focus in the field (axe), the task still exists (API and Inbox) |
+| `task-times.spec.ts` (1) | Quick add three tasks → give two a time (14:00 for 1 h; 07:15 with the preselected 30 min) → Today shows timed first, by time, then the untimed one; labels "14:00 · 1 h" / spoken "at 14:00 for 1 hour" (en-GB) |
+| `task-times.spec.ts` (2) | Timed task → "Clear date" empties and disables Time and Duration (with their reasons) → Save: gone from Today; in the Inbox without date, time, duration or Google link |
+| `task-times.spec.ts` (3) | "Add to Google Calendar" `href` only (never opened; `calendar.google.com` is blocked): timed `dates=YYYYMMDDTHHmmss/YYYYMMDDTHHmmss`, all-day `YYYYMMDD/YYYYMMDD` (next day as end), `action=TEMPLATE`, `text`, `ctz=Europe/Paris`, no `details` |
+| `task-times.spec.ts` (4) | axe on the task dialog: time set and duration enabled; saved with the Google link; date cleared (Time / Duration disabled with reasons) |
 | `accessibility.spec.ts` | axe on `/login`, `/register`, `/privacy`, `/today`, `/upcoming` (+ task dialog), `/completed`, `/account`, `/assistant` (empty, with an answer) |
 | `lists.spec.ts` (1) | `/lists` "+ New list" → opens the new list; listed in `/lists` and (desktop) the sidebar with count "0" |
 | `lists.spec.ts` (2) | Quick add two tasks in a list, date one for today → counts in `/lists` / sidebar; the undated one only in the list view, not in Today / Upcoming |

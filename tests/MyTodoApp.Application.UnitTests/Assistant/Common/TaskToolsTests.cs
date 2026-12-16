@@ -576,7 +576,7 @@ public sealed class TaskToolsTests : IDisposable
 
         var result = await RunAsync(userId, t => t.CreateTasksAsync(["Bread", "Milk"], dueDate: "1999-12-31"));
 
-        Assert.IsType<ToolError>(result);
+        Assert.Equal(new ToolError("The due date must be between 2000-01-01 and 2099-12-31."), result);
         await AssertNoTasksAsync(userId);
     }
 

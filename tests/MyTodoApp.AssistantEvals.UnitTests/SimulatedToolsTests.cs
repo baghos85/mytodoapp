@@ -126,6 +126,63 @@ public sealed class SimulatedToolsTests
     }
 
     [Fact]
+    public async Task CreateTasks_TitlesInAList_ReturnsThemInOrder()
+    {
+        var titles = JsonSerializer.SerializeToElement(new[] { "Bread", " Milk " });
+
+        var result = await InvokeAsync(
+            new SimulatedTools(Fixture()), "create_tasks", new() { ["titles"] = titles, ["listId"] = WorkId.ToString() });
+
+        var created = Assert.IsType<CreatedTasksResult>(result);
+        Assert.Equal([("Bread", "Work"), ("Milk", "Work")], created.Tasks.Select(t => (t.Title, t.List)));
+    }
+
+    [Theory]
+    [InlineData(0, "titles is missing.")]
+    [InlineData(21, "Give 1 to 20 titles.")]
+    public async Task CreateTasks_WrongNumberOfTitles_ReturnsTheRealToolsError(int count, string error)
+    {
+        var titles = Enumerable.Range(1, count).Select(i => $"Task {i}").ToArray();
+
+        var result = await InvokeAsync(new SimulatedTools(Fixture()), "create_tasks", new() { ["titles"] = titles });
+
+        Assert.Equal(new ToolError(error), result);
+    }
+
+    [Fact]
+    public async Task CreateTasks_BlankTitle_SaysWhichOne()
+    {
+        var result = await InvokeAsync(new SimulatedTools(Fixture()), "create_tasks", new() { ["titles"] = new[] { "Bread", " " } });
+
+        Assert.Equal(new ToolError("Title 2: The title must be between 1 and 200 characters."), result);
+    }
+
+    [Fact]
+    public async Task CreateList_NewName_CanBeUsedAtOnce()
+    {
+        var tools = new SimulatedTools(Fixture());
+
+        var list = Assert.IsType<CreatedListResult>(await InvokeAsync(tools, "create_list", new() { ["name"] = " Trip " }));
+        var tasks = await InvokeAsync(tools, "create_tasks", new() { ["titles"] = new[] { "Passport" }, ["listId"] = list.Id.ToString() });
+        var lists = Assert.IsType<ListsResult>(await InvokeAsync(tools, "get_lists", []));
+
+        Assert.Equal("Trip", list.Name);
+        Assert.Equal("Trip", Assert.Single(Assert.IsType<CreatedTasksResult>(tasks).Tasks).List);
+        Assert.Contains(lists.Lists, l => l.Name == "Trip");
+    }
+
+    [Theory]
+    [InlineData(null, "name is missing.")]
+    [InlineData("  ", "name is missing.")]
+    [InlineData("work", "A list with this name already exists.")]
+    public async Task CreateList_BadName_ReturnsTheRealToolsError(string? name, string error)
+    {
+        var result = await InvokeAsync(new SimulatedTools(Fixture()), "create_list", new() { ["name"] = name });
+
+        Assert.Equal(new ToolError(error), result);
+    }
+
+    [Fact]
     public async Task DeleteTask_Twice_SecondIsRefused()
     {
         var tools = new SimulatedTools(Fixture());

@@ -52,7 +52,7 @@ public sealed class EvalRunnerTests
         Assert.Equal(DotNetAssistantEngine.MaxOutputTokens, options.MaxOutputTokens);
         Assert.Equal(ReasoningEffort.None, options.Reasoning?.Effort);
         Assert.Equal(
-            ["get_lists", "get_tasks", "create_task", "update_task", "complete_task", "delete_task"],
+            ["get_lists", "get_tasks", "create_task", "create_tasks", "update_task", "complete_task", "delete_task", "create_list"],
             options.Tools!.Select(t => t.Name));
     }
 

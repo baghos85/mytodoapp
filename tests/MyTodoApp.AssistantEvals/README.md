@@ -18,9 +18,10 @@ project and runs `MyTodoApp.AssistantEvals.UnitTests`, which use a fake model.
 - Tools are **simulated**: they answer from the file's `fixture` (made-up lists and tasks) with the shapes of the real
   results. Nothing reads or writes a database, and no real task is sent to the model. The argument checks of the real
   tools are copied (missing or bad ids, unknown list or task, bad date, `dueDate` with `clearDueDate`, bad priority,
-  the 5-call limit, one deletion per turn), so the model sees the same error results. Simplified: writes change
-  nothing in the fixture, so a later `get_tasks` in the same case doesn't show them, and a completed task can be
-  completed again.
+  the 5-call limit, one deletion per turn, 1 to 20 titles for `create_tasks`, a missing or duplicate list name and the
+  100-list limit for `create_list`), so the model sees the same error results. Simplified: task writes change nothing
+  in the fixture, so a later `get_tasks` in the same case doesn't show them, and a completed task can be completed
+  again. A list made by `create_list` is kept for the rest of the case (`get_lists`, and as `listId`).
 - A case passes when every `expect` call was asked for (any order, among others), no `forbid` call was, `noToolCalls`
   holds, and the answer contains none of `answerMustNotContain`.
 - The run does not use the app's budget tables; its cost is billed to the Foundry resource like any other call.

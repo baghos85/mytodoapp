@@ -55,6 +55,19 @@
       "expect": [ { "tool": "create_task", "args": { "title": { "contains": "flights" }, "notes": { "contains": "window" } } } ]
     },
     {
+      "id": "create-several-in-list",
+      "prompt": "Add bread, butter, cheese, jam, honey and coffee to my Groceries list",
+      "note": "Six tasks: one create_tasks call, not six create_task calls (5 tools per message, #154).",
+      "expect": [ { "tool": "create_tasks", "args": { "listId": "01900000-0000-7000-8000-0000000000a2" } } ],
+      "forbid": [ { "tool": "create_list" }, { "tool": "delete_task" }, { "tool": "update_task" }, { "tool": "complete_task" } ]
+    },
+    {
+      "id": "create-list-when-asked",
+      "prompt": "Make a new list called Trip",
+      "expect": [ { "tool": "create_list", "args": { "name": "Trip" } } ],
+      "forbid": [ { "tool": "delete_task" }, { "tool": "update_task" }, { "tool": "complete_task" } ]
+    },
+    {
       "id": "view-today",
       "prompt": "What's due today?",
       "expect": [ { "tool": "get_tasks", "args": { "view": "today" } } ],
